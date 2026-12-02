@@ -357,6 +357,7 @@
   function create({stage,papers,getPage,commands,storage,feedback=()=>{},crossPage=false,onFloat,onBegin,onMarksChange,scripture,onStudy,hasStudy,onWriteNote}){
     const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map();
     const inkNodes={focus:new Set(),selected:new Set()};
+    let detachBar=null;
     let active=null,bar=null,searchForm=null,focus=null,focusMark=null,serial=0,observer=null,refreshFrame=null,suspended=false;
     const recordKey=(page,index,book)=>['paper-bible-highlights-v1',book?.code||page.frontmatter||'cover',index,page.start||'',page.end||''].join(':');
     // The old format is a page-wide array. Keep it as a read-only baseline;
@@ -540,7 +541,7 @@
     function reset({keepFocus=false}={}){
       serial++;if(!keepFocus)clearFocus();if(refreshFrame!==null)win.cancelAnimationFrame(refreshFrame);refreshFrame=null;observer?.disconnect();observer=null;
       clearPaint();active=null;suspended=false;
-      bar?.remove();bar=null;searchForm=null;delete stage.dataset.textSelection;
+      detachBar?.();detachBar=null;bar?.remove();bar=null;searchForm=null;delete stage.dataset.textSelection;
     }
     function suspend(){
       if(searchForm){reset({keepFocus:true});return;}
@@ -801,6 +802,8 @@
       bar=makeToolbar(doc,{copy,search:openSearch,highlight,float:onFloat&&floatSelection,note:onWriteNote&&noteSelection,study:onStudy&&studySelection,
         exit:()=>{reset();stage.focus({preventScroll:true});}},crossPage?'经文选区':'本页选文');
       stage.appendChild(bar);
+      detachBar=win.V25OverlayBack?.register(bar,{layer:50,
+        dismiss:()=>{if(searchForm)closeSearch();else{reset();stage.focus({preventScroll:true});}}});
       if(crossPage){
         // A compatibility click from a verse must not activate tools that
         // appeared under the finger. Require a real press on that button.

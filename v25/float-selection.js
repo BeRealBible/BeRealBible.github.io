@@ -4,6 +4,7 @@
   function mount({panel,scroll,scripture,marks,current,begin,onFloat,onStudy,hasStudy,onWriteNote,active=()=>true}){
     const doc=panel.ownerDocument,win=doc.defaultView,tools=win.PaperTextSelection;
     const picked=new Map();
+    let detachBar=null;
     let bar=null,form=null,contact=null,suppress=false,tapRow=null,focusId=null,serial=0,noticeTimer=0;
     const status=doc.createElement('div');status.className='compare-selection-status';status.setAttribute('role','status');panel.append(status);
     scroll.setAttribute('aria-keyshortcuts','Shift+Space');
@@ -55,7 +56,7 @@
       cancelContact();serial++;picked.clear();
       const hadFocus=focusId!==null;focusId=null;
       if(bar){
-        form=null;bar.remove();bar=null;delete panel.dataset.selecting;render();
+        detachBar?.();detachBar=null;form=null;bar.remove();bar=null;delete panel.dataset.selecting;render();
         if(restore)focus();
       }else if(hadFocus)render();
     }
@@ -66,6 +67,7 @@
       bar.dataset.floating='';
       panel.dataset.selecting='';
       panel.insertBefore(bar,scroll);
+      detachBar=win.V25OverlayBack?.register(bar,{parent:panel,layer:4,dismiss:()=>reset(true)});
     }
     function pick(rows,toggle=false){
       if(!rows.length||form||panel.hidden||panel.hasAttribute('data-collapsed'))return;

@@ -16,11 +16,11 @@
  }
  const start=performance.now();
  try{
-  const parts=Object.entries(D.packs);let at=0,done=0;
-  async function read(k,name){let last;for(let i=0;i<3;i++){try{const r=await fetch('./paper-pages/'+name);if(!r.ok)throw Error('HTTP '+r.status);D.installPack(k,await r.json());return}catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)))}}throw last}
-  async function worker(){for(;;){const i=at++;if(i>=parts.length)break;await read(...parts[i]);note.textContent='正在打开纸本经文（'+(++done)+' / '+parts.length+'）。'}}
-  await Promise.all(Array.from({length:6},worker));
-  const meta=D.finalize(),end=D.books.at(-1)?.last;
+  const parts=Object.entries(D.packs);let at=0;
+  async function read(k,name){let last;for(let i=0;i<3;i++){try{const r=await fetch('./paper-pages/'+name,{cache:'force-cache'});if(!r.ok)throw Error('HTTP '+r.status);D.installPack(k,await r.json());return}catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)))}}throw last}
+  async function worker(){for(;;){const i=at++;if(i>=parts.length)break;await read(...parts[i]);}}
+  const local=window.PAPER_ANDROID===true;
+  const meta=D.meta,end=D.books.at(-1)?.last;
   // Stop navigation at the last printed scripture, preserving both leaf faces
   // and the original full paper stock for the desk renderer.
   if(Number.isInteger(end)&&end>0&&end<=D.count&&meta.pages.slice(end+1).every(p=>p.blank&&p.b<0))meta.readingLastPage=end;
@@ -41,13 +41,13 @@
   if(dest){window.PAPER_INITIAL_PAGE=dest.p;window.PAPER_INITIAL_SPREAD=dest.p&~1;if(dest.code)window.PAPER_INITIAL_REF={bookCode:dest.code,page:dest.p,ref:dest.ref}}
   const sp=(dest?.p??saved?.page??saved?.spread??9)&~1;
   window.BIBLE_DATA=meta;
-  await window.PaperPage.preparePhysicalFonts([sp,sp+1]);
+  const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):Promise.all(Array.from({length:6},worker)).then(()=>D.finalize());
+  await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);
   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);
-  note.textContent='正在打开 V25 书桌…';
   await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=asset;script.onload=resolve;script.onerror=()=>reject(Error('V25 书桌未载入'));document.head.append(script)});
   if(!document.querySelector('#stage[data-spread] .paper svg[data-pdf]'))throw Error('V25 书桌未就绪');
   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
   root.dataset.ruleLayout='ready';root.dataset.physicalEdition=D.sha;
   try{window.V25Account?.readerReady();}catch{/* An unavailable account must not close the book. */}
- }catch(e){root.dataset.ruleLayout='unavailable';loading.setAttribute('role','alert');note.textContent='纸本经文未能载入，请检查网络后重新打开。不会改用旧版分页。';console.error('V25 原纸阅读器',e)}
+ }catch(e){root.dataset.ruleLayout='unavailable';loading.setAttribute('role','alert');note.textContent='书页未能打开，请重试。';console.error('V25 原纸阅读器',e)}
 })();

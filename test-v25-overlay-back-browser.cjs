@@ -41,7 +41,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         const pinned=$('.compare-slip[data-citation="PSA.23:1"]');
         const finder=$('#verse-finder'),preview=$('#v25-scripture-preview');
 
-        // The already-fixed scripture should survive even if it owns focus.
+        // The lower, expanded fixed scripture should wait its turn.
         assert.equal(await page.evaluate(()=>V25ScriptureWindows.open({code:'PSA',ref:'23:1'})),true);
         await pinned.waitFor();
         assert.equal(await study(1),true);await material(1).waitFor();
@@ -49,20 +49,19 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await $('#vf-input').fill('约3:16');
         await finder.getByRole('button',{name:'打开经文：约翰福音 3:16',exact:true}).click();
         await preview.waitFor();assert.ok(!await finder.isVisible());
-        await depth(android?3:0);
+        await depth(4);
         // A native dialog is above the reader layer and shouldn't dismiss it.
         const help=$('#help-dialog');
-        await help.evaluate(el=>el.showModal());await help.waitFor();await depth(android?4:0);
+        await help.evaluate(el=>el.showModal());await help.waitFor();await depth(5);
         if(scheme==='close-request')await help.evaluate(el=>el.requestClose());
         else await dismiss();
-        await help.waitFor({state:'hidden'});await depth(android?3:0);assert.ok(await preview.isVisible());
-        if(!android)await pinned.locator('.compare-slip__scroll').focus();
-        await dismiss();await preview.waitFor({state:'hidden'});await finder.waitFor();await depth(android?2:0);
+        await help.waitFor({state:'hidden'});await depth(4);assert.ok(await preview.isVisible());
+        await dismiss();await preview.waitFor({state:'hidden'});await finder.waitFor();await depth(3);
         assert.ok(await material(1).isVisible()&&await pinned.isVisible());
         assert.equal(await $('#vf-input').inputValue(),'约3:16','closing the preview restores the submitted result');
-        await dismiss();await finder.waitFor({state:'hidden'});await depth(android?1:0);
+        await dismiss();await finder.waitFor({state:'hidden'});await depth(2);
         assert.ok(await material(1).isVisible(),'one Back never also dismisses the study window');
-        await dismiss();await material(1).waitFor({state:'hidden'});await depth(0);
+        await dismiss();await material(1).waitFor({state:'hidden'});await depth(1);
         assert.equal(page.url(),reader);assert.ok(await pinned.isVisible());
 
         // Two study slips are dismissed in paint order, not DOM-slot or focus
@@ -70,25 +69,25 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await pinned.locator('.compare-slip__scroll').press('ArrowDown');
         assert.equal(await study(2),true);assert.equal(await study(3),true);
         await material(2).locator('.compare-slip__scroll').focus();
-        await depth(android?2:0);
-        await dismiss();await material(2).waitFor({state:'hidden'});await depth(android?1:0);
+        await depth(3);
+        await dismiss();await material(2).waitFor({state:'hidden'});await depth(2);
         assert.ok(await material(3).isVisible());
         await material(3).getByRole('button',{name:'收起资料浮窗'}).click();
         await material(3).locator('xpath=self::*[@data-collapsed]').waitFor();
-        await depth(0);
+        await depth(1);
         await pinned.locator('.compare-slip__scroll').press('ArrowDown');
         assert.ok(await page.evaluate(()=>V25ScriptureWindows.openPreview([{code:'MAT',ref:'5:1'}],{kind:'footnote'})));
-        await preview.waitFor();await depth(android?1:0);
+        await preview.waitFor();await depth(2);
         await preview.getByRole('button',{name:'固定经文浮窗'}).click();
-        await preview.waitFor({state:'hidden'});await depth(0);
+        await preview.waitFor({state:'hidden'});await depth(2);
         const newPin=$('.compare-slip[data-citation="MAT.5:1"]');await newPin.waitFor();
-        if(!android){
-          await escape();assert.equal(page.url(),reader);
-          assert.ok(await material(3).isVisible()&&await pinned.isVisible()&&await newPin.isVisible(),'folded slips and pins survive Esc');
-        }
+        await dismiss();await newPin.waitFor({state:'hidden'});await depth(1);
+        assert.ok(await material(3).isVisible()&&await pinned.isVisible());
+        await dismiss();await pinned.waitFor({state:'hidden'});await depth(0);
+        assert.equal(page.url(),reader);assert.ok(await material(3).isVisible(),'folded slip survives Back');
         await page.goBack();await page.waitForURL(before);
         assert.deepEqual(errors,[]);
-        console.log('PASS '+scheme+': closes one unpinned layer at a time, then leaves normal browser history');
+        console.log('PASS '+scheme+': closes one unpinned layer at a time, including expanded pins, then leaves normal browser history');
       }finally{await ctx.close();}
     }
   }finally{await browser.close();}

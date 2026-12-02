@@ -174,17 +174,20 @@
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
     }c.restore();
   }
-  async function preparePhysicalFonts(indices){
+  async function preparePhysicalFonts(indices,inkReady=Promise.resolve()){
     if(!document.fonts)return;
-    const chars=new Set();
-    for(const i of indices){const p=db()?.get(i);if(p){for(const w of p[3])for(const ch of w[4])chars.add(ch)}}
     // The desk's following turns are synchronous. Loading only the first spread's
     // charset would measure a later rare glyph with a fallback face for one frame
     // (or the lifetime of that static spread). All webfont subsets together are
     // ~1.3 MB; settle the declared book faces once before the first interactive turn.
     const allowed=new Set(['PaperSerif','PaperRares','PaperHeading',...special.values()]);
     const jobs=Array.from(document.fonts).filter(face=>allowed.has(face.family.replace(/["']/g,''))).map(face=>face.load());
-    if(!jobs.length&&chars.size){const txt=Array.from(chars).join('');jobs.push(document.fonts.load('100px PaperSerif',txt),document.fonts.load('100px PaperRares',txt),document.fonts.load('600 100px PaperHeading',txt));}
+    if(!jobs.length){
+      await inkReady;
+      const chars=new Set();
+      for(const i of indices){const p=db()?.get(i);if(p)for(const w of p[3])for(const ch of w[4])chars.add(ch);}
+      if(chars.size){const txt=Array.from(chars).join('');jobs.push(document.fonts.load('100px PaperSerif',txt),document.fonts.load('100px PaperRares',txt),document.fonts.load('600 100px PaperHeading',txt));}
+    }
     await Promise.all(jobs);invalidate();
   }
   root.PaperPage={...old,svg,paint,preparePhysicalFonts,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};

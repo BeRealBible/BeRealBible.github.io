@@ -370,6 +370,7 @@
         if(!availability.hasAny(objects)){status.textContent='这里暂无问答。';return;}
         function render(){
           if(!list.isConnected)return;
+          status.removeAttribute('aria-busy');
           const items=inventory.query(objects),frag=doc.createDocumentFragment();
           status.textContent=items.length?'':'这里暂无问答。';
           for(const item of items)frag.append(row(item));
@@ -377,8 +378,8 @@
         }
         if(inventory)render();
         else{
-          status.textContent='正在载入经文问答…';
-          load().then(render,()=>{if(status.isConnected)status.textContent='问答未能载入。请关闭后重试。';});
+          status.setAttribute('aria-busy','true');
+          load().then(render,()=>{if(status.isConnected){status.removeAttribute('aria-busy');status.textContent='问答未能载入。请关闭后重试。';}});
         }
     }
     function renderMaterial(scroll,description,model,profile,initial){
@@ -619,7 +620,7 @@
         if(!editing&&!viewing&&active==='notes')listTop=scroll.scrollTop;
         editReturn=fromView?{id,top:scroll.scrollTop}:null;
         viewing=null;editing={...desc,noteId:id};showNoteScreen('edit');
-        refEditor.reset();composing=false;field.value=seenText=model.body(id);statusText();
+        refEditor.reset();composing=false;field.value=seenText=model.body(id);statusText();syncHeader();
         refEditor.setRefs(desc.objects);
         show('notes');
         scroll.scrollTop=0;
@@ -627,7 +628,7 @@
       }
       function record(e){
         if(editing&&profile===scope()&&!e.isComposing&&!composing){
-          const text=field.value;model.write(editing,text,compose,seenText);seenText=text;statusText();
+          const text=field.value;model.write(editing,text,compose,seenText);seenText=text;statusText();syncHeader();
         }
       }
       // Candidate text is not committed. Once entered, a character, paste or
@@ -642,10 +643,16 @@
         if(active==='notes')(noteButton(id)||parts.notes.button).focus({preventScroll:true});
       }
       edit.addEventListener('click',()=>{const desc=currentDescriptor(viewing);if(desc?.key)startEditing(desc,viewing,true);});
-      back.addEventListener('click',()=>{
+      function backOne(){
         if(editReturn)startViewing(editReturn.id,editReturn.top,edit);
         else returnToList();
-      });
+      }
+      back.addEventListener('click',backOne);
+      const parent=scroll.closest('.compare-slip');
+      const detachView=win.V25OverlayBack.register(viewer,{parent,layer:1,
+        active:()=>!!parent&&!noteBar.hidden&&active==='notes'&&!!(viewing||editReturn),dismiss:backOne});
+      const detachEdit=win.V25OverlayBack.register(compose,{parent,layer:2,
+        active:()=>!!parent&&!noteBar.hidden&&active==='notes'&&!!editing,dismiss:backOne});
       copy.addEventListener('click',async()=>{
         if(!viewing||profile!==scope())return;
         const id=viewing,desc=currentDescriptor(id),tools=win.PaperTextSelection;
@@ -700,7 +707,7 @@
         else if(editing)returnToList();
       };
       request(initial);
-      return {request,dispose(){if(deletePrompt.open)deletePrompt.close();clearCopyToast();swipeEvents.abort();refEditor.dispose();off?.();}};
+      return {request,dispose(){if(deletePrompt.open)deletePrompt.close();clearCopyToast();swipeEvents.abort();refEditor.dispose();detachEdit();detachView();off?.();}};
     }
     function open(next,restore,mode='view'){
       // A contiguous reader selection starts as one range; only addresses

@@ -206,6 +206,7 @@
       const prev=controls.get(shown);if(prev){delete prev.item.dataset.reveal;prev.pin.tabIndex=prev.del.tabIndex=-1;if(prev.float)prev.float.tabIndex=-1;}
       const row=controls.get(id);shown=row?id:null;via=row?reason:null;
       if(row){row.item.dataset.reveal=reason;row.pin.tabIndex=row.del.tabIndex=0;if(row.float)row.float.tabIndex=0;placeTools(row);}
+      win.V25OverlayBack?.sync();
     }
     function clearShown(){reveal(null,null);}
     const touch=e=>e.pointerType==='touch'||e.pointerType==='pen';
@@ -286,6 +287,7 @@
       listen(win,'paper-reader-chrome-hidden',()=>{win.clearTimeout(noticeTimer);notice.textContent='';});
       shelf.append(fullscreen,notice);
     }
+    const detachBack=win.V25OverlayBack?.register(track,{layer:52,active:()=>!track.hidden&&!!shown,dismiss:()=>{clearShown();cancelHold();}});
     host.append(shelf);shell?.classList.add('has-history-shelf');doc.documentElement.classList.add('paper-history-on');
     function navigate(id){
       const e=model.get(id);if(!e){render();return;}
@@ -368,7 +370,7 @@
     const apply=(name,...args)=>{const result=model[name](...args);render();if(name==='jump'&&result)revealInTrack(result.id);return result;};
     return {start:loc=>apply('start',loc),advance:loc=>apply('advance',loc),pickVerse:loc=>apply('pickVerse',loc),jump:(loc,id)=>apply('jump',loc,id),visitFloat:loc=>apply('visitFloat',loc),
       list:model.list,element:host,
-      destroy(){cancelHold();clearShown();contacts.clear();for(const off of listeners)off();win?.removeEventListener('storage',sync);host.replaceChildren();controls.clear();shell?.classList.remove('has-history-shelf');doc.documentElement.classList.remove('paper-history-on');}};
+      destroy(){detachBack?.();cancelHold();clearShown();contacts.clear();for(const off of listeners)off();win?.removeEventListener('storage',sync);host.replaceChildren();controls.clear();shell?.classList.remove('has-history-shelf');doc.documentElement.classList.remove('paper-history-on');}};
   }
   return {KEY,COMPARE_KEY,MAX_RECENT,createModel,create,label};
 });

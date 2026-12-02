@@ -794,9 +794,16 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     if(!await readNote(phone).waitFor({timeout:650}).then(()=>true,()=>false))await chapterNote.tap();
     await readNote(phone).waitFor();
     const readingURL=phone.page.url();
-    await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===1);
+    await editNote(phone).tap();await field.waitFor();
+    assert.equal(await field.inputValue(),'ab笔');
+    await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===3);
+    await phone.page.goBack();await readNote(phone).waitFor();
+    assert.equal(await readNote(phone).locator('.study-notes__view-text').textContent(),'ab笔','Back from editing returns to the same note body');
+    await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===2);
+    await phone.page.goBack();await chapterNote.waitFor();
+    assert.equal(await readNote(phone).isVisible(),false,'Back from the body returns to the original list');
     await phone.page.goBack();await phone.dialog.waitFor({state:'hidden'});
-    assert.equal(phone.page.url(),readingURL,'browser history Back only closes the open note');
+    assert.equal(phone.page.url(),readingURL,'Back from the list closes the note window without leaving the book');
     assert.ok(!await chapterBadge.evaluate(el=>el===document.activeElement),
       'Android Back from the touch-opened two-row badge does not refocus it');
     await (await phone.select('4:1')).getByRole('button',{name:'查看资料'}).tap();
@@ -838,9 +845,15 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await phone.dialog.getByRole('button',{name:'查看关联经文：路得记 1:16',exact:true}).waitFor();
     assert.equal(await phoneQuery.inputValue(),'');
     if(await phone.page.evaluate(()=>typeof window.lastReaderCloseWatcher?.requestClose==='function')){
-      await phone.page.evaluate(()=>window.lastReaderCloseWatcher.requestClose());
-      await phone.dialog.waitFor({state:'hidden'});
-      assert.equal(phone.page.url(),readingURL,'native CloseWatcher closes only the note window');
+      const closeTop=()=>phone.page.evaluate(()=>window.lastReaderCloseWatcher.requestClose());
+      await closeTop();await phoneQuery.waitFor({state:'hidden'});
+      assert.ok(await field.isVisible(),'Back closes the reference picker, not the new note editor');
+      await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===2);
+      await closeTop();await mobileAdd.waitFor();
+      assert.ok(!await field.isVisible(),'a note created from the list returns directly to the list');
+      await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===1);
+      await closeTop();await phone.dialog.waitFor({state:'hidden'});
+      assert.equal(phone.page.url(),readingURL,'native CloseWatcher closes the list without leaving the book');
     }else await closeMaterials(phone).tap();
     await phone.page.waitForFunction(()=>!history.state?.paperV25OverlayBack);
     await phone.page.goBack();await phone.page.waitForURL(previous);

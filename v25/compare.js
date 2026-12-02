@@ -465,9 +465,9 @@
       const pin=createWindow({...opts,id:i===0?'v25-compare':i===1?'v25-compare-alt':'v25-compare-'+(i+1),
         role:'fixed',home,dock,onExpand:()=>activate(pin),onUse:()=>used(pin),onHide:()=>{closeCitation(pin.panel);onHide?.(pin.panel);},
         select:pickingFor(()=>pin,openSelection)});
-      // Study slips share the comparison slots, but are not pinned scripture.
+      // Expanded fixed windows are still visible layers. Folded paper tabs are not.
       win.V25OverlayBack.register(pin.panel,{layer:46,order:()=>pin.used,
-        active:()=>pin.is('study')&&!pin.panel.hidden&&!pin.panel.hasAttribute('data-collapsed'),
+        active:()=>!pin.panel.hidden&&!pin.panel.hasAttribute('data-collapsed'),
         dismiss:()=>pin.close('dismiss',true)});
       return pin;
     });

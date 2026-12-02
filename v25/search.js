@@ -241,6 +241,7 @@
       // reveals that same finder as the next layer.
       active:()=>!panel.hidden||mode==='preview'&&windows.preview.is('search'),
       dismiss:()=>note?closeNote(note.owner,true,true):tuck()});
+    root.V25OverlayBack.register(choices,{parent:panel,layer:1,active:()=>!panel.hidden&&!choices.hidden,dismiss:()=>closeGroups(true)});
     $('vf-origin').onclick=()=>{if(start){tuck();restore(start);}};
     end.onclick=()=>{setMode('off');start=null;scope='all';trails={};scopeUI();input.value='';refresh(true,'locate');stage.focus({preventScroll:true});};
     root.V25PaperDock.onTap(stage,()=>{if(note)return;if(mode==='preview')backToResults();else if(!panel.hidden)tuck();});

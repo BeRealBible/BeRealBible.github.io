@@ -396,6 +396,9 @@
     };
     function reset(){close();closePreview(chips);}
     plus.hidden=!editable;reset();
-    return {root,setRefs,reset,dispose:reset,suspend(){closeSearch(root);closePreview(root);}};
+    const detachBack=win.V25OverlayBack?.register(chooser,{layer:47,
+      active:()=>!chooser.hidden&&chooser.getClientRects().length>0,
+      dismiss:()=>close(true)});
+    return {root,setRefs,reset,dispose(){reset();detachBack?.();},suspend(){closeSearch(root);closePreview(root);}};
   };
 })(window);
