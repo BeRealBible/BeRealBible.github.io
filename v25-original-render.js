@@ -12,7 +12,8 @@
   // while the corresponding page arrays are held by the physical repository.
   const ctx=document.createElement('canvas').getContext('2d'),metrics=new Map(),models=new Map(),none=[];
   let version=0;
-  const invalidate=()=>{version++;metrics.clear();models.clear()};
+  const stopMetrics=new Map();
+  const invalidate=()=>{version++;metrics.clear();stopMetrics.clear();models.clear()};
   document.fonts?.addEventListener?.('loadingdone',invalidate);
   const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const db=()=>root.V25OriginalData||root.OriginalPaperData;
@@ -115,6 +116,69 @@
       }
     }
   }
+  // Final ink pass, AFTER layout and all guarded text corrections. Never feed
+  // this back into row inference, selection rectangles or neighbouring glyphs.
+  // Measuring the small ink of 。 at a larger em avoids integer rounding in
+  // some engines' 100px TextMetrics. Preserve genuine zero ascent and bearings.
+  function stopProfile(spec){
+    if(stopMetrics.has(spec))return stopMetrics.get(spec);
+    const fallback=metricsFor('。',spec);ctx.font=spec;
+    const advance=ctx.measureText('。').width;
+    ctx.font=spec.replace('100px','1000px');const m=ctx.measureText('。');
+    const l=m.actualBoundingBoxLeft,r=m.actualBoundingBoxRight,a=m.actualBoundingBoxAscent,b=m.actualBoundingBoxDescent;
+    const prof=[l,(l+r),a,(a+b)].map(v=>v/10);
+    const good=advance>0&&Math.abs(m.width/advance-10)<.2&&prof.every(Number.isFinite)&&prof[1]>0&&prof[3]>0;
+    const result=good?prof:fallback;stopMetrics.set(spec,result);return result;
+  }
+  const roundSource='d0879f1d68d147f910c8f6d741ed8ebdb3f5677b057526ededc4d1620e7e7380';
+  const roundOutliers={
+    108:[1061,[1174,2113,16,39,'。'],1183.5,2145.5,13],
+    384:[719,[1310,907,16,44,'。'],1319.5,945,13]
+  };
+  function finishStops(store,i,p,f,words,extras){
+    // One scan-proven zero at the page end is punctuation. Page identity,
+    // sealed slot, preceding verse/character and end of stream must all match.
+    if(store.sha===roundSource&&i===545&&words.length===687&&words[686].text==='0'&&
+       words[685].ref==='39:13'&&sameTuple(p[3][685],[905,2268,40,38,'原'])&&
+       sameTuple(p[3][686],[947,2292,15,13,'0'])){
+      Object.assign(words[686],word([947,2292,15,13,'。'],f,false));
+    }
+    function apply(c){
+      if(c.hideHatch||c.text!=='。')return;
+      let d=Math.min(c.w,c.h),cx=c.x+c.w/2,cy=c.y+c.h/2;
+      const ex=roundOutliers[i];
+      if(ex&&store.sha===roundSource&&c.index===ex[0]&&sameTuple(c.box,ex[1])){
+        cx=f.ox+ex[2]*f.s;cy=f.oy+ex[3]*f.s;d=ex[4]*f.s;
+      }
+      const [l,w,a,h]=stopProfile(c.fontSpec);
+      c.sx=d/w;c.sy=d/h;c.tx=cx-d/2+l*c.sx;c.ty=cy-d/2+a*c.sy;
+      // c.x/y/w/h, c.box, index, ref and all adjacent transforms are unmodified.
+    }
+    words.forEach(apply);
+    for(const m of extras)for(const list of m.values())list.forEach(apply);
+  }
+  // An OCR quote may be a straight ASCII mark, one component of a double mark,
+  // or missing on the far side of a physical line break. Correct only reviewed
+  // slots AFTER body typesetting; never use a string replacement or wrap text.
+  function reviewedInk(proof,store,i,p,f,words,pre,post){
+    const prior=root.V25PunctuationProof;
+    const q=proof&&proof.source===store.sha&&proof.canonical===prior?.canonical&&prior?.source===store.sha&&proof.canonical===root.V25PaperErrata?.canonical?proof.pages[i]:null;
+    if(!q)return;
+    if(!q.g.every(([j,orig,txt,b])=>words[j]&&!words[j].hideHatch&&sameTuple(p[3][j],orig)&&words[j].text===txt&&sameTuple(words[j].box.slice(0,4),b)))return;
+    const inserts=[];
+    for(const c of words){for(const z of pre.get(c.index)||none)inserts.push(z.box);for(const z of post.get(c.index)||none)inserts.push(z.box)}
+    if(inserts.length!==q.i.length||!q.i.every((b,j)=>sameTuple(inserts[j],b)))return;
+    for(const [j,to,box] of q.e){
+      const c=words[j];if(!to){c.hideHatch=true;continue;}
+      Object.assign(c,word([...box,to],f,c.weight===600));
+    }
+    for(const b of q.r)for(const map of [pre,post])for(const [j,list] of map){
+      if(list.some(z=>sameTuple(z.box,b)))map.set(j,list.filter(z=>!sameTuple(z.box,b)));
+    }
+    for(const [j,side,box,,apparatus] of q.a){
+      const m=side==='before'?pre:post,list=m.get(j)||[];list.push({...word(box,f,false),errataInserted:true,paperApparatus:apparatus===true});m.set(j,list);
+    }
+  }
   function model(i){
     const store=db(),p=store.get(i);if(!p)return null;
     if(p[0]!==i)throw Error('Physical page identity mismatch: '+i);
@@ -138,16 +202,45 @@
       Object.assign(c,corrected);
     }
     const extraText=new Map([...patch.add].map(([j,boxes])=>[j,boxes.map(box=>({...word(box,f,false),errataInserted:true}))]));
-    const v={version,p,tags,words,f,extraText,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
+    // Corpus proof is based on the effective display AFTER the original errata.
+    // Other editions, changed raw slots and changed previous corrections fail closed.
+    const extraAfter=new Map(),proof=root.V25PunctuationProof;
+    const delta=proof&&proof.source===store.sha&&proof.canonical===root.V25PaperErrata?.canonical?proof.pages[i]:null;
+    if(delta){
+      // Seal both ink anchors and any historical insertions at those anchors
+      // BEFORE changing any slot (several independent edits may adjoin).
+      const oldAdd=(n,expected)=>Array.isArray(expected)&&(extraText.get(n)||none).length===expected.length&&
+        expected.every((b,q)=>sameTuple(extraText.get(n)[q].box,b));
+      const validAdds=delta.add.filter(([j,a,k,b,side,box,g])=>
+        g&&sameTuple(p[3][j],a)&&sameTuple(p[3][k],b)&&
+        !words[j].hideHatch&&!words[k].hideHatch&&words[j].text===g[0]&&words[k].text===g[1]&&
+        oldAdd(j,g[2])&&oldAdd(k,g[3]));
+      const ok=validAdds.length===delta.add.length&&delta.edit.every(([j,expected,from])=>
+        words[j]&&!words[j].hideHatch&&words[j].text===from&&sameTuple(p[3][j],expected));
+      for(const [j,expected,from,to,box] of ok?delta.edit:none){
+        const c=words[j];
+        if(!to){c.hideHatch=true;continue;}
+        Object.assign(c,word([...box,to],f,c.weight===600));
+      }
+      for(const addition of ok?validAdds:none){
+        const j=addition[0],side=addition[4],box=addition[5];
+        const map=side==='after'?extraAfter:extraText;
+        const list=map.get(j)||[];list.push({...word(box,f,false),errataInserted:true});map.set(j,list);
+      }
+    }
+    reviewedInk(root.V25QuoteInkProof,store,i,p,f,words,extraText,extraAfter);
+    reviewedInk(root.V25OcrSymbolProof,store,i,p,f,words,extraText,extraAfter);
+    finishStops(store,i,p,f,words,[extraText,extraAfter]);
+    const v={version,p,tags,words,f,extraText,extraAfter,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
   }
   function* displayWords(v){
-    for(const c of v.words){yield* v.extraText.get(c.index)||none;yield c;}
+    for(const c of v.words){yield* v.extraText.get(c.index)||none;yield c;yield* v.extraAfter.get(c.index)||none;}
   }
   function text(c){
     const [x,y,w,h]=c.box;
-    const meta=c.errataInserted?' data-errata-inserted="true" pointer-events="none"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
+    const meta=c.errataInserted?' data-errata-inserted="true" pointer-events="none" data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
-    return '<text'+meta+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
+    return '<text'+meta+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
   function svg(page,i,books){
     if(!physical(page,i))return old.svg(page,i,books);
