@@ -19,6 +19,25 @@ const wait=()=>new Promise(r=>setImmediate(r));
   const transport={list:async()=>[],write(note){calls.push(note);return new Promise(resolve=>replies.push(resolve));}};
   const options={scope:'test-reader',storage,describe,createIndex:createReferenceIndex};
   const client={describe,storage,sessionStorage,scope:options.scope,online:()=>online,transport,id:()=>String(++serial)};
+  {
+    const disk=memory(),held=new Set(),sent=[];
+    const locks={async request(k,...args){const fn=args.at(-1);if(held.has(k))return fn(null);
+      held.add(k);try{return await fn({name:k});}finally{held.delete(k);}}};
+    const device=(tab,connected,scope='owner',collaborate=false)=>create({describe,storage:disk,sessionStorage:tab,scope,locks,
+      makeChannel:collaborate?name=>new BroadcastChannel(name):null,
+      online:connected,model:createStore({...options,storage:disk,scope}),transport:{list:async()=>[],write:async n=>(sent.push(n.text),{ok:true,revision:n.revision+1})}});
+    const old=device(memory(),()=>false),now=device(memory(),()=>true),other=device(memory(),()=>true,'other');
+    old.write(desc,'关闭前的待传笔记');
+    await other.syncNow();assert.deepEqual(sent,[]);
+    await assert.rejects(now.syncNow(),/另.*阅读页/);assert.deepEqual(sent,[],'a live writer is not stolen');
+    old.dispose();await wait();await now.syncNow();await now.syncNow();
+    assert.deepEqual(sent,['关闭前的待传笔记'],'a closed tab is recovered once, within its own account');
+    now.dispose();other.dispose();
+    let connected=false;const live=device(memory(),()=>connected,'same',true),button=device(memory(),()=>true,'same',true);
+    live.write(desc,'另一个打开的阅读页');connected=true;await button.syncNow();
+    assert.equal(sent.at(-1),'另一个打开的阅读页');assert.ok(!live.hasPending());
+    live.dispose();button.dispose();
+  }
   let sync=create({...client,model:createStore(options)});
   sync.write(desc,'一');
   assert.equal(calls[0].text,'一','first character must submit on the same input call');
@@ -26,13 +45,16 @@ const wait=()=>new Promise(r=>setImmediate(r));
   sync.write(desc,'一句！');
   assert.equal(calls.length,1,'preserve order while server is busy');
   assert.match(sync.status(desc.key).text,/正在同步/);
+  let confirmed=false;const all=sync.syncNow().then(()=>{confirmed=true;});await wait();assert.equal(confirmed,false);
   replies.shift()({ok:true,revision:1});await wait();
   assert.equal(calls[1].text,'一句');
   replies.shift()({ok:true,revision:2});await wait();
   assert.equal(calls[2].text,'一句！');
   replies.shift()({ok:true,revision:3});await wait();
+  await all;assert.ok(confirmed);
   assert.equal(sync.status(desc.key).text,'已同步');
   online=false;sync.write(desc,'一句');sync.write(desc,'一句。');
+  await assert.rejects(sync.syncNow(),/未能读取/);
   assert.match(sync.status(desc.key).text,/待同步/);assert.ok(sync.hasPending());
   sync.dispose();sync=create({...client,model:createStore(options)});assert.equal(sync.body(desc.key),'一句。');
   online=true;sync.resume();assert.equal(calls[3].text,'一句');

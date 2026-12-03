@@ -4,7 +4,7 @@
   function mount({panel,scroll,scripture,marks,current,begin,onFloat,onStudy,hasStudy,onWriteNote,active=()=>true}){
     const doc=panel.ownerDocument,win=doc.defaultView,tools=win.PaperTextSelection;
     const picked=new Map();
-    let detachBar=null;
+    let detachBar=null,detachQuestion=null;
     let bar=null,form=null,contact=null,suppress=false,tapRow=null,focusId=null,serial=0,noticeTimer=0;
     const status=doc.createElement('div');status.className='compare-selection-status';status.setAttribute('role','status');panel.append(status);
     scroll.setAttribute('aria-keyshortcuts','Shift+Space');
@@ -56,7 +56,7 @@
       cancelContact();serial++;picked.clear();
       const hadFocus=focusId!==null;focusId=null;
       if(bar){
-        detachBar?.();detachBar=null;form=null;bar.remove();bar=null;delete panel.dataset.selecting;render();
+        detachQuestion?.();detachQuestion=null;detachBar?.();detachBar=null;form?.dispose?.();form=null;bar.remove();bar=null;delete panel.dataset.selecting;render();
         if(restore)focus();
       }else if(hadFocus)render();
     }
@@ -96,10 +96,24 @@
       if(form||!picked.size||chapterObjects().length)return;
       const text=quote();if(!text)return;
       const close=()=>reset(true);
-      const box=tools.makeSearchForm(doc,win,text,{valid:f=>form===f,cancel:close,done:close});
-      serial++;form=box.form;bar.dataset.searchOpen='true';
+      const v=win.visualViewport;
+      function place(){
+        if(!bar||!form)return;
+        const r=panel.getBoundingClientRect(),x=v?.offsetLeft||0,y=v?.offsetTop||0,w=v?.width||win.innerWidth,h=v?.height||win.innerHeight;
+        const width=Math.max(1,Math.min(348,w-16));
+        bar.style.width=width+'px';bar.style.maxHeight=Math.max(1,h-16)+'px';
+        bar.style.left=Math.max(x+8,Math.min(r.left+(r.width-width)/2,x+w-width-8))+'px';
+        bar.style.top=Math.max(y+8,Math.min(r.top+34,y+h-bar.offsetHeight-8))+'px';
+      }
+      const box=tools.makeSearchForm(doc,win,text,{valid:f=>form===f,cancel:close,resize:place});
+      serial++;form=box.form;bar.dataset.searchOpen='true';bar.dataset.questionPopover='';status.textContent='';
       bar.querySelector('[data-search]').setAttribute('aria-expanded','true');
-      bar.append(form);box.field.focus({preventScroll:true});
+      // A small or zoomed scripture slip cannot fit four lines, two hints and
+      // the actions. Anchor a screen-sized paper card without resizing the slip.
+      (panel.closest('dialog[open]')||doc.body).appendChild(bar);
+      bar.append(form);place();box.field.focus({preventScroll:true});
+      win.addEventListener('resize',place);v?.addEventListener('resize',place);v?.addEventListener('scroll',place);
+      detachQuestion=()=>{win.removeEventListener('resize',place);v?.removeEventListener('resize',place);v?.removeEventListener('scroll',place);};
     }
     function highlight(){
       if(chapterObjects().length)return;

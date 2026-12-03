@@ -720,8 +720,9 @@
     selection?.reset();compare.clearSelection();compare.closeMaterials();
   });
   if(onWriteNote)stage.addEventListener('paper-note-login-required',()=>feedback('在线笔记需要登录；这个预览尚未配置账号服务。',4500));
-  const openingChoice=window.PaperEdgeChapters.openingPreference(storage);
+  const openingChoice=window.V25Preferences?.choice('opening')??window.PaperEdgeChapters.openingPreference(storage);
   window.PaperEdgeChapters.mountOpeningChoice($('book-picker-opening'),openingChoice);
+  if($('study-index-opening'))window.PaperEdgeChapters.mountOpeningChoice($('study-index-opening'),openingChoice);
   function selectIndexChapter(page,requested){
     if(startPanKind==='directoryPan')cancelStartPan();
     if(openingChoice.get()==='page'){jump(page,null,null,requested);return;}
@@ -1114,8 +1115,10 @@
     if(e.target!==stage&&stage.hasPointerCapture?.(e.pointerId))return;
     if(pointers.has(e.pointerId))pointerUp(e,true);
   });
-  window.addEventListener('blur',interrupt);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt();});
+  // Switching to the result page cancels gestures, not the question the reader may reuse.
+  function leaveReader(){interrupt(!!document.querySelector('.paper-selection-tools[data-search-open]'));}
+  window.addEventListener('blur',leaveReader);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)leaveReader();});
   let wheelBurst=null;
   function wheelStroke(e,dx,dy){
     // Wheel has no cross-browser gesture-end event. Keep momentum in the

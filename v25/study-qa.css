@@ -160,6 +160,10 @@
 .study-qa__answer p:last-child{margin-bottom:0}
 .study-qa--settings{max-width:430px}
 .study-qa__settings{overflow:auto;padding:12px 21px 20px}
+.study-pref-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 6px}
+.study-qa__settings #study-index-opening{margin:5px 0 12px}
+#paper-account-sync:not([hidden]){display:block;min-height:40px;margin:8px 0;border:1px solid #ae9b7680;border-radius:8px;padding:6px 12px;background:#f7efde;color:#4c412e;font:inherit;cursor:pointer}
+#paper-personal-sync-status:empty{display:none}
 .study-qa__settings label{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer}
 .study-qa__settings input{
   appearance:none;flex:none;width:43px;height:24px;border-radius:20px;border:1px solid #987f65;

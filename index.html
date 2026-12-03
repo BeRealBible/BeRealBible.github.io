@@ -34,16 +34,18 @@
   <script src="v25/chapters.js?v=index-25&h=7cd469e55028" defer></script>
   <script src="paper-jump.js?v=index-25&h=736f53e5321b" defer></script>
   <link rel="stylesheet" href="reading-history.css?v=index-25&h=6eb001600012">
-  <link rel="stylesheet" href="text-selection.css?v=index-25&h=ff2a4ad17d4f">
+  <link rel="stylesheet" href="text-selection.css?v=index-25&h=0f5e47692b49">
   <script src="v25/history.js?v=index-25&h=d7dd28c016c6" defer></script>
-  <script src="text-selection.js?v=index-25&h=09403182a156" defer></script>
+  <script src="v25/preferences.js?v=index-25&h=e24a314f16ee" defer></script>
+  <script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=c73450a0ce64"></script>
+  <script src="text-selection.js?v=index-25&h=5184d137958c" defer></script>
   <link rel="stylesheet" href="book-desk.css?v=index-25&h=a4f58a5689e4">
   <script src="book-desk.js?v=index-25&h=214f33efde16" defer></script>
   <link rel="stylesheet" href="v25-footnote-targets.css?v=index-25&h=1e2b818c4b1a">
   <script src="footnote-passages.js?v=index-25&h=bddf30be2b8f" defer></script>
   <script src="v25/parallels.js?v=index-25&h=f101052e2bcd" defer></script><script src="v25/targets.js?v=index-25&h=3f76acdd6b8c" defer></script>
   <script src="v25/overlay-back.js?v=index-25&h=05043894e5b0" defer></script><script src="v25/paper-dock.js?v=index-25&h=20d8c9d66f77" defer></script><script src="v25/words.js?v=index-25&h=3a222a69a4c3" defer></script><script src="v25/scripture.js?v=index-25&h=9c6d4235b401" defer></script><script src="v25/footnote.js?v=index-25&h=dcbec863676c" defer></script>
-  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=17060de7b949">
+  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=8892f9ed74e8">
   <script src="v25-original-storage.js?v=index-25&h=22fde7603642" defer></script><script src="v25-original-boot.js?v=index-25&h=59a9f295dc48" defer></script>
   <script src="immersion.js?v=index-25&h=e67061c7f5f1" defer></script>
 
@@ -57,11 +59,11 @@
 <script src="v25/opening.js?v=index-25&h=ef451aae92e9" defer></script>
 <link rel="stylesheet" href="v25/search.css?v=index-25&h=9ec841f0adb1"><script defer src="v25/address-stream.js?v=index-25&h=c0cc4cf137cc"></script><script defer src="v25/search.js?v=index-25&h=b596cebce481"></script>
 <link rel="stylesheet" href="v25/guide.css?v=index-25&h=436284d53c7f"><script defer src="v25/guide.js?v=index-25&h=57b723714983"></script>
-<script defer src="v25/float-selection.js?v=index-25&h=d20dcbf87bdb"></script>
+<script defer src="v25/float-selection.js?v=index-25&h=8224c6f71586"></script>
 <link rel="stylesheet" href="v25/compare.css?v=index-25&h=5c41f1e3f4f4"><script defer src="v25/compare.js?v=index-25&h=b453e48670ab"></script>
 <script defer src="v25/citation-links.js?v=index-25&h=214ac438aacd"></script><link rel="stylesheet" href="v25/citation-links.css?v=index-25&h=aa3c65478250">
-<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=fe4665432b36"><script defer src="v25/note-refs.js?v=index-25&h=224f25010401"></script><script defer src="v25/notes.js?v=index-25&h=33d018d7b46b"></script><script defer src="v25/note-sync.js?v=index-25&h=7254b27c247b"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=1e4a29c6b949"></script><script defer src="v25/study-qa.js?v=index-25&h=920f19be3d1b"></script>
-<link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824"><script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=04e911ece063"></script>
+<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=c3d347c5e922"><script defer src="v25/note-refs.js?v=index-25&h=224f25010401"></script><script defer src="v25/notes.js?v=index-25&h=33d018d7b46b"></script><script defer src="v25/note-sync.js?v=index-25&h=5789636797d8"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=1e4a29c6b949"></script><script defer src="v25/study-qa.js?v=index-25&h=dbc3dd8f6565"></script>
+<link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824">
 <style>
 html[data-requires-rules] #reader-rule-loading i{width:clamp(96px,16vw,156px);aspect-ratio:3/4;margin:auto;border-radius:4px 8px 8px 4px;background:linear-gradient(90deg,#48362c,#564235 10%,#6b5241 13%,#634a3a 18%,#6b5241);box-shadow:2px 2px #a48a70,7px 10px 26px #4b34232e}
 html:not([data-rule-layout="unavailable"]) #reader-rule-loading p:empty{display:none}
@@ -153,7 +155,7 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
 <dialog id="about-dialog"><button class="dialog-close" data-close aria-label="关闭">×</button><div class="eyebrow">关于这次实验</div><h2>位置不动，<br>只是换一种拿书的方式。</h2><p>手机上，放大并移动观看；平板横屏，完整展开两页。经文不会随屏幕宽度重新排版。</p><p>细窄的书口索引随阅读进度分布在书页两侧。点一个索引组，浮出纸质选章目录；合并索引可在菜单内切换书卷，再点章号跳转。半透明纸质目录的一角紧贴所选书签，切换「章号格子」与「经文摘读」时锚点保持不动；紧凑摘读显示每章开头经文，大小随章节数量调整。点目录外或按 Esc 收起目录，继续阅读。顶部书卷名仍可打开完整的书卷章节目录。</p><p class="notice">本版直接在 V25 书桌上呈现原纸本的分页、栏和断行。经文由可选择的文字构成，不是扫描图片；保留纸书的左右页、书厚索引和卷章位置。</p><p id="reader-version">体验版本 · index-25（统一经文浮窗）<br><a id="reader-reload" href="./?v=index-25">重新载入最新版</a>（保留阅读位置）</p><p>66 卷共用 39 枚书卷签，旧约为深色，新约为暗红色。正文已接入逐行复核的纸本版；目录、历史、摘录与高亮仍在原有书桌中使用。</p><div class="sources"><a href="https://www.bibleinmylanguage.com/chinese-bible-midsize-black-black-pvc-covered-chinese-union-version-the-most-popular-bible-in-mainland-china-with-thumb-index-golden-letters-on-cover-red-edges-cuv-holy-bible/" target="_blank" rel="noreferrer">内页风格参考 ↗</a><a href="https://ebible.org/cmn-cu89s/copyright.htm" target="_blank" rel="noreferrer">诗行结构来源：eBible ↗</a></div></dialog>
 <dialog id="help-dialog"><button class="dialog-close" data-close aria-label="关闭">×</button><div class="eyebrow">手势小抄</div><h2>点经文摘录，<br>拖页边翻页。</h2><dl><dt>轻点与长按经文</dt><dd>轻点的经文会浅浅亮起，片刻后淡出。长按进入摘录，再点同一页的其他经文可追加，再点一次取消。点双页图标，复制的经文末尾会附卷名、章节和译本；点笔尖可保留这一页的金色标记，再选中已标记的经文点笔尖即可移除。点小叉退出。对开中的另一页不能加入本次选段。</dd><dt>在外页边向内滑</dt><dd>从右页外边向左滑翻下一页；从左页外边向右滑翻回上一页。正文栏和行间拖动只移动视野，桌面背景不翻页。不用等长按：页角跟手掀起，手停纸也停。向前划开再松手翻过一页；往回收再松手，纸就落回原页。轻点留白不翻页。</dd><dt>放大后看细处</dt><dd>双指捏合缩放整本书。放大后拖动正文或行间都可以移动视野，双指捏合后可留一指接着移动。触控板两指横扫，整书适配时翻一页、放大时平移；纸质选章目录随书一起缩放。</dd><dt>点索引组，浮出章节菜单</dt><dd>书口里的小标签代表一卷或一组书卷。点组标签，打开纸质选章目录；合并组可切换书卷，再点章号直接跳转；也可切换「经文摘读」，通过每章开头的真实经文寻找章节。不需要切换书的角度。</dd><dt>打开完整目录</dt><dd>点顶部书卷名或阅读工具里的「书卷章节」，可从全部 66 卷中查找。</dd><dt>书下的最近跳转</dt><dd>从目录跳到一章后，继续翻页会更新同一条记录。点标签文字，视野横移到那本已摊开的书。切换最近记录不翻纸；只有选择目录才连续翻页。未置顶的标签只显示文字；鼠标移上、用键盘聚焦或在手机上长按该标签，才显示图钉和小叉。移开后小叉收起，已置顶的标签只保留实心图钉。点图钉置顶，再点取消；点小叉删除，误删可撤销。记录和高亮保存在此浏览器。</dd></dl><p class="notice">滑动翻过一张纸；跨书卷或跨章节跳转时，按距离连续翻过多张纸。纸页弯曲为轻量模拟；不同手机的触感仍需真机体验。</p></dialog>
 
-<template id="study-qa" data-revision="938ac971ec6c">
+<template id="study-qa" data-revision="a13d3fcc42fb">
   <p class="study-qa__status" role="status"></p>
   <div class="study-qa__list"></div>
 </template>
@@ -167,7 +169,11 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
   <div class="study-qa__settings">
     <label><span>显示经文资料标记</span><input type="checkbox" id="study-marks-enabled" role="switch" aria-describedby="study-marks-help"></label>
     <p id="study-marks-help">连续引用只在首节显示提示线，小标题不加线。关闭只隐藏提示线，仍可长按经节或章号查看资料。</p>
+    <div class="study-pref-row"><span>默认提问引擎</span><span id="study-engine-choice"></span></div>
+    <div id="study-index-opening" class="index-opening"></div>
     <button id="paper-account-open" type="button" aria-haspopup="dialog" hidden>登录与同步</button>
+    <button id="paper-account-sync" type="button" hidden>同步笔记和设置</button>
+    <p id="paper-personal-sync-status" role="status" aria-live="polite"></p>
     <button id="paper-guide-replay" class="pg-replay" type="button" hidden>重看阅读指引</button>
   </div>
 </dialog>
@@ -200,15 +206,14 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
     <section id="paper-account-profile" hidden>
       <p>已登录：<span id="paper-account-address"></span></p>
       <div id="paper-account-consent">
-        <p>开启后，此账号的阅读位置、历史与置顶书签、经文高亮会同步到云端。搜索词和界面设置不上传。</p>
+        <p>登录后，私人笔记和阅读设置会同步到自己的账号。还可启用账号阅读档，备份阅读位置、历史、置顶书签和经文高亮。提问内容和搜索词不进入个人同步。</p>
         <label class="paper-account-import"><input id="paper-account-import" type="checkbox"> 也导入此浏览器原有的游客记录（云端已有的记录优先）。</label>
-        <button id="paper-account-enable" type="button" data-account-action>开启云端同步</button>
+        <button id="paper-account-enable" type="button" data-account-action>启用账号阅读档</button>
       </div>
       <div id="paper-account-enabled" hidden>
         <p>云端同步已开启。同步不会在阅读中自动跳页。</p>
         <div class="paper-account-actions">
           <button id="paper-account-resume" type="button" data-account-action>继续同步的进度</button>
-          <button id="paper-account-sync" type="button" data-account-action>立即同步</button>
         </div>
       </div>
       <button id="paper-account-logout" type="button" data-account-action>退出登录</button>

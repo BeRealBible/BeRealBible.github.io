@@ -262,6 +262,8 @@
   function mount({stage,paper,scripture,citationLinks,openWindow,openCitation,closeCitation,openNoteSearch,closeNoteSearch,feedback=()=>{}}){
     const doc=stage.ownerDocument,win=doc.defaultView,$=id=>doc.getElementById(id);
     const template=$('study-qa'),settings=$('study-settings'),pref=$('study-marks-enabled');
+    const prefs=win.V25Preferences;
+    if(prefs&&$('study-engine-choice'))$('study-engine-choice').append(win.PaperTextSelection.makeEnginePicker(doc,win).trigger);
     const availability=createAvailability(JSON.parse($('study-qa-availability').textContent));
     const root=doc.documentElement,marked=new WeakMap(),countedFaces=new WeakMap(),noteCues=new Map();
     const notesEnabled=!!win.V25Notes?.enabled(win.location,win.V25_ACCOUNT_CONFIG?.notesOrigin,
@@ -284,11 +286,12 @@
       const local=win.V25Notes.createStore({storage,scope:id,describe,createIndex:createReferenceIndex});
       const model=win.V25NoteSync.create({model:local,describe,storage,sessionStorage,scope:id,
         active:()=>scope()===id,online:()=>win.navigator.onLine!==false,transport:win.V25Account.noteTransport(id),
-        spansEnabled:win.V25Account.noteSpanEnabled,
+        spansEnabled:win.V25Account.noteSpanEnabled,locks:win.navigator.locks,makeChannel:win.BroadcastChannel&&((key)=>new win.BroadcastChannel(key)),
         retrySoon(){if(!timer)timer=win.setTimeout(()=>{timer=0;if(scope()===id)model.refresh();},2500);}});
       models.set(id,model);model.listen(notesChanged);model.refresh();return model;
     };
     if(notesEnabled){
+      win.V25Account?.setNoteSync?.(()=>notes()?.syncNow());
       win.addEventListener('storage',e=>{for(const model of models.values())model.invalidate(e.key);});
       win.addEventListener('online',()=>{const model=notes();model?.resume();model?.refresh();});
       // Receive changes made in another browser without interrupting the editor.
@@ -878,10 +881,15 @@
       observer.observe(stage.parentElement,{childList:true,subtree:true});
       scheduleMarks();scheduleCounts();
     }
-    pref.addEventListener('change',()=>setMarking(pref.checked,{persist:true}));
-    win.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)setMarking(e.newValue!=='0');});
-    let markPreference=null;try{markPreference=win.localStorage.getItem(KEY);}catch{}
-    setMarking(markPreference!=='0');
+    if(prefs){
+      pref.addEventListener('change',()=>prefs.set('marks',pref.checked?'1':'0'));
+      const apply=()=>{const value=prefs.get('marks')!=='0';if(pref.checked!==value||marking!==value||!observer)setMarking(value);};
+      win.addEventListener('paper-preferences-changed',apply);apply();
+    }else{
+      pref.addEventListener('change',()=>setMarking(pref.checked,{persist:true}));
+      win.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)setMarking(e.newValue!=='0');});
+      let markPreference=null;try{markPreference=win.localStorage.getItem(KEY);}catch{}setMarking(markPreference!=='0');
+    }
     return {open,openChapterBadge,notesEnabled,hasAny:objects=>availability.hasAny(objects)||!!notes()?.query(objects).length,
       openSettings(){if(!settings.open)settings.showModal();}};
   }

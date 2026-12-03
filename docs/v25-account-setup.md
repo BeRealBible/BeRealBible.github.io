@@ -54,3 +54,5 @@
 - 先准备正式版代码并验证根目录资源，旧读经入口保留。待 Demo 的该域发布停用，再验证 `node tools/check-v25-pages-isolation.cjs --official`。通过才置 `pagesIsolationVerified:true` 并发布账号入口。正式域公布后也不得在该域另开其他项目，即使暂时撤回账号配置。
 - 2026-11-24：经确认停用 `BeRealBible/emmaus-paper-study-demo` 的 Pages，未删除或归档仓库，部署分支仍指向原提交。正式根站构建后，已验证该组织下只有正式站启用 Pages、旧 Demo 路径返回 404、正式根网址响应 200 不跳转。
 - 使用同一 Supabase 项目和纸本版次，不迁表、不重置用户、不自动拷贝本机数据。读者在新网址以同一邮箱登录，已有云端笔记可读；需在账号面板开启阅读记录同步来恢复已同步的高亮、进度与历史。未同步的记录仍可从旧入口处理。
+
+- **阅读设置与笔记统一同步**：私有笔记保留原账号 RPC、并发校验和断网队列。显示偏好通过现有认证用户的 `GET /auth/v1/user` 和 `PUT /auth/v1/user`（`data`）逐字段合并，校验返回账户和回读值；不创建新表，不改变 RLS，不向用户 metadata 写笔记或搜索。白名单键：`paper_v25_pref_engine`、`paper_v25_pref_marks`、`paper_v25_pref_opening`；不用于授权。APK 需允许这一个准确路径的 GET / PUT / OPTIONS 子资源请求。云端已有值优先；首次无对应值时才迁入原设备偏好。游客没有账号请求；启用阅读档仍需另行同意。

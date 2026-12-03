@@ -1,8 +1,8 @@
 /* Select the ink on one physical face. The original SVG remains the only text layer. */
 (function(root,factory){
-  if(typeof module==='object'&&module.exports)module.exports=factory();
-  else root.PaperTextSelection=factory();
-})(typeof window!=='undefined'?window:globalThis,function(){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./v25/preferences.js').providers);
+  else root.PaperTextSelection=factory(root.V25Preferences?.providers);
+})(typeof window!=='undefined'?window:globalThis,function(catalog){
   'use strict';
   const SVG='http://www.w3.org/2000/svg';
   const EMPHASIS='data-paper-emphasis';
@@ -212,12 +212,68 @@
     return blocks.filter(Boolean).join('\n');
   }
   // Each provider owns only query construction. No network work until submit.
-  const searchProviders=Object.freeze({
-    google(query){const url=new URL('https://www.google.com/search');url.searchParams.set('q',query);return url.href;}
-  });
+  const searchProviders=catalog||{google:['Google','https://www.google.com/search','q']};
   function buildSearchURL(quote,question,provider='google'){
     if(!quote?.trim()||!question?.trim()||!Object.hasOwn(searchProviders,provider))return null;
-    return searchProviders[provider](quote.trim()+'\n\n'+question.trim());
+    const [,base,key]=searchProviders[provider],url=new URL(base);
+    url.searchParams.set(key,quote.trim()+'\n\n'+question.trim());return url.href;
+  }
+  // A small page-owned menu, never a native Android select or fullscreen sheet.
+  function makeEnginePicker(doc,win,{compact=false,change=()=>{}}={}){
+    const prefs=win.V25Preferences,trigger=doc.createElement('button');
+    let menu=null,unregister,options=[],listening=false;
+    const keys=Object.keys(searchProviders),current=()=>prefs?.get('engine')||'google';
+    trigger.type='button';trigger.className='paper-engine-trigger';trigger.setAttribute('aria-haspopup','menu');
+    trigger.setAttribute('aria-expanded','false');
+    function update(){
+      const id=current(),name=searchProviders[id][0];
+      trigger.textContent=compact?'':name;actionLabel(trigger,'选择提问引擎，当前：'+name);
+      options.forEach((b,i)=>b.setAttribute('aria-checked',String(keys[i]===id)));
+      change(name);
+    }
+    function place(){
+      if(!menu)return;
+      if(!trigger.isConnected){close(false);return;}
+      const r=trigger.getBoundingClientRect(),v=win.visualViewport,left=v?.offsetLeft||0,top=v?.offsetTop||0,
+        right=left+(v?.width||win.innerWidth),bottom=top+(v?.height||win.innerHeight);
+      const down=bottom-r.bottom-8,up=r.top-top-8,below=down>=menu.scrollHeight+6||down>=up;
+      menu.style.maxHeight=Math.max(40,below?down-4:up-4)+'px';
+      menu.style.left=Math.max(left+4,Math.min(r.right-menu.offsetWidth,right-menu.offsetWidth-4))+'px';
+      menu.style.top=(below?r.bottom+3:Math.max(top+4,r.top-menu.offsetHeight-3))+'px';
+    }
+    function outside(e){if(!menu?.contains(e.target)&&!trigger.contains(e.target))close(false);}
+    function close(focus=true){
+      if(!menu)return;
+      unregister?.();unregister=null;doc.removeEventListener('pointerdown',outside,true);
+      doc.removeEventListener('focusin',outside,true);
+      win.removeEventListener('resize',place);win.visualViewport?.removeEventListener('resize',place);win.visualViewport?.removeEventListener('scroll',place);
+      menu.remove();menu=null;options=[];trigger.setAttribute('aria-expanded','false');
+      if(focus&&trigger.isConnected)trigger.focus({preventScroll:true});
+    }
+    function open(){
+      if(menu){close();return;}
+      menu=doc.createElement('div');menu.className='paper-engine-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','提问引擎');
+      options=keys.map(k=>{const b=doc.createElement('button');b.type='button';b.textContent=searchProviders[k][0];
+        b.dataset.engine=k;b.setAttribute('role','menuitemradio');b.tabIndex=-1;
+        b.addEventListener('click',()=>{prefs?.set('engine',k);close();});menu.append(b);return b;});
+      (trigger.closest('dialog[open]')||doc.body).append(menu);trigger.setAttribute('aria-expanded','true');update();place();
+      menu.addEventListener('keydown',e=>{
+        const i=options.indexOf(doc.activeElement);
+        if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();
+          options[e.key==='Home'?0:e.key==='End'?keys.length-1:(i+(e.key==='ArrowDown'?1:-1)+keys.length)%keys.length].focus();}
+        else if(e.key==='Escape'){e.preventDefault();close();}
+        else if(e.key==='Tab'){close();}
+      });
+      unregister=win.V25OverlayBack?.register(menu,{layer:20000,dismiss:()=>close()});
+      doc.addEventListener('pointerdown',outside,true);doc.addEventListener('focusin',outside,true);
+      win.addEventListener('resize',place);win.visualViewport?.addEventListener('resize',place);win.visualViewport?.addEventListener('scroll',place);
+      options[keys.indexOf(current())].focus({preventScroll:true});
+    }
+    trigger.addEventListener('click',open);trigger.addEventListener('keydown',e=>{
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!menu)open();}
+    });
+    if(prefs){win.addEventListener('paper-preferences-changed',update);listening=true;}update();
+    return {trigger,dispose(){close(false);if(listening)win.removeEventListener('paper-preferences-changed',update);}};
   }
   function searchWindowFeatures(win){
     const safe='noopener,noreferrer',nav=win.navigator;
@@ -256,30 +312,42 @@
     for(const type of ['pointerdown','pointermove','pointerup','pointercancel','click','wheel'])bar.addEventListener(type,e=>e.stopPropagation());
     return bar;
   }
-  function makeSearchForm(doc,win,quote,{valid,cancel,done}){
-    const form=doc.createElement('form'),label=doc.createElement('label'),field=doc.createElement('input');
+  function makeSearchForm(doc,win,quote,{valid,cancel,resize=()=>{}}){
+    const form=doc.createElement('form'),label=doc.createElement('label'),field=doc.createElement('textarea');
     const note=doc.createElement('small'),actions=doc.createElement('div'),back=doc.createElement('button'),submit=doc.createElement('button');
     form.className='paper-search-form';form.setAttribute('role','search');form.setAttribute('aria-label','搜索所选经文');
     label.textContent='想问这段经文什么？';
-    field.type='text';field.name='question';field.required=true;field.autocomplete='off';field.enterKeyHint='search';field.placeholder='输入你的问题';
+    field.rows=2;field.name='question';field.required=true;field.autocomplete='off';field.enterKeyHint='enter';field.placeholder='输入你的问题';
+    function grow(){
+      field.style.height='auto';field.style.height=(field.scrollHeight+2)+'px';resize();
+    }
+    field.addEventListener('input',grow);
     let composing=false;
     field.addEventListener('compositionstart',()=>{composing=true;});
     field.addEventListener('compositionend',()=>{composing=false;});
-    note.textContent='点击搜索后，所选经文和问题会发送给 Google。';
+    const caution=doc.createElement('small');caution.className='paper-search-caution';
+    caution.textContent='回答可能偏向广义福音派观点，也可能有误。可用来了解基础知识和经文背景；涉及释经或教义，请对照经文，自行甄别。';
     back.type='button';back.textContent='取消';back.addEventListener('click',cancel);
-    submit.type='submit';submit.textContent='搜索';
-    actions.className='paper-search-actions';actions.append(back,submit);
-    label.appendChild(field);form.append(label,note,actions);
+    submit.type='submit';
+    const split=doc.createElement('div');split.className='paper-engine-split';
+    const picker=makeEnginePicker(doc,win,{compact:true,change(name){
+      submit.textContent=name+' 搜索';if(name.endsWith('搜索'))submit.textContent=name;
+      note.textContent='仅点击搜索时，所选经文和问题才会发给'+name+'。';
+    }});
+    split.append(submit,picker.trigger);actions.className='paper-search-actions';actions.append(back,split);
+    label.appendChild(field);form.append(label,note,actions,caution);
+    field.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing&&!composing){e.preventDefault();form.requestSubmit(submit);}});
+    form.dispose=picker.dispose;
     form.addEventListener('submit',event=>{
       event.preventDefault();
       if(composing||!valid(form))return;
-      const url=buildSearchURL(quote,field.value);
+      const url=buildSearchURL(quote,field.value,win.V25Preferences?.get('engine'));
       if(!url){field.focus({preventScroll:true});return;}
       // Submit is the first point at which either the question or the
       // selected text can leave the page.
       // Let the browser handle popup policies. `noopener` may return null even
       // for a successful open, so do not mistakenly launch a duplicate tab.
-      win.open(url,'_blank',searchWindowFeatures(win));done();
+      win.open(url,'_blank',searchWindowFeatures(win));
     });
     return {form,field};
   }
@@ -541,7 +609,7 @@
     function reset({keepFocus=false}={}){
       serial++;if(!keepFocus)clearFocus();if(refreshFrame!==null)win.cancelAnimationFrame(refreshFrame);refreshFrame=null;observer?.disconnect();observer=null;
       clearPaint();active=null;suspended=false;
-      detachBar?.();detachBar=null;bar?.remove();bar=null;searchForm=null;delete stage.dataset.textSelection;
+      detachBar?.();detachBar=null;searchForm?.dispose?.();bar?.remove();bar=null;searchForm=null;delete stage.dataset.textSelection;
     }
     function suspend(){
       if(searchForm){reset({keepFocus:true});return;}
@@ -776,7 +844,7 @@
     function closeSearch(){
       if(!searchForm)return;
       if(crossPage){reset();stage.focus({preventScroll:true});return;}
-      searchForm.remove();searchForm=null;delete bar.dataset.searchOpen;
+      searchForm.dispose?.();searchForm.remove();searchForm=null;delete bar.dataset.searchOpen;
       const search=bar.querySelector('[data-search]');
       search.setAttribute('aria-expanded','false');anchorBar();search.focus({preventScroll:true});
     }
@@ -784,7 +852,7 @@
       if(searchForm||!active?.count||active.chapters.size)return;
       let quote;try{quote=selectionQuote();}catch{feedback('未能读取完整经文，请重试');return;}
       if(!quote.trim())return;
-      const {form,field}=makeSearchForm(doc,win,quote,{valid:form=>searchForm===form&&!!active,cancel:closeSearch,done:closeSearch});
+      const {form,field}=makeSearchForm(doc,win,quote,{valid:form=>searchForm===form&&!!active,cancel:closeSearch,resize:anchorBar});
       searchForm=form;bar.dataset.searchOpen='true';
       if(crossPage){serial++;active.faces.clear();active.refs.clear();active.count=0;clearPaint();delete stage.dataset.textSelection;}
       bar.querySelector('[data-search]').setAttribute('aria-expanded','true');
@@ -864,5 +932,5 @@
     win.addEventListener?.('paper-account-data',accountChanged);
     return {hit,tap,hold,reset,refresh,suspend,verseHighlights,isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){reset();stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);}};
   }
-  return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,FLOAT_ICON};
+  return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,makeEnginePicker,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,FLOAT_ICON};
 });

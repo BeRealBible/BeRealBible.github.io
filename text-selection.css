@@ -37,16 +37,28 @@
 .paper-copy-field{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .paper-copy-field.manual{position:static;flex:1 1 100%;width:112px;min-width:0;height:55px;margin:3px;opacity:1;pointer-events:auto;font:11px/1.45 var(--serif,serif);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 /* Ask in-place, at readable screen size even when the page is zoomed out. */
-.paper-selection-tools[data-search-open]{width:300px;padding:10px 12px;touch-action:manipulation}
+.paper-selection-tools[data-search-open]{width:348px;padding:10px 12px;touch-action:manipulation}
 .paper-selection-tools[data-search-open]>button,.paper-selection-tools[data-search-open]>.paper-copy-field{display:none}
+.paper-selection-tools[data-question-popover]{position:fixed;display:block;z-index:2010;margin:0;max-width:calc(100vw - 16px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;background:#fff9ec;backdrop-filter:none;-webkit-backdrop-filter:none}
 .paper-search-form{width:100%;min-width:0;display:grid;gap:8px;font:14px/1.35 system-ui,sans-serif}
 .paper-search-form label{display:grid;gap:5px;font-weight:600}
-.paper-search-form input{box-sizing:border-box;min-width:0;width:100%;padding:8px 10px;border:1px solid #85785d66;border-radius:7px;background:#fffdf7d9;color:#322819;font:16px/1.25 system-ui,sans-serif;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
+.paper-search-form textarea{box-sizing:border-box;min-width:0;width:100%;min-height:calc(2 * 22px + 18px);max-height:calc(4 * 22px + 18px);padding:8px 10px;border:1px solid #85785d66;border-radius:7px;background:#fffdf7ed;color:#322819;font:16px/22px system-ui,sans-serif;resize:none;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 .paper-search-form small{font-size:11px;color:inherit}
+.paper-search-form .paper-search-caution{font:12px/1.45 system-ui,sans-serif;color:#716957;border-top:1px solid #9b876537;padding-top:6px}
 .paper-search-actions{display:flex;justify-content:flex-end;gap:5px}
 .paper-search-actions button{display:block;flex:none;width:auto;height:auto;min-height:36px;padding:5px 12px;font:inherit}
 .paper-search-actions button:before{content:none}
 .paper-search-actions button[type=submit]{background:#b9a48230;color:#41331e}
+.paper-engine-split{display:inline-flex;align-items:stretch;border:1px solid #ae9b7652;border-radius:8px;background:#eee5d4}
+.paper-engine-split button[type=submit]{border-radius:7px 0 0 7px}
+.paper-engine-trigger{display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid #ac997859;border-radius:7px;background:#fcf8ee;color:#4c412e;font:inherit;padding:5px 12px;min-height:38px;cursor:pointer}
+.paper-engine-trigger::after{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+.paper-engine-split .paper-engine-trigger{width:43px;border:0;border-left:1px solid #ae9b7652;border-radius:0 7px 7px 0;background:transparent}
+.paper-engine-menu{position:fixed;z-index:2147483000;box-sizing:border-box;width:154px;max-width:calc(100vw - 12px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:4px;border:1px solid #b4a68a;border-radius:10px;background:#fffaf0;color:#413928;box-shadow:0 5px 18px #392d212e;font:14px/1.35 system-ui,sans-serif}
+.paper-engine-menu button{display:flex;width:100%;min-height:40px;align-items:center;justify-content:space-between;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;padding:5px 9px;cursor:pointer}
+.paper-engine-menu button[aria-checked=true]{background:#eee5d3}
+.paper-engine-menu button[aria-checked=true]::after{content:"✓"}
+.paper-engine-menu button:focus-visible,.paper-engine-trigger:focus-visible{outline:2px solid #876942;outline-offset:-2px}
 @media(pointer:coarse){.paper-search-actions button{min-height:44px}}
 @media(prefers-reduced-transparency:reduce){.paper-selection-tools{background:#fbf4df;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(forced-colors:active){

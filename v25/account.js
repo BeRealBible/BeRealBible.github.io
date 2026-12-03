@@ -71,8 +71,8 @@
       persist({data:next,pending},required);
       for(const k of new Set([...Object.keys(old.data),...Object.keys(next)]))if(old.data[k]!==next[k])onChange(k);
     }
-    // Other settings are still local to the device; annotation keys never fall
-    // through to the guest profile, even for older pagination migrations.
+    // Display preferences have their own account-scoped registry. Annotation
+    // keys never fall through to the guest profile, even for older migrations.
     const adapter={
       getItem:k=>KIND.test(k)?load().data[k]??null:read(store,k),
       setItem(k,value){if(KIND.test(k))put(k,String(value));else store?.setItem(k,String(value));},
@@ -115,9 +115,9 @@
       lock:fn=>local&&locks?.request?locks.request(key,fn):Promise.resolve().then(fn)};
   }
   function createClient(fetch,config){
-    async function request(path,{body,access}={}){
+    async function request(path,{body,access,method='POST'}={}){
       let result;
-      try{result=await fetch(config.url+path,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
+      try{result=await fetch(config.url+path,{method,credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
         signal:AbortSignal.timeout(12000),keepalive:path.startsWith('/auth/v1/logout'),headers:{apikey:config.publishableKey,'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},
         ...(body!==undefined?{body:JSON.stringify(body)}:{})});}
       catch{throw Error('暂时连不上账号服务，请检查网络后重试。');}
@@ -129,6 +129,8 @@
       verify:async(email,token)=>unpack(await request('/auth/v1/verify',{body:{email,token,type:'email'}})),
       refresh:async s=>unpack(await request('/auth/v1/token?grant_type=refresh_token',{body:{refresh_token:s.refresh}})),
       logout:access=>request('/auth/v1/logout?scope=local',{access}),
+      readPrefs:access=>request('/auth/v1/user',{method:'GET',access}),
+      writePrefs:(access,patch)=>request('/auth/v1/user',{method:'PUT',access,body:{data:patch}}),
       exchange:(access,edition,patch,imports)=>request('/rest/v1/rpc/paper_v25_sync',{access,body:{edition_key:edition,changes:patch,guest_import:imports}}),
       listNotes:access=>request('/rest/v1/rpc/paper_v25_note_list'+(config.noteSpanEnabled?'_v2':''),{access,body:{}}),
       writeNote:(access,note)=>{
@@ -139,6 +141,20 @@
           ...(config.noteSpanEnabled?{anchor_objects:note.anchorObjects??null}:{})}});
       },
     };
+  }
+  // localStorage caches in separate renderers need not become current at
+  // exactly the instant a Web Lock changes hands. Record ONLY which opaque
+  // generation was consumed; never put a credential, email or user ID here.
+  async function rotationFence(win,key,value){
+    try{return await new Promise((resolve,reject)=>{
+      const open=win.indexedDB.open('paper-v25-refresh-fence',1);open.onupgradeneeded=()=>open.result.createObjectStore('last');
+      open.onerror=open.onblocked=()=>reject(Error('coordination unavailable'));
+      open.onsuccess=()=>{
+        const db=open.result,tx=db.transaction('last',value?'readwrite':'readonly'),s=tx.objectStore('last');
+        const request=value?s.put(value,key):s.get(key);
+        tx.oncomplete=()=>{db.close();resolve(request.result);};tx.onerror=tx.onabort=()=>{db.close();reject(Error('coordination unavailable'));};
+      };
+    });}catch{return null;}
   }
   function mount(win){
     const config=configFor(win.location,win.V25_ACCOUNT_CONFIG),doc=win.document;
@@ -151,7 +167,8 @@
     let session=(!vault.shared||UUID.test(record?.epoch||''))&&validSession(record?.session)?record.session:null,enabled=!!session&&record?.enabled===true;
     let epoch=session?(record.epoch||nonce()):null;
     let edition,profile,active=false,busy=false,refreshing=null,flight=null,timer=0,reauth=false,volatile=false,detached=false;
-    let email='',resendAt=0,lastSync=0,message='',notice='';
+    let email='',resendAt=0,lastSync=0,message='',notice='',notesSync,allFlight=null,afterLogin=false;
+    const syncStatus=doc.getElementById('paper-personal-sync-status');
     const client=createClient(win.fetch.bind(win),config);
     const show=(id,visible)=>{$(id).hidden=!visible;};
     function render(){
@@ -162,11 +179,13 @@
       $('address').textContent=session?.email||'';$('sent').textContent=email;
       $('message').textContent=message||notice;
       for(const button of dialog.querySelectorAll('button[data-account-action]'))button.disabled=busy;
-      if(enabled){$('sync').disabled=busy||reauth;$('resume').disabled=busy||!readPosition();}
+      $('sync').disabled=busy||!!allFlight;
+      if(enabled)$('resume').disabled=busy||!readPosition();
       if(!session&&email)$('resend').disabled=busy||Date.now()<resendAt;
     }
     function saveSession(s,linked,stamp){
-      try{vault.put({session:s,enabled:linked,epoch:stamp});}
+      const generation=epoch===stamp&&s.refresh===session?.refresh?(vault.read()?.generation||nonce()):nonce();
+      try{vault.put({session:s,enabled:linked,epoch:stamp,generation});}
       catch{throw Error('此浏览器无法保存登录会话，请允许网站存储后重试。');}
       const switched=epoch!==stamp||session?.id!==s.id;
       session=s;enabled=linked;epoch=stamp;reauth=false;
@@ -219,16 +238,24 @@
       if(!refreshing){
         const stamp=epoch;
         refreshing=vault.lock(async()=>{
+          const fenced=vault.shared&&win.navigator?.locks;
+          const previous=fenced?await rotationFence(win,vault.key):null;
+          for(let n=0;previous?.epoch===stamp&&previous.used===(vault.read()?.generation||stamp);n++){
+            if(n===30)throw Error('正在接收另一阅读页的登录状态，请稍后重试。');
+            await new Promise(resolve=>win.setTimeout(resolve,40));
+          }
           if(!reconcile()||epoch!==stamp||!session||reauth)throw Error('登录已切换或失效，请重试。');
           if(session.expiry>Date.now()/1000+60)return session.access;
-          const prior=session;
+          const prior=session,used=vault.read()?.generation||stamp;
           try{
             const next=await client.refresh(prior);
             if(!reconcile()||epoch!==stamp||next.id!==prior.id)throw Error('登录已切换，请重试。');
             // If LockManager is unavailable, a neighboring tab may already
             // have saved the rotated token. Never replace its newer record.
             if(session.refresh!==prior.refresh)return session.access;
-            saveSession(next,enabled,stamp);return next.access;
+            saveSession(next,enabled,stamp);
+            if(fenced)await rotationFence(win,vault.key,{epoch:stamp,used});
+            return next.access;
           }catch(e){
             if([400,401,403].includes(e.status)){
               if(!reconcile()||epoch!==stamp)throw Error('登录已切换，请重试。');
@@ -265,7 +292,7 @@
     }
     function readerReady(){
       active=enabled&&!!profile;
-      $('open').hidden=false;render();
+      $('open').hidden=false;$('sync').hidden=false;render();
       if(active){background();win.setInterval(background,60000);}
     }
     function perform(action){
@@ -282,8 +309,22 @@
     function openDialog(){
       $('open').closest('dialog')?.close();if(!dialog.open)dialog.showModal();render();
     }
+    async function syncAll(){
+      if(!session||allFlight)return;
+      const stamp=epoch,status=t=>{if(epoch===stamp){if(syncStatus)syncStatus.textContent=t;message=t;}};
+      if(win.navigator.onLine===false){status('离线，未同步。联网后请重试。');return;}
+      const tasks=[['笔记',async()=>{if(await notesSync?.()!==true)throw Error('笔记尚未就绪');}],
+        ['设置',async()=>{if(await win.V25Preferences?.sync()!==true)throw Error('设置尚未就绪');}]];
+      if(enabled)tasks.push(['阅读记录',()=>sync()]);
+      status('正在同步…');
+      const work=Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));allFlight=work;render();
+      try{const results=await work,errors=results.flatMap((r,i)=>r.status==='rejected'?[tasks[i][0]+'（'+r.reason.message+'）']:[]);
+        status(errors.length?'未全部同步：'+errors.join('、')+'。':'已同步：'+tasks.map(([k])=>k).join('、')+'。');
+      }finally{if(allFlight===work)allFlight=null;render();}
+    }
     $('open').addEventListener('click',openDialog);
     $('close').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('close',()=>{afterLogin=false;});
     $('send').addEventListener('submit',e=>{e.preventDefault();perform(()=>send($('email').value.trim()));});
     $('verify').addEventListener('submit',e=>{
       e.preventDefault();perform(async()=>{
@@ -294,6 +335,7 @@
         if(detached)return;
         profile=makeProfile();email='';$('email').value='';$('code').value='';
         $('import').checked=false;message=vault.shared?'已登录。此浏览器会保持登录；共用设备请主动退出。':'已登录。当前环境只在此标签页保持登录。';
+        if(afterLogin){afterLogin=false;await syncAll();}
       });
     });
     $('resend').addEventListener('click',()=>{if(email&&Date.now()>=resendAt)perform(()=>send(email));});
@@ -307,7 +349,7 @@
         saveSession(session,true,stamp);reopen();
       });
     }));
-    $('sync').addEventListener('click',()=>perform(()=>sync()));
+    $('sync').addEventListener('click',()=>{if(!session){afterLogin=true;openDialog();}else syncAll();});
     $('resume').addEventListener('click',()=>perform(async()=>{await sync();if(readPosition())reopen();}));
     $('logout').addEventListener('click',()=>perform(async()=>{
       const stamp=epoch;
@@ -335,9 +377,19 @@
       if(!session||noteScope()!==scope)throw Error('请先登录 BeRealBible 账号。');
       const stamp=epoch,access=await token();
       if(!reconcile()||epoch!==stamp||noteScope()!==scope)throw Error('登录账号已切换。');
-      return callback(access);
+      const result=await callback(access);
+      if(!reconcile()||epoch!==stamp||noteScope()!==scope)throw Error('登录账号已切换。');
+      return result;
     }
-    return {readerStorage,readerReady,openDialog,noteReanchorEnabled:config.noteReanchorEnabled===true,noteSpanEnabled:config.noteSpanEnabled===true,get usingProfile(){return enabled&&!!profile;},get notesScope(){return noteScope();},
+    function bindPreferences(){
+      if(syncStatus)syncStatus.textContent='';
+      const prefs=win.V25Preferences,id=session?.id,scope=noteScope();
+      const checked=user=>{if(!id||user?.id!==id)throw Error('设置所属账号不匹配。');return object(user.user_metadata)?user.user_metadata:{};};
+      prefs?.bind(scope,scope?{read:()=>notesCall(scope,client.readPrefs).then(checked),
+        write:patch=>notesCall(scope,access=>client.writePrefs(access,patch)).then(checked)}:null);
+    }
+    win.addEventListener('paper-note-scope-changed',bindPreferences);bindPreferences();
+    return {readerStorage,readerReady,openDialog,setNoteSync:f=>{notesSync=f;},noteReanchorEnabled:config.noteReanchorEnabled===true,noteSpanEnabled:config.noteSpanEnabled===true,get usingProfile(){return enabled&&!!profile;},get notesScope(){return noteScope();},
       noteTransport(scope){return {list:()=>notesCall(scope,client.listNotes),write:note=>notesCall(scope,access=>client.writeNote(access,note))};}};
   }
   return {configFor,createClient,createProfile,mount,eligible,rememberLogin,sessionVault};

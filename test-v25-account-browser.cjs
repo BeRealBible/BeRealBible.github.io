@@ -8,13 +8,14 @@ const syncRPC='/rest/v1/rpc/paper_v25_sync',noteListRPC='/rest/v1/rpc/paper_v25_
 const remembered='paper:v25:account:remembered:'+new URL(api).hostname;
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png','.webp':'image/webp'};
 const users={alice:['27426463-0000-0000-0000-000000000001','alice@example.test'],bob:['27426463-0000-0000-0000-000000000002','bob@example.test']};
-const rows=new Map(),calls=[],positions='paper-bible-position-v1',mark='paper-bible-highlights-v1:library:GEN.1:2~mark~verse';
+const rows=new Map(),metadata=new Map(),calls=[],positions='paper-bible-position-v1',mark='paper-bible-highlights-v1:library:GEN.1:2~mark~verse';
+let failPrefs=false;
 const refreshes=new Map();let nextRefresh=0;
 function mockSession(who){
   const refresh='fake-refresh-'+ ++nextRefresh;refreshes.set(refresh,who);
   return {access_token:who,refresh_token:refresh,expires_in:3600,user:{id:users[who][0],email:users[who][1]}};
 }
-const cors={'access-control-allow-origin':origin,'access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
+const cors={'access-control-allow-origin':origin,'access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'GET,POST,PUT,OPTIONS'};
 const pageURL=origin+'/?v=index-25&curl=off&ref=GEN.1:1';
 async function context(browser,configured,{width=1260,offline=false,storageState}={}){
   const c=await browser.newContext({viewport:{width,height:835},isMobile:width<550,hasTouch:width<550,reducedMotion:'reduce',offline,storageState});
@@ -39,6 +40,11 @@ async function context(browser,configured,{width=1260,offline=false,storageState
       }
       if(url.pathname==='/auth/v1/logout')return respond({});
       if(!users[auth])return respond({},401);
+      if(url.pathname==='/auth/v1/user'){
+        if(failPrefs)return respond({},503);
+        if(r.method()==='PUT')metadata.set(auth,{...metadata.get(auth),...payload.data});
+        return respond({id:users[auth][0],user_metadata:metadata.get(auth)||{}});
+      }
       if(url.pathname===noteListRPC)return respond([]);
       if(url.pathname!==syncRPC)return respond({},404);
       const key=auth+':'+payload.edition_key;
@@ -67,6 +73,13 @@ async function panel(page){
   await control(page,'open').click();
   await control(page,'dialog').waitFor();
 }
+async function syncButton(page,{bad=false}={}){
+  if(await control(page,'dialog').isVisible())await control(page,'close').click();
+  if(!await page.locator('#study-settings').isVisible())await page.locator('.rh-settings').evaluate(b=>b.click());
+  await control(page,'sync').click();
+  await page.waitForFunction(bad=>!document.querySelector('#paper-account-sync').disabled&&
+    document.querySelector('#paper-personal-sync-status').textContent.startsWith(bad?'未全部同步':'已同步：笔记、设置'),bad);
+}
 async function login(page,email,{badCode=false}={}){
   await control(page,'email').fill(email);
   await control(page,'send').locator('button[type=submit]').click();
@@ -79,7 +92,8 @@ async function login(page,email,{badCode=false}={}){
   await control(page,'enable').waitFor();assert.equal(await control(page,'import').isChecked(),false);
 }
 async function changeProfile(page,id){
-  await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:60000}),control(page,id).click()]);
+  try{await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:15000}),control(page,id).click({timeout:10000})]);}
+  catch(e){throw Error(id+': '+await control(page,'message').textContent()+'; visible='+await control(page,id).isVisible()+'; '+e.message);}
   await ready(page);
 }
 async function record(page,key,value){
@@ -106,12 +120,19 @@ async function reopenedLogin(browser){
   assert.equal(count(syncRPC),reading,'remembering a login does not opt in to reading sync');
   const expire=()=>restored.page.evaluate(key=>{
     const record=JSON.parse(localStorage.getItem(key));record.session.expiry=Date.now()/1000-30;
-    localStorage.setItem(key,JSON.stringify(record));
+    window.expiredFixture=JSON.stringify(record);localStorage.setItem(key,window.expiredFixture);
   },remembered);
   const notes=p=>p.evaluate(()=>V25Account.noteTransport(V25Account.notesScope).list());
   const renewals=count('/auth/v1/token');await expire();
   await Promise.all([notes(restored.page),notes(sibling)]);
-  assert.equal(count('/auth/v1/token'),renewals+1,'simultaneous tabs serialize a rotating refresh token');
+  const rotations=calls.filter(c=>c.method==='/auth/v1/token').slice(renewals);
+  assert.equal(rotations.length,1,'simultaneous tabs serialize a rotating refresh token (locks='+await restored.page.evaluate(()=>!!navigator.locks)+', distinct requests='+new Set(rotations.map(c=>c.payload.refresh_token)).size+')');
+  await restored.page.evaluate(key=>{
+    const fresh=localStorage.getItem(key);localStorage.setItem(key,window.expiredFixture);
+    setTimeout(()=>localStorage.setItem(key,fresh),220);
+  },remembered);
+  await notes(restored.page);
+  assert.equal(count('/auth/v1/token'),renewals+1,'a lagging renderer waits instead of spending the same generation twice');
 
   await panel(sibling);await expire();const beforeExit=count('/auth/v1/token');
   const pending=notes(restored.page).catch(()=>null);
@@ -143,28 +164,38 @@ async function reopenedLogin(browser){
     });
     await panel(page);await login(page,users.alice[1],{badCode:true});
     assert.equal(calls.filter(c=>c.method===syncRPC).length,0,'Signing in alone must not upload or fetch reading records');
+    await page.evaluate(()=>{V25Preferences.set('engine','wenxin');V25Preferences.set('opening','float');V25Preferences.set('marks','0');});
+    await syncButton(page);assert.deepEqual(metadata.get('alice'),{paper_v25_pref_engine:'wenxin',paper_v25_pref_opening:'float',paper_v25_pref_marks:'0'});
+    assert.equal(calls.filter(c=>c.method===syncRPC).length,0,'syncing preferences and notes is not consent to merge guest reading history');
+    failPrefs=true;await syncButton(page,{bad:true});failPrefs=false;
+    await control(page,'open').click();
     await changeProfile(page,'enable');
     const first=calls.find(c=>c.method===syncRPC);
     assert.deepEqual(first.payload.guest_import,{});assert.deepEqual(first.payload.changes,{});
     assert.equal(await record(page,mark),null,'Guest marks must not leak to Alice');
     await record(page,positions,cloudPos);await record(page,mark,'1');
-    await panel(page);await control(page,'sync').click();await page.getByText(/已同步 ·/).waitFor();
+    await syncButton(page);
     const cloud=()=>rows.get('alice:'+first.payload.edition_key);
     await page.waitForFunction(()=>document.querySelector('#paper-account-sync').disabled===false);
     assert.equal(cloud()[positions+':'+first.payload.edition_key],cloudPos);
     const phone=await context(browser,true,{width:390});
     await phone.page.goto(pageURL);await ready(phone.page);await panel(phone.page);await login(phone.page,users.alice[1]);
+    await syncButton(phone.page);assert.equal(await phone.page.locator('#study-engine-choice button').textContent(),'百度文心');
+    assert.equal(await phone.page.locator('#study-marks-enabled').isChecked(),false);
+    assert.equal(await phone.page.locator('#study-index-opening [data-opening=float]').getAttribute('aria-checked'),'true');
+    await control(phone.page,'open').click();
     await changeProfile(phone.page,'enable');
     assert.equal(await record(phone.page,positions),cloudPos);assert.equal(await record(phone.page,mark),'1');
     assert.match(await phone.page.locator('#book-name').textContent(),/约翰/);
     assert.ok(!phone.page.url().includes('ref='));
-    await record(phone.page,mark,'0');await panel(phone.page);await control(phone.page,'sync').click();
+    await record(phone.page,mark,'0');await syncButton(phone.page);
     await phone.page.waitForFunction(()=>document.querySelector('#paper-account-sync').disabled===false);
     assert.equal(cloud()[mark+':'+first.payload.edition_key],'0');
-    await control(page,'sync').click();await page.waitForFunction(()=>document.querySelector('#paper-account-sync').disabled===false);
+    await syncButton(page);await control(page,'open').click();
     assert.equal(await record(page,mark),'0');
     await changeProfile(page,'logout');assert.equal(await record(page,mark),'1');assert.equal(await record(page,positions),guestPos);
     await panel(page);await login(page,users.bob[1]);
+    assert.equal(await page.evaluate(()=>V25Preferences.get('engine')),'google','Alice settings cannot leak into Bob');
     await control(page,'import').check();await changeProfile(page,'enable');
     const bob=calls.find(c=>c.method===syncRPC&&c.user==='bob');
     assert.equal(bob.payload.guest_import[mark+':'+first.payload.edition_key],'1');

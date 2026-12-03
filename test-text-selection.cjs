@@ -195,7 +195,7 @@ test('Google uses a desktop popup sized to the screen and ordinary mobile naviga
   assert.equal(S.searchWindowFeatures({navigator:{userAgent:'iPhone'}}),'noopener,noreferrer');
   assert.equal(S.searchWindowFeatures({matchMedia:()=>({matches:true})}),'noopener,noreferrer');
 });
-test('search snapshots selected text, does not transmit on open, cancel or during IME, and submits only once',()=>{
+test('search keeps its quote and draft between explicit submits, never sends on open, cancel or during IME',()=>{
   const s=scene();s.ctrl.hold(s.hit(0,5));s.ctrl.tap(s.hit(0,0));
   const search=s.bar().querySelector('[data-search]');
   assert.equal(search.getAttribute('aria-expanded'),'false');
@@ -211,10 +211,16 @@ test('search snapshots selected text, does not transmit on open, cancel or durin
   f.children[2].children[0].handlers.click[0]();assert.deepEqual(s.tabs,[]);assert.equal(form(),undefined);
   assert.equal(search.getAttribute('aria-expanded'),'false');assert.equal(s.marks().length,2);assert.equal(s.ctrl.isActive(),true);
   search.handlers.click[0]();const g=form();g.children[0].children[0].value='中文？ & /';
-  s.ctrl.tap(s.hit(0,8));g.handlers.submit[0](event);g.handlers.submit[0](event);
+  s.ctrl.tap(s.hit(0,8));g.handlers.submit[0](event);
   assert.equal(s.tabs.length,1);
   const [href,target,features]=s.tabs[0];assert.equal(target,'_blank');assert.equal(features,'noopener,noreferrer,popup=yes,width=860,height=740');
   assert.equal(new URL(href).searchParams.get('q'),'ONE TWO\n\n中文？ & /');
+  assert.equal(form(),g);assert.equal(search.getAttribute('aria-expanded'),'true');
+  assert.equal(g.children[0].children[0].value,'中文？ & /');
+  g.children[0].children[0].value='另一个问题';g.handlers.submit[0](event);assert.equal(s.tabs.length,2);
+  assert.equal(new URL(s.tabs[1][0]).searchParams.get('q'),'ONE TWO\n\n另一个问题');
+  g.children[2].children[0].handlers.click[0]();assert.equal(form(),undefined);
+  g.handlers.submit[0](event);assert.equal(s.tabs.length,2,'a dismissed form cannot submit');
   assert.equal(s.marks().length,2);assert.equal(s.ctrl.isActive(),true);
 });
 test('escape from the search editor cancels before a second escape exits selection',()=>{

@@ -18,12 +18,18 @@
     Number.isSafeInteger(e.change[0])&&Number.isSafeInteger(e.change[1])&&e.change[0]>=0&&e.change[1]>=e.change[0]&&typeof e.change[2]==='string';
   const removing=s=>s?.pending[0]?.remove===true;
   function create({model,describe,storage,sessionStorage,scope,active=()=>true,transport,
-    online=()=>true,id=()=>globalThis.crypto.randomUUID(),retrySoon=()=>{},spansEnabled=false}){
-    let journalId;
-    try{const tag='paper:v25:note-writer';journalId=sessionStorage?.getItem(tag)||id();sessionStorage?.setItem(tag,journalId);}catch{journalId=id();}
+    online=()=>true,id=()=>globalThis.crypto.randomUUID(),retrySoon=()=>{},spansEnabled=false,locks,makeChannel,restoreWriter}){
+    let journalId=restoreWriter,releaseOwner;
+    if(!journalId)try{const tag='paper:v25:note-writer';journalId=sessionStorage?.getItem(tag)||id();sessionStorage?.setItem(tag,journalId);}catch{journalId=id();}
     journalId??=id();
-    const legacyKey=PREFIX+encodeURIComponent(scope)+':'+journalId,linksKey=legacyKey+':links',
+    const journalPrefix=PREFIX+encodeURIComponent(scope)+':',legacyKey=journalPrefix+journalId,linksKey=legacyKey+':links',
       storageKey=spansEnabled?legacyKey+':spans':linksKey,states=new Map(),listeners=new Set();
+    // A manual sync can reclaim a *closed* tab's offline queue. A live writer
+    // keeps ownership; never copy/steal its drafts or write around a conflict.
+    if(locks&&!restoreWriter){
+      const alive=new Promise(resolve=>{releaseOwner=resolve;});
+      locks.request(legacyKey,()=>alive).catch(()=>{});
+    }
     const descriptor=refs=>{
       const objects=Array.isArray(refs)?refs.map(grammar.decode):[];
       return describe(objects.every(Boolean)?objects:[]);
@@ -62,12 +68,13 @@
     function notify(key,source){for(const listener of listeners)listener(key,source);}
     const offModel=model.listen((key,source)=>notify(key,source));
     function process(s){
-      if(s.running||s.blocked||!s.pending.length||!active()||!online())return;
+      if(s.running)return s.flight;
+      if(s.blocked||!s.pending.length||!active()||!online())return;
       const key=s.desc.noteId;
       s.running=true;s.failed=false;notify(key);
       // The first request starts in this call on the input event; later edits
       // are queued individually while this particular note is in flight.
-      (async()=>{
+      return s.flight=(async()=>{
         try{
           while(active()&&online()&&s.pending.length&&!s.blocked){
             const e=s.pending[0],body=apply(s.base,e.change),target=e.refs?identified(descriptor(e.refs),key):s.baseDesc;
@@ -116,6 +123,59 @@
         try{const data=await transport.list();if(!active())return false;merge(data);if(!loaded){loaded=true;notify();}resume();return true;}
         catch{retrySoon();return false;}finally{refreshing=null;}
       })();return refreshing;
+    }
+    async function drain(){
+      if(!await refresh())throw Error('未能读取云端笔记');
+      await Promise.all([...states.values()].map(process));
+      if(!active()||!online())throw Error('账号已切换或设备离线');
+      if([...states.values()].some(s=>s.blocked||s.removeRejected))throw Error('有冲突，请先查看笔记');
+      if([...states.values()].some(s=>s.pending.length))throw Error('仍有笔记待同步');
+    }
+    let channel;const requests=new Map();
+    if(!restoreWriter&&makeChannel)try{
+      channel=makeChannel(journalPrefix+'flush');
+      channel.onmessage=async({data:d})=>{
+        if(d?.done){requests.get(d.ticket)?.(d.ok===true);return;}
+        if(d?.writer!==journalId||!active()||typeof d.ticket!=='string')return;
+        let ok=false;try{await drain();ok=true;}catch{}
+        channel?.postMessage({done:true,ticket:d.ticket,ok});
+      };
+    }catch{}
+    async function askWriter(writer){
+      if(!channel)throw Error('另一阅读页有待同步笔记，尚未确认');
+      // Only a nonce and a boolean cross tabs; never broadcast note text.
+      const ticket=id();let timer;try{
+        const ok=await new Promise(resolve=>{requests.set(ticket,resolve);timer=setTimeout(()=>resolve(false),12000);channel.postMessage({writer,ticket});});
+        if(!ok||!active())throw Error('另一阅读页的笔记尚未确认');
+      }finally{clearTimeout(timer);requests.delete(ticket);}
+    }
+    async function syncNow(){
+      await drain();
+      if(!restoreWriter){
+        const foreign=new Set();
+        for(let i=0;i<(storage?.length||0);i++){
+          const k=storage.key(i);if(!k?.startsWith(journalPrefix))continue;
+          const [writer,kind]=k.slice(journalPrefix.length).split(':');
+          if(writer!==journalId&&/^[\w-]+$/.test(writer)&&(!kind||kind==='links'||kind==='spans'))foreign.add(writer);
+        }
+        for(const writer of foreign){
+          if(!locks){await askWriter(writer);continue;}
+          await locks.request(journalPrefix+writer,{ifAvailable:true},async owner=>{
+            if(!owner){await askWriter(writer);return;}
+            if(!active())throw Error('登录账号已切换');
+            const key=journalPrefix+writer;
+            if(!spansEnabled&&storage.getItem(key+':spans'))throw Error('该笔记需要支持跨章关联的版本');
+            // Replay via the normal revisioned RPC, not a bulk overwrite.
+            // An isolated view avoids painting a recovered queue over a live editor.
+            const sink={get:()=>null,write(){},listen:()=>()=>{}};
+            const old=create({model:sink,describe,storage,scope,active,transport,online,id,spansEnabled,restoreWriter:writer});
+            try{await old.syncNow();}finally{old.dispose();}
+            if([key,key+':links',key+':spans'].some(k=>storage.getItem(k)!==null))throw Error('另一个阅读页仍有未确认的笔记');
+          });
+        }
+        if(foreign.size&&!await refresh())throw Error('未能再次核对云端笔记');
+      }
+      return true;
     }
     function init(desc,key){
       if(states.has(key))return states.get(key);
@@ -168,12 +228,12 @@
       if(model.get(key))return {text:loaded?'此处缓存尚未得到云端确认。':'正在读取云端笔记…',warn:loaded};
       return {text:'',warn:false};
     }
-    return {get:model.get,query:model.query,write,remove,reanchor,status,refresh,resume,invalidate:model.invalidate,
+    return {get:model.get,query:model.query,write,remove,reanchor,status,refresh,resume,syncNow,invalidate:model.invalidate,
       descriptor:key=>states.get(key)?.desc,ready:()=>loaded,
       body:key=>states.get(key)?.text??model.get(key)?.text??'',
       hasPending:()=>[...states.values()].some(s=>s.pending.length),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
-      dispose(){offModel();listeners.clear();}};
+      dispose(){releaseOwner?.();channel?.close();channel=null;offModel();listeners.clear();}};
   }
   return {create,delta,apply};
 });
