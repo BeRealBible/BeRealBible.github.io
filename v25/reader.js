@@ -758,7 +758,7 @@
     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
     chapters?.close();
     const turning=!!jumpState;jumpState=null;pageJump.cancel();
-    if(turning){render();stage.dataset.jumpState='cancelled';}
+    if(turning){if(pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';}
     if(fold)finishFold(false);
   }
   function jump(page,pose,entryId,requested,destinationKey=null){
@@ -790,12 +790,12 @@
       else complete();return;
     }
     if(target===spread){complete();return;}
-    // Touch and desktop use the same conserved solid on the main book.
-    // The live source and its bookmark stay untouched until commit.
+    // Both presentations leave the source and its bookmark untouched until
+    // commit. The light touch cue never detaches or transforms the live ink.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
     pageJump.start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,onCancel:()=>{
       if(jumpState!==transaction)return;
-      jumpState=null;render();stage.dataset.jumpState='cancelled';
+      jumpState=null;if(pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';
     }});
   }
   const bookFrame=()=>{const r=stage.getBoundingClientRect();return {x:r.left+x,y:r.top+y,scale};};

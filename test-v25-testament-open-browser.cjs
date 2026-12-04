@@ -90,7 +90,7 @@ async function run(browser,touch){
       return r.fulfill({path:file,contentType:mime[path.extname(file)]||'application/octet-stream'});
     });
     await ctx.addInitScript(watchFilm);const pg=await ctx.newPage(),errors=[];pg.on('pageerror',e=>errors.push(e.message));
-    const open=async q=>{await pg.goto('about:blank');await pg.goto(new URL(q||'',base).href,{waitUntil:'domcontentloaded'});
+    const open=async q=>{await pg.goto('about:blank');const target=new URL(q||'',base);target.searchParams.set('motion','full');await pg.goto(target.href,{waitUntil:'domcontentloaded'});
       await pg.locator('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});};
     const snap=s=>pg.screenshot({scale:'css',path:out?path.join(out,name+'-'+s+'.png'):undefined});
     if(out)fs.mkdirSync(out,{recursive:true});

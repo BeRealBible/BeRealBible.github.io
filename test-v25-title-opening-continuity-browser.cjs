@@ -82,7 +82,7 @@ async function run(browser,mobile,book){
     if(!process.argv[2])await ctx.route('**/*',r=>{const u=new URL(r.request().url()),file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
       return u.origin===origin&&file.startsWith(root+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile()?r.fulfill({path:file,contentType:mime[path.extname(file)]||'application/octet-stream'}):r.abort();});
     await ctx.addInitScript(clock);const pg=await ctx.newPage(),errors=[];pg.on('pageerror',e=>errors.push(e.message));
-    await pg.goto(new URL(book==='MAT'?'#MAT.1:1':'',base).href,{waitUntil:'domcontentloaded'});
+    const target=new URL(book==='MAT'?'#MAT.1:1':'',base);target.searchParams.set('motion','full');await pg.goto(target.href,{waitUntil:'domcontentloaded'});
     await pg.waitForFunction(()=>window.film?.active&&document.documentElement.dataset.ruleLayout==='ready',{},{timeout:90000});
     const settle=()=>pg.evaluate(async()=>{await document.fonts.ready;for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);});
     async function snap(phase){

@@ -7,7 +7,7 @@ const {chromium}=require('playwright'),{PNG}=require('pngjs');
 const root=path.resolve(process.env.OPENING_ASSET_ROOT||__dirname),out=process.env.OPENING_FRAMES;
 const {shot,PAPER_FLAT,MOBILE_DURATION}=require(path.join(root,'v25/opening.js'));
 const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.svg':'image/svg+xml'};
-const live=process.argv[2],entry=live||'https://reader.test/index.html',site=new URL(entry).origin,W=390,H=844,DPR=3;
+const live=process.argv[2],entry=(()=>{const u=new URL(live||'https://reader.test/index.html');u.searchParams.set('motion','full');return u.href;})(),site=new URL(entry).origin,W=390,H=844,DPR=3;
 function measure(img,r){
   let total=0,ink=0,area=0,grad=0,dx2=0,black=0;
   for(let y=r.y+1;y<r.y+r.height-1;y++)for(let x=r.x+1;x<r.x+r.width-1;x++){

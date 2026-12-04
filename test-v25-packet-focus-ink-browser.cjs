@@ -4,7 +4,7 @@
 // destination print at the identical camera. No mocks of glyphs or artwork.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright'),{PNG}=require('pngjs');
-const root=path.resolve(process.env.OPENING_ASSET_ROOT||__dirname),live=process.argv[2],entry=live||'https://reader.test/index.html',W=390,H=844,D=3,out=process.env.PACKET_INK_FRAMES;
+const root=path.resolve(process.env.OPENING_ASSET_ROOT||__dirname),live=process.argv[2],entry=(()=>{const u=new URL(live||'https://reader.test/index.html');u.searchParams.set('motion','full');return u.href;})(),W=390,H=844,D=3,out=process.env.PACKET_INK_FRAMES;
 const types={'.html':'text/html','.js':'text/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.svg':'image/svg+xml'};
 const ease=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t)),mix=(a,b,k)=>a+k*(b-a);
 function camera(a,b,t,w,h){const s=Math.exp(mix(Math.log(a.scale),Math.log(b.scale),t));return {scale:s,

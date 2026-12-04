@@ -72,7 +72,7 @@ async function run(b,mobile){
   }
   let legacyApk=false; // The unchanged signed APK still includes the four front sheets.
   async function open(code,ch=1){
-    await pg.goto('https://reader.test/index.html?v=index-25#'+code+'.'+ch+':1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
+    await pg.goto('https://reader.test/index.html?v=index-25&motion=full#'+code+'.'+ch+':1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
     if(process.env.OPENING_ASSET_ROOT)legacyApk=await pg.evaluate(()=>window.PAPER_ANDROID===true&&BIBLE_DATA.readingFirstSpread==null);
     await pg.evaluate(()=>{for(let i=0;i<4;i++)film.tick(0);
       if(window.block.movingSheets===0){

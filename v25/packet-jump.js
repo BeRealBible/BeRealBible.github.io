@@ -25,10 +25,66 @@
   }
   function create(stage,{pose,paint,paintLeaf=paint}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
+    const fixedTouch=stage.dataset?.paperPaint==='flat-touch'&&new URLSearchParams(win.location?.search||'').get('motion')!=='full';
     let stop=null;
+    // Touch: match cut between the two real reading positions. The ONLY moving
+    // surface is a narrow fore-edge at the margin, not a book-sized screenshot,
+    // transformed SVG or mask over the text. The directory still owns its
+    // one commit (including selection/history) and can cancel before landing.
+    function edgeJump(dir,onFinish,onCancel){
+      const doc=stage.ownerDocument,m=win.matchMedia('(prefers-reduced-motion: reduce)');
+      if(m.matches||doc.hidden){if(doc.hidden)onCancel();else onFinish();return;}
+      const edge=doc.createElement('i');
+      edge.className='v25-jump-edge';edge.setAttribute('aria-hidden','true');
+      edge.dataset.side=dir>0?'right':'left';
+      let animation=null,committed=false,ended=false;
+      function unbindInput(){
+        win.removeEventListener('pointerdown',input,true);
+        win.removeEventListener('keydown',input,true);
+      }
+      function release(){
+        if(ended)return;ended=true;if(stop===cancel)stop=null;
+        unbindInput();doc.removeEventListener('visibilitychange',visibility);
+        win.removeEventListener('pagehide',cancel);m.removeEventListener?.('change',skip);
+        if(animation){animation.onfinish=null;animation.oncancel=null;animation.cancel();}
+        edge.remove();
+      }
+      function cancel(){if(!ended){release();if(!committed)onCancel();}}
+      function skip(){if(!ended){release();if(!committed){committed=true;onFinish();}}}
+      function visibility(){if(doc.hidden)cancel();}
+      function input(e){
+        if(e.type==='keydown'?e.key!=='Escape':!stage.contains(e.target))return;
+        e.preventDefault();e.stopImmediatePropagation();if(e.type==='keydown')cancel();else skip();
+      }
+      const tucked={transform:'translateX('+(dir*100)+'%)',opacity:0},lifted={transform:'translateX(0)',opacity:.86};
+      function track(from,to,ms,done){
+        if(animation){animation.onfinish=null;animation.oncancel=null;animation.cancel();}
+        animation=edge.animate([from,to],{duration:ms,easing:'cubic-bezier(.25,.1,.25,1)',fill:'both'});
+        animation.onfinish=done;animation.oncancel=cancel;
+      }
+      function land(){
+        if(ended||committed)return;
+        committed=true;unbindInput(); // the newly presented page is immediately interactive
+        try{onFinish();}finally{
+          if(!ended){try{track(lifted,tucked,220,release);}catch{release();}}
+        }
+      }
+      stop=cancel;
+      try{
+        if(typeof edge.animate!=='function'){skip();return;}
+        stage.appendChild(edge);
+        win.addEventListener('keydown',input,true);win.addEventListener('pointerdown',input,{capture:true,passive:false});
+        doc.addEventListener('visibilitychange',visibility);win.addEventListener('pagehide',cancel);
+        m.addEventListener?.('change',skip);
+        track(tucked,lifted,180,land);
+      }catch{skip();}
+    }
     function start({block,onFinish,onCancel}){
       stop?.();const {from,to,direction:dir}=block;
       if(!dir){onFinish();return;}
+      if(fixedTouch){
+        edgeJump(dir,onFinish,onCancel);return;
+      }
       const a=pose(),doc=stage.ownerDocument,view=doc.createElement('canvas'),textures=new Map(),book=stage.querySelector?.('#book');
       const {w,h}=a,wideScale=Math.min((w-16)/1040,(h-16)/775,1);
       const wide={scale:wideScale,x:w/2-480*wideScale,y:h/2-362*wideScale};
@@ -128,7 +184,7 @@
         frame=win.requestAnimationFrame(step);
       }catch{skip();}
     }
-    return {start,cancel:()=>stop?.()};
+    return {start,cancel:()=>stop?.(),fixedTouch};
   }
   return {create};
 });

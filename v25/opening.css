@@ -134,6 +134,12 @@
    repeatedly painted board. Do not promote the whole zoomed desk/spread. */
 .stage[data-v25-opening="surface"] #book[data-v25-ink-camera] #right-paper>svg{will-change:transform}
 .v25-opening-surface{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:30;pointer-events:auto;touch-action:none}
+/* The entire front plane is just the existing solid loading paper plus its
+   small baked cover. The subtle lip sits INSIDE the sheet, never over ink. */
+html[data-rule-layout="ready"] #reader-rule-loading.v25-cover-exit{
+  display:grid;overflow:hidden;pointer-events:auto;touch-action:none;
+  box-shadow:inset -2px 0 2px #ab967539;
+}
 .stage[data-v25-first-film="closed"] #book{visibility:hidden}
 .stage[data-v25-first-film="open"] #book{clip-path:inset(-30px -250px -40px 480px)}
 .stage[data-v25-first-camera] #book{zoom:var(--v25-ink-zoom,1)!important;left:0!important;top:0!important;transform-origin:0 0!important}
@@ -190,3 +196,11 @@
   background:repeating-linear-gradient(#dfd1b5 0 1px,#c9b99a 1.1px 1.8px,#e8dcc1 2.1px 3px);
 }
 .v25-packet-view{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:29;pointer-events:none}
+.v25-jump-edge{
+  position:absolute;z-index:29;pointer-events:none;top:36%;height:clamp(64px,24%,168px);
+  width:clamp(12px,4vw,22px);will-change:transform,opacity;
+  background:linear-gradient(var(--jump-edge-angle,90deg),transparent 0%,#856e4e45 17%,#ede3c9 34%,#fff8e5 42%,#b7a98a 52%,#efe4c8 58%,#c2b396 83%,#e6dac1);
+  border-radius:65% 0 0 65% / 6% 0 0 6%;
+}
+.v25-jump-edge[data-side="right"]{right:0}
+.v25-jump-edge[data-side="left"]{left:0;--jump-edge-angle:270deg;border-radius:0 65% 65% 0 / 0 6% 6% 0}

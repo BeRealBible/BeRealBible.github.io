@@ -431,6 +431,51 @@
     return {finish,get active(){return active;},reframe(next){if(active){
       try{const resized=next.w!==pose.w||next.h!==pose.h;pose=next;density=undefined;if(resized)size();draw();}catch{finish();}}}};
   }
+  // Pull away the opaque loading card, WITH its original cover artwork. Only
+  // that static foreground moves, never the reader or any ancestor of its ink.
+  function playReadingCut(stage,motion){
+    const doc=stage.ownerDocument,win=doc.defaultView,root=doc.documentElement;
+    const shared=win.V25OpeningCover,loading=doc.getElementById('reader-rule-loading');
+    const face=shared?.face();
+    if(!loading||!face||face.parentNode!==loading||typeof loading.animate!=='function')return;
+    let active=true,track=null,watch=null,guard=0;
+    const input={capture:true,passive:false};
+    function finish(){
+      if(!active)return;active=false;watch?.disconnect();win.clearTimeout(guard);
+      if(track){track.onfinish=track.oncancel=null;track.cancel();}
+      loading.classList.remove('v25-cover-exit');
+      delete stage.dataset.v25Opening;
+      for(const name of ['pointerdown','wheel','keydown'])win.removeEventListener(name,skip,true);
+      win.removeEventListener('pagehide',finish);doc.removeEventListener('visibilitychange',visibility);
+      motion.removeEventListener?.('change',finish);
+    }
+    function visibility(){if(doc.hidden)finish();}
+    function skip(e){
+      // A finger that started on the departing cover belongs to that cover.
+      // Everywhere else the very first gesture already acts on real scripture.
+      if(e.target?.nodeType&&loading.contains(e.target)){shared.holdTouch?.(e);if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();}
+      finish();
+    }
+    function start(){
+      if(root.dataset.ruleLayout==='unavailable'){finish();return;}
+      if(root.dataset.ruleLayout!=='ready')return;
+      watch?.disconnect();
+      try{
+        shared.handoff();loading.classList.add('v25-cover-exit');
+        // From right to left expose the actual print, at full contrast. Never
+        // float a translucent cover on top of letters or fade the text itself.
+        track=loading.animate([{transform:'translateX(0%)'},{transform:'translateX(-100%)'}],
+          {duration:800,easing:'cubic-bezier(.37,.02,.27,1)',fill:'both'});
+        track.onfinish=track.oncancel=finish;guard=win.setTimeout(finish,1200);
+      }catch{finish();}
+    }
+    stage.dataset.v25Opening='reading-cut';
+    for(const name of ['pointerdown','wheel','keydown'])win.addEventListener(name,skip,input);
+    win.addEventListener('pagehide',finish);doc.addEventListener('visibilitychange',visibility);
+    motion.addEventListener?.('change',finish);
+    watch=new win.MutationObserver(start);watch.observe(root,{attributes:true,attributeFilter:['data-rule-layout']});start();
+    return {finish,reframe:finish,get active(){return active;}};
+  }
   const started=new WeakSet();
   function play({stage,book,pose,layoutZoom=false,mobile=layoutZoom,paintFace,paintLeaf,block}){
     const doc=stage.ownerDocument,win=doc.defaultView;
@@ -438,7 +483,10 @@
     started.add(doc);
     const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
     if(doc.hidden||motion.matches)return;
-    if(mobile)return playSurface(stage,book,pose,motion,paintFace,block,paintLeaf);
+    if(mobile){
+      if(new URLSearchParams(win.location.search).get('motion')!=='full')return playReadingCut(stage,motion);
+      return playSurface(stage,book,pose,motion,paintFace,block,paintLeaf);
+    }
     if(!win.CSS.supports('transform-style','preserve-3d'))return;
     const find=selector=>book.querySelector(selector);
     const leaf=find('#left-half'),paper=find('#left-paper'),binding=find('.v25-front-binding');

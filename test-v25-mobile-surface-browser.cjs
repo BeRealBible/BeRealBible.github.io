@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {chromium}=require('playwright'),{PNG}=require('pngjs'),{shot,MOBILE_DURATION,PAPER_FLAT}=require('./v25/opening.js');
 const root=path.resolve(process.env.OPENING_ASSET_ROOT||__dirname),out=process.env.OPENING_FRAMES;
-const url='https://reader.test/index.html?v=index-25',types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.gz':'application/octet-stream'};
+const url='https://reader.test/index.html?v=index-25&motion=full',types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.gz':'application/octet-stream'};
 async function fixture(b,width,height,dpr,mode){
   const ctx=await b.newContext({viewport:{width,height},deviceScaleFactor:dpr,isMobile:true,hasTouch:true,reducedMotion:'no-preference',serviceWorkers:'block'});
   await ctx.route('**/*',async r=>{
