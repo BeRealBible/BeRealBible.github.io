@@ -47,7 +47,10 @@
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
     (canvas,index,ratio)=>Page.paint(canvas,D.pages[index],index,D.books,ratio));
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
-  const pageJump=window.PaperJump.create(book,{renderPage:svgPage});
+  const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),
+    paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
+      const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
+      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}});
   const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
   const readingPage=()=>{
     const a=D.pages[spread+1-readingSide],b=D.pages[spread+readingSide];
@@ -68,7 +71,7 @@
   if(window.PAPER_INITIAL_REF&&window.PAPER_INITIAL_REF.page===readingLocation().page)preciseRef=window.PAPER_INITIAL_REF;
   const capturePose=()=>({zoom:scale/fitScale,cx:(view.w/2-x)/scale,cy:(view.h/2-y)/scale,focus});
   function save(){
-    if(!controllerReady&&window.V25Account?.usingProfile)return;
+    if(!controllerReady)return; // transient setup/overview is never a reading position
     const p=capturePose();
     try{storage?.setItem('paper-bible-position-v1',JSON.stringify({spread,page:Math.min(spread+readingSide,LAST_PAGE),zoom:p.zoom,centerX:p.cx,centerY:p.cy,focus,bookName:currentBook().name,ref:readingLocation().ref,explicitRef:!!preciseRef&&preciseRef.page===readingLocation().page,edition:D.edition}));}catch{}
   }
@@ -246,10 +249,18 @@
     const {factor,x:ax,y:ay}=e.detail||{},r=stage.getBoundingClientRect();
     if(!fold&&!jumpState&&Number.isFinite(factor)&&factor>0)zoom(scale*factor,{x:ax-r.left,y:ay-r.top},false);
   });
+  // The animation follows the visible physical leaf; never change the live
+  // reader's saved zoom or its established web opening camera for the film.
+  function openingPose(){
+    const restored=saved?.zoom>1&&Number.isFinite(saved.centerX)&&Number.isFinite(saved.centerY);
+    const visibleSide=restored?Number((view.w/2-x)/scale>=480):readingSide;
+    return {x,y,scale,...view,...envelope(),pageSide:visibleSide};
+  }
   function resize(){
     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
     if(startPanKind==='directoryPan')cancelStartPan();
-    opening?.finish();
+    const reframeOpening=flatTouch&&opening?.active;
+    if(!reframeOpening)opening?.finish();
     const widthChanged=view.w!==stage.clientWidth;
     if(widthChanged)adaptRightEdge=null;
     const pose=capturePose(),dock=chapters?.getDock?.();
@@ -268,6 +279,7 @@
       positionReadingAnchor(searchAnchor);
     }
     constrain();transform();
+    if(reframeOpening)opening.reframe(openingPose());
   }
   function zoomWithChapterMenu(factor){
     const dock=chapters?.getDock?.();if(!dock||!Number.isFinite(factor)||factor<=0)return;
@@ -645,7 +657,8 @@
     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
     chapters?.close();
-    if(jumpState){jumpState=null;pageJump.cancel();render();stage.dataset.jumpState='cancelled';}
+    const turning=!!jumpState;jumpState=null;pageJump.cancel();
+    if(turning){render();stage.dataset.jumpState='cancelled';}
     if(fold)finishFold(false);
   }
   function jump(page,pose,entryId,requested,destinationKey=null){
@@ -668,20 +681,18 @@
       const location=readingLocation(),row=history?.jump(location,entryId);deskKey=destinationKey||row?.id||null;
       feedback(`${location.bookName} · ${location.ref||'卷首'}`);
     };
-    if(flatTouch||requested?.search){complete();return;}
+    if(noTurnMotion||reduceMotion()||requested?.search){complete();return;}
     if(destinationKey){
-      if(destinationKey===deskKey&&target===spread){complete();return;}
+      if(flatTouch||(destinationKey===deskKey&&target===spread)){complete();return;}
       stage.dataset.jumpState='switching';
       if(desk){const rank=window.PaperBookDesk.rank;desk.start(rank(destinationKey)>=rank(deskKey)?1:-1,complete);}
       else complete();return;
     }
     if(target===spread){complete();return;}
-    // The stationary page underneath the moving packet already belongs to the
-    // destination. Reading metadata and persistence still belong to the source.
-    const forward=target>spread;
-    papers[forward?1:0].innerHTML=svgPage(target+(forward?1:0));
+    // Touch and desktop use the same conserved solid on the main book.
+    // The live source and its bookmark stay untouched until commit.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
-    pageJump.start({from:spread,to:target,onFinish:complete,onCancel:()=>{
+    pageJump.start({block:Material.transfer(spread,target,D.pages.length),onFinish:complete,onCancel:()=>{
       if(jumpState!==transaction)return;
       jumpState=null;render();stage.dataset.jumpState='cancelled';
     }});
@@ -1225,8 +1236,11 @@
   // At this point the final SVG, saved ink, index and reading pose already
   // exist. Future on-page annotations belong inside these same .paper faces
   // and should be hydrated by render(), never by the opening controller.
-  if(!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:{x,y,scale,...view},
-    layoutZoom:flatTouch&&CSS.supports('zoom','1')});
+  if(!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:openingPose(),
+    block:Material.transfer(0,spread,D.pages.length),
+    mobile:flatTouch,layoutZoom:flatTouch&&CSS.supports('zoom','1'),
+    paintLeaf:(canvas,i,ratio)=>Page.paint(canvas,D.pages[i],i,D.books,ratio),
+    paintFace:(canvas,side,ratio,layers)=>Page.paint(canvas,D.pages[spread+side],spread+side,D.books,ratio,layers)});
   new ResizeObserver(resize).observe(stage);window.addEventListener('resize',resize);
   controllerReady=true;
   if(!window.V25Account?.usingProfile)save();

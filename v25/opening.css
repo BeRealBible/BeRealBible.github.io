@@ -27,30 +27,33 @@
 .v25-binding-title{display:none}
 .edge-index__leaf{display:contents}
 
-.stage[data-v25-opening] #book{pointer-events:none;will-change:auto}
-.stage[data-v25-opening] #book *{pointer-events:none!important}
-.stage[data-v25-opening] #book-volume{
+.stage[data-v25-opening="transform"] #book{pointer-events:none;will-change:auto}
+.stage[data-v25-opening="transform"] #book *{pointer-events:none!important}
+.stage[data-v25-opening="transform"] #book-volume{
   perspective:2900px;perspective-origin:480px 352px;
 }
-.stage[data-v25-opening] #left-half{
-  z-index:3;transform-origin:480px 50%;transform-style:preserve-3d;
+.stage[data-v25-opening="transform"] :is(#left-half,.v25-riffle-leaf){
+  z-index:var(--v25-open-plane-z,3);visibility:var(--v25-open-plane-visible,visible);
+  transform-origin:480px 50%;transform-style:preserve-3d;
   transform:translateZ(var(--v25-open-paper-lift)) rotateY(var(--v25-open-paper-angle))
     skewY(var(--v25-open-paper-skew));
 }
-.stage[data-v25-opening] #left-half::before{
+.stage[data-v25-opening="transform"] #left-half{clip-path:var(--v25-open-empty-clip,none)}
+.stage[data-v25-opening="transform"] #left-half::before{
   /* The back of the following paper packet, not a second printed face. */
   content:"";position:absolute;inset:0;border-radius:0 3px 3px 0;
-  transform:rotateY(180deg) translateZ(.3px);
+  transform:rotateY(180deg) translateZ(calc(.3px + var(--v25-open-cut-depth,0px)));
   clip-path:var(--v25-open-back-curve);
   background:
+    var(--v25-paper-fibre,none) 0 0 / 96px 96px repeat,
     linear-gradient(90deg,#a08a653d,transparent 8%,transparent 88%,#9d8c6c47),
     linear-gradient(174deg,#f8f0dc,#efe2c6);
   box-shadow:inset 0 -2px 1px #b09a734e,inset 0 1px 0 #fff8e4;
 }
-.stage[data-v25-opening] #left-paper{
+.stage[data-v25-opening="transform"] #left-paper{
   box-shadow:none;
 }
-.stage[data-v25-opening] #left-paper::before{
+.stage[data-v25-opening="transform"] #left-paper::before{
   /* Curve only the substrate, not a clip over the thousands of live ink
      elements. The bottom layer matches the printed leaf when it lies flat. */
   content:"";pointer-events:none;position:absolute;inset:0;
@@ -59,35 +62,33 @@
     linear-gradient(100deg,rgb(121 97 61 / calc(var(--v25-open-bend) * .09)),transparent 25%,transparent 82%,rgb(110 85 53 / calc(var(--v25-open-bend) * .12))),
     linear-gradient(90deg,#f9f6eb,#fffef5 10%,#fffdf1 91%,#dcd5bf);
 }
-.stage[data-v25-opening] #left-paper>svg{position:relative}
-.stage[data-v25-opening] #left-paper>svg>rect[fill^="url(#paper-"]{visibility:hidden}
-.stage[data-v25-opening] #edge-index-host,
-.stage[data-v25-opening] .edge-index{transform-style:preserve-3d;isolation:auto}
-.stage[data-v25-opening] .edge-index__leaf{display:block;position:absolute;inset:0}
-.stage[data-v25-opening] .edge-index__leaf[data-side=left]{
+.stage[data-v25-opening="transform"] #left-paper>svg{position:relative}
+.stage[data-v25-opening="transform"] #left-paper>svg>rect[fill^="url(#paper-"]{visibility:hidden}
+.stage[data-v25-opening="transform"] #edge-index-host,
+.stage[data-v25-opening="transform"] .edge-index{transform-style:preserve-3d;isolation:auto}
+.stage[data-v25-opening="transform"] .edge-index__leaf{display:block;position:absolute;inset:0}
+.stage[data-v25-opening="transform"] .edge-index__leaf[data-side=left]{
   visibility:var(--v25-open-left-cuts);
-  clip-path:inset(var(--v25-open-index-trim-top) 95% var(--v25-open-index-trim-bottom) -200px);
-  transform-origin:0 50%;
-  transform:translateZ(var(--v25-open-paper-lift)) translateX(480px) rotateY(var(--v25-open-paper-angle))
-    skewY(var(--v25-open-paper-skew)) translateX(-480px) scaleX(var(--v25-open-left-edge));
+  clip-path:inset(0 95% 0 -200px);
+  transform-origin:0 50%;transform:scaleX(var(--v25-open-left-edge));
 }
-.stage[data-v25-opening] .edge-index__leaf[data-side=right]{
+.stage[data-v25-opening="transform"] .edge-index__leaf[data-side=right]{
   visibility:var(--v25-open-right-cuts);
   transform-origin:960px 50%;transform:scaleX(var(--v25-open-right-projected));
 }
-.stage[data-v25-opening] :is(#left-paper,#left-paper-edges,.edge-index__leaf[data-side=left],.v25-binding-title){
+.stage[data-v25-opening="transform"] :is(#left-paper,#left-paper-edges,.edge-index__leaf[data-side=left],.v25-binding-title){
   backface-visibility:hidden;-webkit-backface-visibility:hidden;
 }
-.stage[data-v25-opening] :is(.v25-front-binding)::before,
-.stage[data-v25-opening] #left-half::before{backface-visibility:hidden;-webkit-backface-visibility:hidden}
-.stage[data-v25-opening] .v25-front-binding{
+.stage[data-v25-opening="transform"] :is(.v25-front-binding)::before,
+.stage[data-v25-opening="transform"] #left-half::before{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.stage[data-v25-opening="transform"] .v25-front-binding{
   z-index:var(--v25-open-cover-z);transform-style:preserve-3d;
   /* 480px is the right/spine edge of this sibling rather than an axis
      inherited from the moving paper. */
   transform-origin:right 50%;
   transform:translateZ(var(--v25-open-cover-lift)) rotateY(var(--v25-open-cover-angle));
 }
-.stage[data-v25-opening] .v25-binding-title{
+.stage[data-v25-opening="transform"] .v25-binding-title{
   position:absolute;inset:-1px -1px -3px;display:grid;place-content:center;gap:13px;text-align:center;
   padding-bottom:78px;
   transform:rotateY(180deg) translateZ(3px);
@@ -108,3 +109,62 @@
   box-shadow:inset 0 1px 1px #170e0a4a,0 1px 1px #b78b631c;
 }
 .v25-binding-title small{font-size:15px;letter-spacing:.3em;text-indent:.3em;color:#ba9a63}
+/* Global motion preferences can otherwise allocate empty transitions on
+   SVG geometry when CSS zoom changes. This substrate is always static. */
+.v25-stock-grain,pattern[id^="stock-fibre-"],pattern[id^="stock-fibre-"] image{transition-property:none!important;animation-name:none!important}
+@media (forced-colors:active){.v25-stock-grain{display:none}}
+
+/* On touch the only moving layer is one screen, outside the zoomed book.
+   The already-positioned vector reader below is never hinged or clipped. */
+.stage[data-v25-opening="surface"] #book{pointer-events:none}
+.v25-opening-surface{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:30;pointer-events:auto;touch-action:none}
+.stage[data-v25-opening="transform"] .v25-binding-title[data-shared-face]{color:transparent;text-shadow:none;border:0;padding:0}
+.v25-binding-title[data-shared-face]::after,.v25-binding-title[data-shared-face] small{display:none}
+.v25-binding-title .v25-board-face{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+/* The real depth is supplied by Material.transfer. These two perpendicular
+   cuts join the live ink face to its back; stripes alone are not a volume. */
+.v25-block-rim{display:block;position:absolute;pointer-events:none;transform-origin:0 0}
+.v25-block-fore{left:0;top:0;height:100%;width:var(--v25-open-cut-depth);
+  transform:rotateY(90deg);background:repeating-linear-gradient(90deg,#ddceb2 0 1.9px,#c4b292 2px 2.45px,#e7dbc2 2.7px 4px)}
+.v25-block-foot{left:0;top:100%;width:100%;height:var(--v25-open-cut-depth);
+  transform:rotateX(-90deg);background:repeating-linear-gradient(#cbb99a 0 2px,#e6d7b9 2.2px 3.5px)}
+.stage[data-v25-opening="transform"] :is(#left-paper-edges,#right-paper-edges){opacity:var(--v25-open-rest-edge,1)}
+.stage[data-v25-opening="transform"] #edge-index-host{z-index:16}
+/* Paint only an exposed paper face, never a second copy of the live text.
+   The small canvases share their physical planes' different hinge angles;
+   shadows follow the bend of each individual plane and vanish at rest. */
+.v25-riffle-leaf{position:absolute;top:0;left:0;width:480px;height:704px;pointer-events:none}
+.v25-riffle-ink,.v25-riffle-live-back,.v25-riffle-leaf::after{
+  position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;
+  border-radius:2px 0 0 3px;
+}
+.v25-riffle-ink{
+  transform:rotateY(var(--v25-open-face-angle));
+  clip-path:var(--v25-open-face-curve,none);
+  background:linear-gradient(95deg,#eee6d2,#fffdf0 12%,#faf5e5 90%,#e4d8bf);
+}
+.v25-riffle-live-back{
+  backface-visibility:hidden;transform:rotateY(180deg) translateZ(calc(.45px + var(--v25-open-cut-depth,0px)));
+  clip-path:var(--v25-open-back-curve,none);
+}
+.v25-riffle-leaf::after{
+  content:"";transform:rotateY(var(--v25-open-face-angle)) translateZ(.15px);
+  clip-path:var(--v25-open-face-curve,none);
+  background:linear-gradient(100deg,#56452a4d,transparent 17%,#fdf6dd2d 60%,#79623e40 100%);
+  opacity:var(--v25-open-bend,0);
+}
+.v25-riffle-bed{position:absolute;top:0;width:480px;height:704px;pointer-events:none;z-index:1;opacity:var(--v25-open-bed-opacity)}
+.v25-riffle-bed-left{left:0;transform:scaleX(-1)}
+.v25-riffle-bed-right{left:480px}
+.v25-riffle-bed::before,.v25-riffle-bed::after{
+  content:"";position:absolute;transform-origin:0 0;
+}
+.v25-riffle-bed::before{
+  left:100%;top:0;height:100%;width:calc(.55 * var(--v25-open-stock-depth));transform:skewY(57deg);
+  background:repeating-linear-gradient(90deg,#d3c4a7 0 1px,#e9dcc1 1.2px 2.4px,#cbb89c 2.6px 3px);
+}
+.v25-riffle-bed::after{
+  left:0;top:100%;width:100%;height:calc(.85 * var(--v25-open-stock-depth));transform:skewX(33deg);
+  background:repeating-linear-gradient(#dfd1b5 0 1px,#c9b99a 1.1px 1.8px,#e8dcc1 2.1px 3px);
+}
+.v25-packet-view{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:29;pointer-events:none}

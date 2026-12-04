@@ -256,16 +256,16 @@
     }
     a.push('</svg>');return a.join('');
   }
-  function paint(canvas,page,i,books,ratio=2){
+  function paint(canvas,page,i,books,ratio=2,layers){
     if(!physical(page,i))return old.paint(canvas,page,i,books,ratio);
     const c=canvas.getContext('2d'),v=model(i);c.save();c.setTransform(ratio,0,0,ratio,0,0);
     const grd=c.createLinearGradient(0,0,W,0);for(const [n,col] of stock(i))grd.addColorStop(n,col);
-    c.fillStyle=grd;c.fillRect(0,0,W,H);c.fillStyle=ink;
+    c.fillStyle=grd;c.fillRect(0,0,W,H);layers?.beforeInk?.(c);c.fillStyle=ink;
     if(v){
       const {f,extraInk}=v;function draw(t){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore()}
       for(const w of displayWords(v))if(!w.hideHatch)draw(w);
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
-    }c.restore();
+    }layers?.afterInk?.(c);c.restore();
   }
   async function preparePhysicalFonts(indices,inkReady=Promise.resolve()){
     if(!document.fonts)return;

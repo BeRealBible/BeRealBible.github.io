@@ -48,5 +48,15 @@
     return Object.assign(result,{fromSpread:start.spread,targetSpread:target,turnProgress:t,
       turnedSheets:(target-start.spread)/2*t,turnSheets:Math.abs(target-start.spread)/2});
   }
-  return {compute,sampleTurn,TOTAL_DEPTH};
+  // Partition once per gesture, not per frame. Covers, tab widths, camera
+  // zoom and the number of decorative ink strokes never own any sheets.
+  function transfer(fromSpread,toSpread,pageCount){
+    const a=compute(fromSpread,pageCount),b=compute(toSpread,pageCount);
+    const direction=Math.sign(b.leftSheets-a.leftSheets);
+    const leftSheets=Math.min(a.leftSheets,b.leftSheets),rightSheets=Math.min(a.rightSheets,b.rightSheets);
+    const movingSheets=Math.abs(b.leftSheets-a.leftSheets),d=a.sheetDepth;
+    return {from:a.spread,to:b.spread,totalSheets:a.totalSheets,sheetDepth:d,direction,
+      leftSheets,rightSheets,movingSheets,leftDepth:leftSheets*d,rightDepth:rightSheets*d,movingDepth:movingSheets*d};
+  }
+  return {compute,sampleTurn,transfer,TOTAL_DEPTH};
 });

@@ -19,12 +19,15 @@ for(const entry of ['index.html','rules.html']){
   for(const id of requiredIds)assert.ok(ids.includes(id),`${entry}: missing #${id}`);
   const physical=entry==='index.html',startup=physical?'v25-original-boot.js':'edge-reader.js';
   const entryScripts=physical?physicalScripts:['rule-reader-bootstrap.js','edge-reader.js'];
-  for(const file of [...retainedScripts,'edge-index.js','chapter-preview.js','edge-chapters.js','paper-jump.js','book-desk.js','reading-history.js','text-selection.js',...entryScripts])assert.equal(scripts.filter(s=>s===file).length,1,`${entry}: expected exactly one ${file}`);
+  const turnScripts=physical?['v25/paper-block.js','v25/packet-jump.js']:['paper-jump.js'];
+  const chapters=physical?'v25/chapters.js':'edge-chapters.js',history=physical?'v25/history.js':'reading-history.js';
+  if(physical)assert.ok(!scripts.includes('paper-jump.js'),'no retired thin-leaf renderer in the physical reader');
+  for(const file of [...retainedScripts,'edge-index.js','chapter-preview.js',chapters,...turnScripts,'book-desk.js',history,'text-selection.js',...entryScripts])assert.equal(scripts.filter(s=>s===file).length,1,`${entry}: expected exactly one ${file}`);
   // In the released reader, preload does NOT execute the desk. The physical
   // boot installs the PDF edition and then starts that very same controller.
   if(physical){
     assert.ok(!scripts.includes('edge-reader.js')&&!scripts.includes('rule-reader-bootstrap.js'),`${entry}: no competing static desk or fallback bootstrap`);
-    const preloads=[...html.matchAll(/<link\b[^>]*>/g)].map(m=>m[0]).filter(t=>/\bhref="edge-reader\.js(?:\?|")/.test(t));
+    const preloads=[...html.matchAll(/<link\b[^>]*>/g)].map(m=>m[0]).filter(t=>/\bhref="v25\/reader\.js(?:\?|")/.test(t));
     assert.equal(preloads.length,1);assert.match(preloads[0],/\bid="v25-desk-controller"/);
     assert.match(preloads[0],/\brel="preload"/);assert.match(preloads[0],/\bas="script"/);
     for(const f of physicalScripts.slice(0,-1))assert.ok(scripts.indexOf(f)<scripts.indexOf(startup),`${entry}: ${f} must precede physical startup`);
@@ -40,8 +43,8 @@ for(const entry of ['index.html','rules.html']){
   }
   for(const file of retiredScripts)assert.ok(!scripts.includes(file),`${entry}: retired controller loaded: ${file}`);
   assert.ok(scripts.indexOf('edge-index.js')<scripts.indexOf(startup),`${entry}: edge API loads before reader`);
-  for(const file of ['chapter-preview.js','edge-chapters.js','paper-jump.js','book-desk.js','reading-history.js','text-selection.js'])assert.ok(scripts.indexOf(file)<scripts.indexOf(startup),`${entry}: ${file} loads before reader`);
-  for(const file of ['edge-chapters.css','paper-jump.css','book-desk.css','reading-history.css','text-selection.css'])assert.ok(html.includes(`href="${file}?v=index-25`),`${entry}: new interaction styles loaded`);
+  for(const file of ['chapter-preview.js',chapters,...turnScripts,'book-desk.js',history,'text-selection.js'])assert.ok(scripts.indexOf(file)<scripts.indexOf(startup),`${entry}: ${file} loads before reader`);
+  for(const file of ['edge-chapters.css',physical?'v25/opening.css':'paper-jump.css','book-desk.css','reading-history.css','text-selection.css'])assert.ok(html.includes(`href="${file}?v=index-25`),`${entry}: new interaction styles loaded`);
   assert.ok(html.includes('纸质选章')&&html.includes('章号格子')&&html.includes('经文摘读')&&html.includes('连续翻过多张纸'),`${entry}: adaptive chapter menu and packet-jump instructions`);
   assert.ok(!/id="(?:scene-controls|index-placement|physical-index-host|view-edge|view-open|right-edge-open|left-edge-open|paper-solid|book-leaves)"/.test(html),`${entry}: old scene entry remains`);
   assert.ok(!/合书|合起书|看书侧|切口|切槽|半圆|拨开|半秒/.test(html),`${entry}: old interaction instructions remain`);
@@ -49,7 +52,7 @@ for(const entry of ['index.html','rules.html']){
   assert.ok(html.includes('点书卷签直接选章')&&html.includes('合签可切换书卷')&&html.includes('Esc 收起'),`${entry}: choose on the compact book edge or switch within a shared tab`);
   assert.ok(!/点书口空白|书口放大后|收起索引放大|放大后可独立选择每卷/.test(html),`${entry}: no obsolete fore-edge magnifier instructions`);
   assert.ok(html.includes('data-reader-build="index-25"'),`${entry}: release stamp`);
-  assert.ok(!/demo-peek|touch-ring|短点即翻|长按、掀开/.test(html) && html.includes('长按经文') && /右页外缘向左(?:拖动|拖|滑)/.test(html),`${entry}: current selection and outer-edge swipe instructions`);
+  assert.ok(!/demo-peek|touch-ring|短点即翻|长按、掀开/.test(html) && html.includes('长按经文') && /(?:右页外缘|右侧纸页靠边处)向左(?:拖动|拖|滑)/.test(html),`${entry}: current selection and outer-edge swipe instructions`);
   assert.ok(!/book-(?:index|scene|solid|leaves)\.css/.test(html),`${entry}: old scene styling loaded`);
   for(const side of ['left','right']){
     const host=html.match(new RegExp(`<div\\b[^>]*id="${side}-paper-edges"[^>]*>`))?.[0]||'';

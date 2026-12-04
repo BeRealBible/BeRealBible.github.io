@@ -1,0 +1,99 @@
+/* Main-book directory turns (not floating readers or the desk's separate
+   history volumes). Keep the endpoint faces sharp; the few intermediate
+   impressions are small and drawn once. Storage belongs to reader.jump. */
+((root,factory)=>{
+  const api=factory();
+  if(typeof module==='object'&&module.exports)module.exports=api;else root.V25PacketJump=api;
+})(typeof window==='undefined'?globalThis:window,()=>{
+  'use strict';
+  const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+  const mix=(a,b,t)=>a+(b-a)*t;
+  function camera(a,b,t,w,h){
+    const scale=Math.exp(mix(Math.log(a.scale),Math.log(b.scale),t));
+    return {scale,x:w/2-scale*mix((w/2-a.x)/a.scale,(w/2-b.x)/b.scale,t),
+      y:h/2-scale*mix((h/2-a.y)/a.scale,(h/2-b.y)/b.scale,t)};
+  }
+  function create(stage,{pose,paint}){
+    const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
+    let stop=null;
+    function start({block,onFinish,onCancel}){
+      stop?.();const {from,to,direction:dir}=block;
+      if(!dir){onFinish();return;}
+      const a=pose(),doc=stage.ownerDocument,view=doc.createElement('canvas'),textures=new Map();
+      const {w,h}=a,wideScale=Math.min((w-16)/1040,(h-16)/775,1);
+      const wide={scale:wideScale,x:w/2-480*wideScale,y:h/2-362*wideScale};
+      const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
+      const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
+      const pull=170,land=pull+stockTurn,settle=230,dpr=Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
+      view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
+      view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
+      let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera;
+      const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
+      function release(){
+        if(ended)return;ended=true;if(stop===cancel)stop=null;
+        win.cancelAnimationFrame(frame);view.remove();view.width=view.height=0;
+        for(const canvas of textures.values())canvas.width=canvas.height=0;textures.clear();
+        motion.removeEventListener?.('change',skip);view.removeEventListener('contextlost',skip);
+        doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('pagehide',cancel);
+        win.removeEventListener('keydown',input,true);win.removeEventListener('pointerdown',input,true);
+      }
+      function cancel(){if(!ended){release();if(!committed)onCancel();}}
+      function visibility(){if(doc.hidden)cancel();}
+      function skip(){if(ended)return;release();if(!committed){committed=true;onFinish();}}
+      function input(e){
+        if(e.type==='keydown'?e.key!=='Escape':!stage.contains(e.target))return;
+        e.preventDefault();e.stopImmediatePropagation();if(e.type==='keydown')cancel();else skip();
+      }
+      function image(c,i,x=0){c.drawImage(textures.get(i),x,0,B.W,B.H);}
+      const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
+      function prepare(i,detail){
+        if(textures.has(i))return;
+        const f=doc.createElement('canvas'),d=detail?Math.min(1.4,Math.max(1,a.scale*dpr)):.48;
+        f.width=Math.ceil(B.W*d);f.height=Math.ceil(B.H*d);textures.set(i,f);paint(f,i,d);
+      }
+      function draw(cam,p){
+        const state=B.riffle(block,p);
+        c.setTransform(view.width/w,0,0,view.height/h,0,0);c.fillStyle='#e8e1d4';c.fillRect(0,0,w,h);
+        c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
+        c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);
+        image(c,faces[0]);image(c,faces[1],B.W);
+        B.drawRiffle(c,block,state,(ctx,back,l)=>{
+          const i=back?l.backPage:l.frontPage;prepare(i,false);image(ctx,i);
+        });
+        view.style.opacity=String(Math.min(1,t/95,Math.max(0,(land+settle-t)/100)));
+      }
+      function step(now){
+        if(ended)return;
+        try{
+          if(next<faces.length){
+            prepare(faces[next++],true);
+          }else{
+            if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
+            if(pending.length)prepare(pending.shift(),false);
+            if(!view.isConnected)stage.appendChild(view);
+            if(t>=land&&!committed){
+              // Position the vector reader underneath the still-opaque wide
+              // shot. Its actual final camera, not an estimated anchor, is
+              // the endpoint. No later frame may write history or a bookmark.
+              committed=true;onFinish();if(ended)return;lastCamera=pose();
+            }
+            if(t>=land+settle){release();return;}
+            const cam=committed?camera(wide,lastCamera,ease((t-land)/settle),w,h):camera(a,wide,ease(t/pull),w,h);
+            draw(cam,ease((t-pull)/stockTurn));
+          }
+          frame=win.requestAnimationFrame(step);
+        }catch{skip();}
+      }
+      stop=cancel;
+      try{
+        c=view.getContext('2d',{alpha:false});if(!c||w<=0||h<=0){skip();return;}
+        motion.addEventListener?.('change',skip);view.addEventListener('contextlost',skip);
+        doc.addEventListener('visibilitychange',visibility);win.addEventListener('pagehide',cancel);
+        win.addEventListener('keydown',input,true);win.addEventListener('pointerdown',input,{capture:true,passive:false});
+        frame=win.requestAnimationFrame(step);
+      }catch{skip();}
+    }
+    return {start,cancel:()=>stop?.()};
+  }
+  return {create};
+});
