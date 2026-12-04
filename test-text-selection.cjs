@@ -204,11 +204,12 @@ test('search keeps its quote and draft between explicit submits, never sends on 
   assert.equal(search.getAttribute('aria-expanded'),'true');
   assert.deepEqual(s.tabs,[]);
   const event={preventDefault(){}},f=form(),submit=f.handlers.submit[0];
+  const dismiss=panel=>panel.children.find(e=>e.className==='paper-search-actions').children.find(e=>e.textContent==='取消').handlers.click[0]();
   const input=f.children[0].children[0];
   input.value=' ';submit(event);assert.deepEqual(s.tabs,[]);
   input.value='中文？ & /';input.handlers.compositionstart[0]();submit(event);assert.deepEqual(s.tabs,[]);
   input.handlers.compositionend[0]();
-  f.children[2].children[0].handlers.click[0]();assert.deepEqual(s.tabs,[]);assert.equal(form(),undefined);
+  dismiss(f);assert.deepEqual(s.tabs,[]);assert.equal(form(),undefined);
   assert.equal(search.getAttribute('aria-expanded'),'false');assert.equal(s.marks().length,2);assert.equal(s.ctrl.isActive(),true);
   search.handlers.click[0]();const g=form();g.children[0].children[0].value='中文？ & /';
   s.ctrl.tap(s.hit(0,8));g.handlers.submit[0](event);
@@ -219,7 +220,7 @@ test('search keeps its quote and draft between explicit submits, never sends on 
   assert.equal(g.children[0].children[0].value,'中文？ & /');
   g.children[0].children[0].value='另一个问题';g.handlers.submit[0](event);assert.equal(s.tabs.length,2);
   assert.equal(new URL(s.tabs[1][0]).searchParams.get('q'),'ONE TWO\n\n另一个问题');
-  g.children[2].children[0].handlers.click[0]();assert.equal(form(),undefined);
+  dismiss(g);assert.equal(form(),undefined);
   g.handlers.submit[0](event);assert.equal(s.tabs.length,2,'a dismissed form cannot submit');
   assert.equal(s.marks().length,2);assert.equal(s.ctrl.isActive(),true);
 });

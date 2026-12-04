@@ -48,8 +48,6 @@
 .paper-search-actions{display:flex;justify-content:flex-end;gap:5px}
 .paper-search-actions button{display:block;flex:none;width:auto;height:auto;min-height:36px;padding:5px 12px;font:inherit}
 .paper-search-actions button:before{content:none}
-.paper-search-caption{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
-.paper-search-form .paper-search-caption-note{font-weight:400;color:#625847}
 .paper-search-form .paper-inbox-status{font-size:12px;line-height:1.45;color:#55462e}
 .paper-search-actions button[type=submit]{background:#b9a48230;color:#41331e}
 .paper-engine-split{display:inline-flex;align-items:stretch;border:1px solid #ae9b7652;border-radius:8px;background:#eee5d4}

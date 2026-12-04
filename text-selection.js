@@ -314,15 +314,11 @@
   }
   function makeSearchForm(doc,win,quote,{valid,cancel,resize=()=>{}}){
     const form=doc.createElement('form'),label=doc.createElement('label'),field=doc.createElement('textarea');
-    const note=doc.createElement('small'),actions=doc.createElement('div'),back=doc.createElement('button'),submit=doc.createElement('button');
+    const actions=doc.createElement('div'),back=doc.createElement('button'),submit=doc.createElement('button');
     const inbox=win.V25QuestionInbox;
     form.className='paper-search-form';form.setAttribute('role','search');form.setAttribute('aria-label','搜索所选经文');
-    if(inbox){
-      form.dataset.questionInbox='';
-      const caption=doc.createElement('span');caption.className='paper-search-caption';caption.textContent='想问这段经文什么？';
-      const hint=doc.createElement('small');hint.className='paper-search-caption-note';hint.textContent='搜索时本站保存问题原文';
-      caption.appendChild(hint);label.appendChild(caption);
-    }else label.textContent='想问这段经文什么？';
+    if(inbox)form.dataset.questionInbox='';
+    label.textContent='想问这段经文什么？';
     field.rows=2;if(!inbox)field.name='question';field.required=true;field.autocomplete='off';field.enterKeyHint='enter';field.placeholder='输入你的问题';
     function grow(){
       field.style.height='auto';field.style.height=(field.scrollHeight+2)+'px';resize();
@@ -332,16 +328,15 @@
     field.addEventListener('compositionstart',()=>{composing=true;});
     field.addEventListener('compositionend',()=>{composing=false;});
     const caution=doc.createElement('small');caution.className='paper-search-caution';
-    caution.textContent='回答可能偏向广义福音派观点，也可能有误。可用来了解基础知识和经文背景；涉及释经或教义，请对照经文，自行甄别。';
+    caution.textContent='AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。';
     back.type='button';back.textContent='取消';back.addEventListener('click',cancel);
     submit.type='submit';
     const split=doc.createElement('div');split.className='paper-engine-split';
     const picker=makeEnginePicker(doc,win,{compact:true,change(name){
       submit.textContent=name.endsWith('搜索')?name:name+' 搜索';
-      if(!inbox)note.textContent='仅点击搜索时，所选经文和问题才会发给'+name+'。';
     }});
     split.append(submit,picker.trigger);actions.className='paper-search-actions';actions.append(back,split);
-    label.appendChild(field);form.appendChild(label);if(!inbox)form.appendChild(note);form.append(actions,caution);
+    label.appendChild(field);form.append(label,actions,caution);
     field.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing&&!composing){
       e.preventDefault();if(siteControl)return siteControl.shortcut(e);form.requestSubmit(submit);
     }});

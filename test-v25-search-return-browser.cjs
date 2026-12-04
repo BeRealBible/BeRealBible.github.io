@@ -69,10 +69,16 @@ async function run(browser,entry,width,kind){
     const form=page.getByRole('search',{name:'搜索所选经文'}),field=form.locator('textarea'),picker=form.locator('.paper-engine-trigger');
     assert.equal(await form.locator('.paper-search-actions button').count(),3,'only one action, cancel and engine menu');
     assert.equal(await form.locator('.paper-engine-split button[type=submit]').count(),1);
-    assert.doesNotMatch(await form.innerText(),/提交给本站并搜索|仅搜索|完整问题将保存|用于整理读者关心的问题/);
-    const inboxMode=await form.locator('.paper-search-caption-note').count()===1;
-    if(official)assert.ok(inboxMode,'public root must show the new single-action release, not a legacy or disabled fallback');
-    if(inboxMode)assert.equal(await form.locator('.paper-search-caption-note').innerText(),'搜索时本站保存问题原文');
+    const uniqueCaution=async()=>{
+      assert.equal((await form.locator('label').innerText()).trim(),'想问这段经文什么？','the input label must have no extra caption');
+      assert.equal(await form.locator('.paper-search-caption-note').count(),0);
+      assert.equal(await form.locator('.paper-search-caution').innerText(),'AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。');
+      assert.deepEqual(await form.locator('small:visible').allInnerTexts(),['AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。'],'exactly one ordinary always-visible explanation');
+      assert.doesNotMatch(await form.innerText(),/提交给本站|仅搜索|完整问题将保存|本站保存问题原文|发给|发送给|请勿填写姓名/);
+    };
+    await uniqueCaution();
+    const inboxMode=(await form.getAttribute('data-question-inbox'))!==null;
+    if(official)assert.ok(inboxMode,'public root must use the single-action inbox, not a legacy or disabled fallback');
     await field.fill(draft);assert.equal(calls.length,0);assert.equal(inbox.length,0);
     await field.evaluate(el=>window.__returnProbe=el); // prove same live form, not just matching text
     const urlAtStart=page.url(),book=await page.locator('#stage').getAttribute('data-spread');
@@ -95,7 +101,7 @@ async function run(browser,entry,width,kind){
     }
     const a=await submit('Google 搜索','www.google.com',true);await picker.click();const menu=page.getByRole('menu',{name:'提问引擎'});
     assert.equal(await menu.getByRole('menuitemradio').count(),4);await menu.getByRole('menuitemradio',{name:'秘塔 AI 搜索'}).click();
-    assert.deepEqual(calls,['www.google.com']);assert.equal(await submit('秘塔 AI 搜索','metaso.cn',false),a);
+    await uniqueCaution();assert.deepEqual(calls,['www.google.com']);assert.equal(await submit('秘塔 AI 搜索','metaso.cn',false),a);
     await form.getByRole('button',{name:'取消',exact:true}).click();await form.waitFor({state:'detached'});
     await away();assert.equal(await form.count(),0);assert.equal(ctx.pages().length,1);assert.deepEqual(calls,['www.google.com','metaso.cn']);assert.deepEqual(errors,[]);
     await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));

@@ -4,6 +4,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {create,tooLong}=require('./v25/question-inbox.js'),{makeSearchForm}=require('./text-selection.js');
 const site='https://berealbible.github.io',api='https://hynbvjhzzavlyavhymva.supabase.co',key='sb_publishable_synthetic_key';
+const caution='AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。';
 function fixture(){
   const script={id:'paper-question-inbox',dataset:{enabled:'true'}},requests=[],opened=[],order=[];let seq=0;
   function el(tag){
@@ -21,7 +22,7 @@ function fixture(){
     win.V25QuestionInbox=create(win);const {form,field}=makeSearchForm(doc,win,'合成引用：绝不提交本站',{valid,cancel:()=>{}});
     const flat=n=>[n,...n.children.flatMap(flat)],all=flat(form),byText=t=>all.find(x=>x.textContent===t);
     return {form,field,button:byText('Google 搜索'),actions:all.filter(x=>x.type==='submit'),
-      cancel:byText('取消'),byText,status:all.find(x=>x.className==='paper-inbox-status'),hint:byText('搜索时本站保存问题原文')};
+      cancel:byText('取消'),byText,status:all.find(x=>x.className==='paper-inbox-status'),hints:all.filter(x=>x.tag==='small'&&!x.hidden).map(x=>x.textContent)};
   }
   return {win,doc,script,requests,opened,order,form};
 }
@@ -34,11 +35,11 @@ test('fail closed except the exact approved site, backend and release switch; no
     x=>x.script.dataset.enabled='false',x=>x.doc.currentScript=null,x=>x.doc.getElementById=()=>null,x=>x.script.id='paper-question-counts',
     x=>x.win.V25_ACCOUNT_CONFIG.pagesIsolationVerified=false,x=>x.win.V25_ACCOUNT_CONFIG.notesOrigin='https://other.example',
     x=>x.win.V25_ACCOUNT_CONFIG.url='https://other.supabase.co',x=>x.win.V25_ACCOUNT_CONFIG.publishableKey='sb_secret_synthetic',
-  ]){const x=fixture();mod(x);assert.equal(create(x.win),null);assert.equal(x.requests.length,0);const f=x.form();assert.equal(f.hint,undefined);assert.equal(f.status,undefined);assert.equal(f.button.type,'submit');}
+  ]){const x=fixture();mod(x);assert.equal(create(x.win),null);assert.equal(x.requests.length,0);const f=x.form();assert.deepEqual(f.hints,[caution]);assert.equal(f.status,undefined);assert.equal(f.button.type,'submit');}
 });
 const shortcut=(f,key='ctrlKey',extra={})=>f.field.emit('keydown',{key:'Enter',[key]:true,isTrusted:true,...extra});
 test('one authentic search sends only UUID + the unmodified question, and opens the selected engine first',async()=>{
-  const x=fixture(),f=x.form();assert.deepEqual(f.actions,[f.button]);assert.ok(f.hint&&f.cancel&&!f.field.name);
+  const x=fixture(),f=x.form();assert.deepEqual(f.actions,[f.button]);assert.deepEqual(f.hints,[caution]);assert.ok(f.cancel&&!f.field.name);
   assert.equal(f.byText('提交给本站并搜索'),undefined);assert.equal(f.byText('仅搜索'),undefined);
   const original='  合成例句？\n𠮷\t结尾  ';f.field.value=original;f.field.emit('input');f.field.emit('keydown',{key:'Enter',isTrusted:true});
   await click(f.button,false);f.form.requestSubmit();f.form.requestSubmit(f.button);

@@ -67,7 +67,7 @@ async function run(browser,mobile,enabled=true,signed=false){
     const pg=await ctx.newPage();pg.on('pageerror',e=>errors.push(e.message));
     await pg.goto(site+'/?ref=ACT.7:56&curl=off');await pg.locator('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
     const form=pg.locator(selectors.form+':visible'),field=form.locator('textarea'),action=form.locator('.paper-engine-split button[type=submit]');
-    const picker=form.locator('.paper-engine-trigger'),notice=form.locator('.paper-search-caption-note');
+    const picker=form.locator('.paper-engine-trigger');
     async function open(){
       let source;
       if(mobile){if(!await pg.locator(selectors.slip).count())assert.ok(await pg.evaluate(()=>V25ScriptureWindows.open({code:'ACT',ref:'7:56'})));
@@ -91,12 +91,20 @@ async function run(browser,mobile,enabled=true,signed=false){
     await open();await field.fill(draft);
     assert.equal(await action.count(),1);assert.equal(await action.innerText(),'Google 搜索');
     assert.equal(await form.locator('.paper-search-actions button').count(),3,'one action, cancel and an engine menu');
-    assert.doesNotMatch(await form.innerText(),/完整问题将保存|用于整理读者关心的问题|请勿填写姓名|提交给本站并搜索|仅搜索/);
-    if(!enabled){assert.equal(await notice.count(),0,'disabled rollout has no inbox claim');
+    const uniqueCaution=async()=>{
+      assert.equal((await form.locator('label').innerText()).trim(),'想问这段经文什么？','the input label must have no extra caption');
+      assert.equal(await form.locator('.paper-search-caption-note').count(),0);
+      assert.equal(await form.locator('.paper-search-caution').innerText(),'AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。');
+      assert.deepEqual(await form.locator('small:visible').allInnerTexts(),['AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。'],'exactly one ordinary always-visible explanation');
+      assert.doesNotMatch(await form.innerText(),/提交给本站|仅搜索|完整问题将保存|本站保存问题原文|发给|发送给|请勿填写姓名/);
+    };
+    await uniqueCaution();
+    assert.equal((await form.getAttribute('data-question-inbox'))!==null,enabled);
+    if(!enabled){
       await openResult(()=>action.click(),draft,'www.google.com');
       assert.equal(posts.length,0);assert.deepEqual(unsafe,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);return;
     }
-    assert.equal(await notice.innerText(),'搜索时本站保存问题原文');assert.equal(await field.inputValue(),draft);
+    assert.equal(await field.inputValue(),draft);
     if(signed){
       assert.equal(await pg.evaluate(()=>V25Account.notesScope),new URL(api).hostname+':'+person.id,'the simulated reader must really be signed into the account');
       await openResult(()=>action.click(),draft,'www.google.com');await eventually(()=>rows.size===1,'missing signed-reader submission');
@@ -107,7 +115,7 @@ async function run(browser,mobile,enabled=true,signed=false){
       assert.deepEqual(unsafe,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);return;
     }
     await picker.click();await pg.getByRole('menuitemradio',{name:'秘塔 AI 搜索'}).click();
-    assert.equal(await action.innerText(),'秘塔 AI 搜索');assert.equal(providers.length,0);assert.equal(posts.length,0);await noHistory();
+    await uniqueCaution();assert.equal(await action.innerText(),'秘塔 AI 搜索');assert.equal(providers.length,0);assert.equal(posts.length,0);await noHistory();
     await form.getByRole('button',{name:'取消',exact:true}).click();assert.equal(posts.length,0);assert.equal(providers.length,0);
     await open();await field.fill(draft);
     // Neither a synthetic click nor a generic form submit is a reader gesture.

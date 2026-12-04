@@ -157,10 +157,10 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
 
         await input(gen,'2:1',true);await task(gen,'search').click();
         const searchForm=tools(gen).locator('form.paper-search-form');
-        if(await searchForm.getAttribute('data-question-inbox')!==null){
-          assert.equal(await searchForm.locator('label small').textContent(),'搜索时本站保存问题原文');
-          assert.equal(await searchForm.locator('button[type=submit]').count(),1);
-        }else assert.match(await tools(gen).textContent(),/发给Google/);
+        assert.equal(await searchForm.locator('label').innerText(),'想问这段经文什么？');
+        assert.equal(await searchForm.locator('button[type=submit]').count(),1);
+        assert.deepEqual(await searchForm.locator('small:visible').allTextContents(),
+          ['AI搜索引擎的回答可能偏向广义福音派观点，并有可能出现错误，请谨慎参考。']);
         assert.deepEqual(await page.evaluate(()=>searchTest),[]);
         const question=tools(gen).locator('textarea'),engine=tools(gen).locator('.paper-engine-trigger');
         const h=()=>question.evaluate(e=>({height:e.offsetHeight,scroll:e.scrollHeight,inner:e.clientHeight}));
