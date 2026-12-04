@@ -169,7 +169,7 @@
       for(const image of impressions.values())stock.releaseTexture(image);impressions.clear();
     }
     function skip(e){
-      if(e.type!=='keydown'&&stage.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}
+      if(e.type!=='keydown'&&stage.contains(e.target)){shared?.holdTouch?.(e);e.preventDefault();e.stopImmediatePropagation();}
       finish();
     }
     const tabs=[...book.querySelectorAll('.edge-index__group:not([hidden])')].map(n=>{
@@ -393,6 +393,7 @@
     // moving paper skips, rather than selects whatever is under it at rest.
     function onInput(event){
       if((event.type==='pointerdown'||event.type==='wheel')&&stage.contains(event.target)){
+        shared?.holdTouch?.(event);
         event.preventDefault();event.stopImmediatePropagation();
       }
       finish();

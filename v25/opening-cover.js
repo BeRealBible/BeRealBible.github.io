@@ -8,6 +8,37 @@
   const touch=()=>win.matchMedia('(pointer:coarse)').matches||/Android/i.test(navigator.userAgent);
   const CW=496,CH=720;
   let painted=false,skin,timer,pose;
+  // A gesture belongs to the surface where its first finger landed.
+  // Never let its second finger arrive as a fresh book pan after handoff.
+  const fingers=new Set(),cap={capture:true,passive:false},events=['pointerdown','pointermove','pointerup','pointercancel'];
+  function releaseTouches(){
+    fingers.clear();for(const kind of events)win.removeEventListener(kind,drain,true);
+    win.removeEventListener('blur',releaseTouches);win.removeEventListener('pagehide',releaseTouches);
+  }
+  function drain(e){
+    if(e.pointerType!=='touch')return;
+    if(e.type==='pointerdown'){
+      if(e.isPrimary&&!fingers.has(e.pointerId)){releaseTouches();return;}
+      fingers.add(e.pointerId);
+    }
+    if(!fingers.has(e.pointerId))return;
+    if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
+    if(e.type==='pointerup'||e.type==='pointercancel'){
+      fingers.delete(e.pointerId);if(!fingers.size)releaseTouches();
+    }
+  }
+  function holdTouch(e){
+    if(e.type!=='pointerdown'||e.pointerType!=='touch')return;
+    if(!fingers.size){
+      for(const kind of events)win.addEventListener(kind,drain,cap);
+      win.addEventListener('blur',releaseTouches);win.addEventListener('pagehide',releaseTouches);
+    }
+    fingers.add(e.pointerId);if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();
+  }
+  function touchColdBoard(e){
+    if(face.parentElement?.contains(e.target)&&doc.documentElement.dataset.ruleLayout!=='unavailable')holdTouch(e);
+  }
+  win.addEventListener('pointerdown',touchColdBoard,cap);
   function place(){
     const el=doc.getElementById('stage'),r=el?.getBoundingClientRect();
     const w=r?.width||win.innerWidth,h=r?.height||win.innerHeight,ox=r?.width?r.left:0,oy=r?.height?r.top:0;
@@ -39,7 +70,7 @@
   // a guessed fraction of the viewport. Different page-edge tab extents can
   // otherwise cause a jump even though the front artwork itself is identical.
   function correction(a,b){const sx=b.w/a.w,sy=b.h/a.h;return {sx,sy,x:b.x-a.x*sx,y:b.y-a.y*sy};}
-  function handoff(){observer?.disconnect();state?.disconnect();win.removeEventListener('resize',place);}
+  function handoff(){observer?.disconnect();state?.disconnect();win.removeEventListener('resize',place);win.removeEventListener('pointerdown',touchColdBoard,true);}
   function hinge(binding){
     const title=binding?.querySelector('.v25-binding-title');
     if(!title||!bake())return;
@@ -53,7 +84,7 @@
   win.addEventListener('resize',place);place();
   const state=new MutationObserver(()=>{if(['ready','unavailable'].includes(doc.documentElement.dataset.ruleLayout))handoff()});
   state.observe(doc.documentElement,{attributes:true,attributeFilter:['data-rule-layout']});
-  win.V25OpeningCover={face:bake,initialRect,correction,handoff,hinge};
+  win.V25OpeningCover={face:bake,initialRect,correction,handoff,hinge,holdTouch};
   const grain=doc.getElementById('v25-binding-grain')?.href;
   if(grain){skin=new Image();skin.onload=bake;skin.onerror=bake;skin.src=grain;
     // Decorative IO must never hold up reading. Once we choose matte the

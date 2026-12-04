@@ -39,7 +39,7 @@
   let startShortcut=null,startShortcutTimer=0,startShortcutSpread=null,startPanFrame=0,startPanKind=null;
   let panPaintFrame=0,coastFrame=0;
   let columnShortcut=null,columnShortcutTimer=0,columnOffer=null,columnGeometry=null,columnReading=null;
-  let watchingShortcuts=false;
+  let watchingShortcuts=false,visibleFrame=null;
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
   if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
@@ -138,6 +138,7 @@
   }
   function render({reusePages=false,keepFocus=false,preserveSelection=false}={}){
     if(!reusePages){
+      columnGeometry=null;
       if(!preserveSelection)selection?.reset({keepFocus});
       papers.forEach((paper,i)=>paper.innerHTML=svgPage(spread+i));
       selection?.refresh?.();markSearchInk();
@@ -159,17 +160,41 @@
     const e=index.getBounds();
     return {left:-Math.max(16,e.leftExtent),right:960+Math.max(16,e.rightExtent),bottom:724};
   }
+  // Camera and pointer positions are layout CSS pixels relative to the stage.
+  // A mobile browser's *visible* rectangle can be smaller and offset inside
+  // that stage (browser zoom, changing browser controls, resumed tabs).
+  function refreshReadingFrame(){
+    const rect=stage.getBoundingClientRect(),vv=flatTouch&&window.visualViewport;
+    const left=vv?clamp(vv.offsetLeft-rect.left,0,view.w):0,top=vv?clamp(vv.offsetTop-rect.top,0,view.h):0;
+    const right=vv?clamp(vv.offsetLeft+vv.width-rect.left,left,view.w):view.w;
+    const bottom=vv?clamp(vv.offsetTop+vv.height-rect.top,top,view.h):view.h;
+    visibleFrame=right>left&&bottom>top?{left,top,right,bottom,w:right-left,h:bottom-top}:null;
+    return readingFrame();
+  }
+  function readingFrame(){
+    return visibleFrame||{left:0,top:0,right:view.w,bottom:view.h,w:view.w,h:view.h};
+  }
+  // The overlay toolbar can cover real ink. It affects the readable edge,
+  // but must not itself move the camera each time it fades into view.
+  function readingArea(){
+    const frame=readingFrame();
+    if(document.documentElement.dataset.readerChrome!=='visible')return frame;
+    const shelf=$('reading-history')?.getBoundingClientRect(),rect=stage.getBoundingClientRect();
+    if(!shelf?.height||shelf.bottom<=rect.top+frame.top)return frame;
+    const bottom=Math.min(frame.bottom,shelf.top-rect.top);
+    return bottom>frame.top?{...frame,bottom,h:bottom-frame.top}:frame;
+  }
   function verticalLimits(h=envelope().bottom*scale){
-    const center=(view.h-h)/2;
-    return h<=view.h-PAN_PAD*2?[center,center]:[view.h-PAN_PAD-h,PAN_PAD];
+    const v=readingFrame(),center=v.top+(v.h-h)/2;
+    return h<=v.h-PAN_PAD*2?[center,center]:[v.bottom-PAN_PAD-h,v.top+PAN_PAD];
   }
   function constrain(){
-    const e=envelope(),w=(e.right-e.left)*scale,pad=PAN_PAD;
-    if(w<=view.w-pad*2)x=view.w/2-(e.left+e.right)*scale/2;
+    const e=envelope(),w=(e.right-e.left)*scale,pad=PAN_PAD,v=readingFrame();
+    if(w<=v.w-pad*2)x=v.left+v.w/2-(e.left+e.right)*scale/2;
     else{
-      const minX=view.w-pad-e.right*scale;
-      const adapted=adaptRightEdge?.spread===spread&&adaptRightEdge.w===view.w&&adaptRightEdge.scale===scale;
-      x=clamp(x,adapted?Math.min(minX,adaptRightEdge.x):minX,pad-e.left*scale);
+      const minX=v.right-pad-e.right*scale;
+      const adapted=adaptRightEdge?.spread===spread&&adaptRightEdge.w===v.w&&adaptRightEdge.scale===scale;
+      x=clamp(x,adapted?Math.min(minX,adaptRightEdge.x):minX,v.left+pad-e.left*scale);
     }
     const [minY,maxY]=verticalLimits(e.bottom*scale);y=clamp(y,minY,maxY);
   }
@@ -269,7 +294,7 @@
     const widthChanged=view.w!==stage.clientWidth;
     if(widthChanged)adaptRightEdge=null;
     const pose=capturePose(),dock=chapters?.getDock?.();
-    if(!dock)interrupt(true);view={w:stage.clientWidth,h:stage.clientHeight};
+    if(!dock)interrupt(true);view={w:stage.clientWidth,h:stage.clientHeight};refreshReadingFrame();
     if(!view.w||!view.h)return;fitScale=measureFit();
     if(dock){
       const r=stage.getBoundingClientRect(),ax=dock.x-r.left,ay=dock.y-r.top;
@@ -278,7 +303,7 @@
       scale=next;transform();return;
     }
     if(focus==='fit')scale=fitScale;
-    else{scale=clamp(pose.zoom*fitScale,fitScale,MAX_SCALE);x=view.w/2-pose.cx*scale;y=view.h/2-pose.cy*scale;}
+    else if(widthChanged||!flatTouch){scale=clamp(pose.zoom*fitScale,fitScale,MAX_SCALE);x=view.w/2-pose.cx*scale;y=view.h/2-pose.cy*scale;}
     if(widthChanged&&searchAnchor&&searchAnchor===preciseRef){
       if(view.w<640)scale=Math.max(1,scale);
       positionReadingAnchor(searchAnchor);
@@ -329,7 +354,7 @@
     startPanFrame=requestAnimationFrame(frame);
   }
   function panToReadingPoint(targetX,targetY,side,kind,onCommit,allowDesk=false){
-    focus='custom';adaptRightEdge=allowDesk?{spread,w:view.w,scale,x:targetX}:null;hideAdapt();
+    focus='custom';adaptRightEdge=allowDesk?{spread,w:readingFrame().w,scale,x:targetX}:null;hideAdapt();
     slideCamera(cameraTarget(targetX,targetY),kind,()=>{
       readingSide=side;render({reusePages:true});transform();save();advanceHistory();onCommit?.();
     });
@@ -362,6 +387,7 @@
   function placePaperShortcut(button,order,forward,cornerInset){
     if(!button||button.hidden)return;
     const rect=stage.getBoundingClientRect(),vv=window.visualViewport;
+    if(button===columnShortcut)button.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(vv?.scale)||1)));
     const left=Math.max(rect.left,(vv?.offsetLeft||0)+8),right=Math.min(rect.right,(vv?.offsetLeft||0)+(vv?.width||innerWidth)-8);
     const top=Math.max(rect.top,(vv?.offsetTop||0)+8);
     let bottom=Math.min(rect.bottom,(vv?.offsetTop||0)+(vv?.height||innerHeight)-8);
@@ -383,6 +409,11 @@
     button.style.visibility='hidden';
   }
   function positionReadingShortcuts(){
+    if(adaptButton&&!adaptButton.hidden){
+      const v=readingArea();adaptButton.style.setProperty('--adapt-x',(v.left+v.w/2)+'px');
+      adaptButton.style.setProperty('--adapt-y',(v.top+v.h/2)+'px');
+      adaptButton.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(window.visualViewport?.scale)||1)));
+    }
     if(startShortcut&&!startShortcut.hidden){
       const forward=startShortcut.dataset.corner==='lower-right';
       placePaperShortcut(startShortcut,forward?[1,0]:[0,1],forward,34);
@@ -393,8 +424,6 @@
     if(watchingShortcuts)return;
     watchingShortcuts=true;
     new MutationObserver(positionReadingShortcuts).observe(document.documentElement,{attributes:true,attributeFilter:['data-reader-chrome']});
-    window.visualViewport?.addEventListener('resize',positionReadingShortcuts);
-    window.visualViewport?.addEventListener('scroll',positionReadingShortcuts);
   }
   function offerStartShortcut(direction){
     const forward=direction>0,pad=18;
@@ -457,15 +486,18 @@
     return columns;
   }
   function visibleReadingLane(requireVertical=true){
-    const centre=view.w/2;
+    const v=readingArea(),centre=v.left+v.w/2;
     let best=null;
     for(const lane of readingColumns()){
       const left=x+lane.left*scale,right=x+lane.right*scale;
-      const top=Math.max(0,y+lane.top*scale),bottom=Math.min(view.h,y+lane.bottom*scale);
-      const visible=Math.min(view.w,right)-Math.max(0,left),distance=Math.abs((left+right)/2-centre);
+      const top=Math.max(v.top,y+lane.top*scale),bottom=Math.min(v.bottom,y+lane.bottom*scale);
+      const visible=Math.min(v.right,right)-Math.max(v.left,left),distance=Math.abs((left+right)/2-centre);
       if(visible<=0||requireVertical&&bottom<=top)continue;
-      if(!best||visible>best.visible+.5||Math.abs(visible-best.visible)<=.5&&distance<best.distance)
-        best={lane,visible,distance,anchorY:clamp(view.h*.45,top,bottom)};
+      const preferred=!requireVertical&&columnReading?.spread===spread&&columnReading.scale===scale&&
+        Math.abs(columnReading.x-x)<1&&columnReading.id===lane.id;
+      if(!best||visible>best.visible+.5||Math.abs(visible-best.visible)<=.5&&
+        (distance<best.distance-.5||Math.abs(distance-best.distance)<=.5&&preferred))
+        best={lane,visible,distance,anchorY:clamp(v.top+v.h*.45,top,bottom)};
     }
     return best;
   }
@@ -478,24 +510,25 @@
   function adaptColumn(){
     hideAdapt();
     if(fold||jumpState||pointers.size||chapters?.isOpen())return;
+    refreshReadingFrame();
     const target=visibleReadingLane();if(!target)return;
     interrupt(true);
     const {lane,anchorY}=target,paperY=(anchorY-y)/scale;
     // Screen proportions, not device names: unfolded phones and horizontal
     // touch viewports benefit from a little context to the right of the lane.
-    const wide=wideReading();
+    const v=readingArea(),wide=wideReading(v);
     // Match the reference phone view: leave a little paper on both sides
     // with enough leading margin for the paper's chapter markers.
-    const width=view.w*(wide?.72:.84),centre=view.w*(wide?.43:.52);
+    const width=v.w*(wide?.72:.84),centre=v.left+v.w*(wide?.43:.52);
     searchAnchor=null;
     scale=clamp(width/(lane.right-lane.left),fitScale,MAX_SCALE);
     focus='custom';x=centre-(lane.left+lane.right)/2*scale;y=anchorY-paperY*scale;
     // The last lane may need desk space on the right. Allow only the extra
     // distance this explicit fit requested, at this spread, width and scale.
-    adaptRightEdge=wide?{spread,w:view.w,scale,x}:null;
+    adaptRightEdge={spread,w:v.w,scale,x};
     constrain();preferReadingColumn(lane.id);transform();save();
   }
-  const wideReading=()=>view.w>=520&&view.w>=view.h*.68;
+  const wideReading=v=>v.w>=520&&v.w>=v.h*.68;
   function offerAdapt(){
     if(!v25||!D.physical||!flatTouch||!view.w||fold||jumpState||chapters?.isOpen()||!visibleReadingLane())return;
     if(!adaptButton){
@@ -509,21 +542,24 @@
         if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hideAdapt();}
       });
     }
-    clearTimeout(adaptTimer);adaptButton.hidden=false;adaptTimer=setTimeout(hideAdapt,2000);
+    clearTimeout(adaptTimer);adaptButton.hidden=false;positionReadingShortcuts();adaptTimer=setTimeout(hideAdapt,2000);
   }
-  const mobileClippedReading=pointerType=>v25&&D.physical&&flatTouch&&pointerType==='touch'&&focus!=='fit'&&
-    (960*scale>view.w+2||704*scale>view.h+2);
-  function columnSwipe(g,dx,dy,pointerType){
+  const mobileClippedReading=pointerType=>v25&&D.physical&&flatTouch&&pointerType==='touch'&&
+    (focus!=='fit'||(window.visualViewport?.scale||1)>1.01)&&
+    (960*scale>readingFrame().w+2||704*scale>readingFrame().h+2);
+  function columnSwipe(g,dx,dy,pointerType,released=false){
     if(!g.fromPaper||g.indexTarget||!dy||!mobileClippedReading(pointerType)||Math.abs(dy)<1.35*Math.abs(dx))return null;
     const columns=readingColumns();
     if(!columns.length)return null;
-    const anchored=columnReading?.spread===spread&&columnReading.scale===scale&&Math.abs(columnReading.x-x)<24&&
-      columns.find(c=>c.id===columnReading.id&&c.right*scale+x>8&&c.left*scale+x<view.w-8);
-    const from=anchored||visibleReadingLane(false)?.lane;
+    const v=readingArea(),from=visibleReadingLane(false)?.lane;
     if(!from)return null;
-    if(Math.min(y,g.baseY)+from.top*scale>=view.h||Math.max(y,g.baseY)+from.bottom*scale<=0)return null;
+    if(Math.min(y,g.baseY)+from.top*scale>=v.bottom||Math.max(y,g.baseY)+from.bottom*scale<=v.top)return null;
     const direction=dy<0?1:-1,line=direction>0?from.last:from.first;
-    const needed=direction>0?g.baseY+line.at*scale-view.h:-(g.baseY+line.at*scale);
+    const needed=direction>0?g.baseY+line.at*scale-v.bottom:v.top-(g.baseY+line.at*scale);
+    // Finger travel can include movement that never reached the ink, e.g. a
+    // constrained camera or a smaller visual viewport. Never skip unread ink.
+    const actual=y+line.at*scale;
+    if(released&&(direction>0?actual>v.bottom+.5:actual<v.top-.5))return null;
     // Use the real finger travel, not momentum or the physical paper clamp.
     // A short column may end well above the footer; an edge can also clamp
     // out the extra half-line before the camera itself has moved that far.
@@ -532,13 +568,13 @@
     const next=columns[columns.indexOf(from)+direction];
     // No sideways shortcut when all lanes already fit, but the terminal
     // swipe can still turn the paper (also on a page with only one ink lane).
-    if(next&&(columns.at(-1).right-columns[0].left)*scale<=view.w-12)return null;
+    if(next&&(columns.at(-1).right-columns[0].left)*scale<=v.w-12)return null;
     return {direction,from,next};
   }
   function columnPose(lane,direction){
-    const w=(lane.right-lane.left)*scale,wide=wideReading();
-    const pad=clamp(view.w*(wide?.43:.5)-w/2,6,view.w*.33);
-    return {x:pad-lane.left*scale,y:direction>0?18-lane.top*scale:view.h-18-lane.bottom*scale,wide};
+    const v=readingArea(),w=(lane.right-lane.left)*scale,wide=wideReading(v);
+    const pad=clamp(v.w*(wide?.43:.52)-w/2,6,v.w*.33);
+    return {x:v.left+pad-lane.left*scale,y:direction>0?v.top+18-lane.top*scale:v.bottom-18-lane.bottom*scale};
   }
   function offerReverseColumn(from){
     const columns=readingColumns(),next=columns[columns.indexOf(from)-1];
@@ -566,9 +602,13 @@
         panToReadingPoint(target.x,target.y,next.side,'columnPan',()=>{
           preferReadingColumn(next.id);
           if(direction>0)offerReverseColumn(next);
-        },target.wide);
+        },true);
       };
-      bindPaperAction(columnShortcut,activate,hideColumnShortcut);
+      columnShortcut.activate=activate;
+      // The stage owns touch: tap activates; dragging or pinching starting
+      // on the chip continues reading. Mouse and keyboard keep native clicks.
+      columnShortcut.addEventListener('click',e=>{if(e.pointerType!=='touch'&&!columnShortcut.hidden)activate();});
+      columnShortcut.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();hideColumnShortcut();}});
       watchShortcutBounds();
     }
     hideStartShortcut();hideColumnShortcut();columnOffer={spread,direction,from,next};
@@ -627,7 +667,7 @@
       render({preserveSelection:selection?.isActive()});fitScale=measureFit();if(focus==='fit')scale=fitScale;
       if(landed){
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
-        if(target.wide)adaptRightEdge={spread,w:view.w,scale,x};
+        adaptRightEdge={spread,w:readingFrame().w,scale,x};
       }
       constrain();if(landed)preferReadingColumn(landed.id);transform();save();advanceHistory();
     }
@@ -915,7 +955,7 @@
     window.PaperImmersion?.showAtReadingBoundary();return true;
   }
   function pointerDown(e){
-    if(!pointers.size&&e.button<=0)stopCoast();
+    if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
     const exact=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):null;
     // The reader already handles badge taps on pointerup. Do not let the
@@ -929,11 +969,13 @@
     // Resolve touch adjustment at the border both ways: the browser can
     // snap a contact on paper or on the blank band to a nearby index button.
     if(target?.closest?.(indexSurface)&&exact?.closest('#left-paper,#right-paper'))target=exact;
-    if(exact&&target?.closest?.('#fit-reading-column'))target=exact;
+    if(exact&&target?.closest?.('#fit-reading-column,#next-column-shortcut,[data-footnote-anchor]')&&stage.contains(exact))target=exact;
     const indexTarget=exact?.closest(indexSurface)||target?.closest?.(indexSurface);
+    const linkTarget=e.pointerType==='touch'&&target?.closest?.('[data-footnote-anchor]');
     const adaptHit=e.pointerType==='touch'&&!adaptButton?.hidden&&(exact||target)?.closest?.('#fit-reading-column');
+    const columnHit=e.pointerType==='touch'&&!columnShortcut?.hidden&&(exact||target)?.closest?.('#next-column-shortcut');
     if(jumpState||chapters?.isOpen()||e.button>0||indexTarget?.disabled||
-       (!indexTarget&&!adaptHit&&target?.closest?.('button,a,input,dialog,.edge-index,.paper-selection-tools')))return;
+       (!indexTarget&&!adaptHit&&!columnHit&&!linkTarget&&target?.closest?.('button,a,input,dialog,.edge-index,.paper-selection-tools')))return;
     if(!pointers.size)suppressIndexClick=null;
     // A new touch should not be lost in the short release animation.
     if(smoothTurn&&e.pointerType==='touch'&&fold?.settling&&pointers.size===0){
@@ -941,11 +983,12 @@
     }
     // A still tap on the margin only toggles the shelf. Keep the return
     // shortcut alive; its CSS moves it above the revealed controls.
-    hideColumnShortcut();if(!adaptHit||pointers.size)hideAdapt();cancelStartPan();clearHold();
+    if(!columnHit||pointers.size)hideColumnShortcut();if(!adaptHit||pointers.size)hideAdapt();cancelStartPan();clearHold();
     // Tabs and the blank band are index surfaces, not draggable pages.
     // Their contacts still count when either finger of a pinch starts there.
     const cuts=gesture?.cuts||new Set();if(indexTarget)cuts.add(indexTarget);
-    pointers.set(e.pointerId,relative(e));try{(indexTarget||stage).setPointerCapture(e.pointerId);}catch{}
+    const links=gesture?.links||new Set();if(linkTarget)links.add(linkTarget);
+    pointers.set(e.pointerId,relative(e));try{(indexTarget||linkTarget||stage).setPointerCapture(e.pointerId);}catch{}
     if(pointers.size>1){
       const c=centroid(),initialScale=gesture?.initialScale??scale;
       hideStartShortcut();
@@ -955,13 +998,13 @@
       // stage instead of whichever native button was initially pressed.
       for(const id of pointers.keys())try{stage.setPointerCapture(id);}catch{}
       const point=relative(e),fromPaper=gesture?.fromPaper||!indexTarget&&onPaper((point.x-x)/scale,(point.y-y)/scale);
-      gesture={pinched:true,cuts,start:c,baseX:x,baseY:y,baseScale:scale,baseDistance:distance(),initialScale,fromPaper};return;
+      gesture={pinched:true,cuts,links,start:c,baseX:x,baseY:y,baseScale:scale,baseDistance:distance(),initialScale,fromPaper};return;
     }
     const start=relative(e),chapterBadge=target?.closest?.('[data-chapter-total]');
-    const token=fold||indexTarget||chapterBadge||adaptHit?null:selection?.hit(e.clientX,e.clientY,target);
+    const token=fold||indexTarget||linkTarget||chapterBadge||adaptHit||columnHit?null:selection?.hit(e.clientX,e.clientY,target);
     const bx=(start.x-x)/scale,by=(start.y-y)/scale;
-    const g=gesture={start,end:start,indexTarget,cuts,token,chapterBadge,adaptHit,wasTurning:!!fold,baseX:x,baseY:y,baseScale:scale,kind:'pending',pinched:false,
-      edge:inwardDirection(bx,by),rim:horizontalPaperEdge(bx,by),leaf:bx<480?-1:1,
+    const g=gesture={start,end:start,indexTarget,linkTarget,cuts,links,token,chapterBadge,adaptHit,columnHit,wasTurning:!!fold,baseX:x,baseY:y,baseScale:scale,kind:'pending',pinched:false,
+      edge:columnHit||linkTarget?0:inwardDirection(bx,by),rim:columnHit||linkTarget?0:horizontalPaperEdge(bx,by),leaf:bx<480?-1:1,
       fromPaper:onPaper(bx,by),
       touchFit:smoothTurn&&flatTouch&&e.pointerType==='touch'&&focus==='fit'&&onPaper(bx,by),
       contact:{radius:clamp(Math.abs(bx-480),12,480),grabY:clamp(by,0,704)},
@@ -1031,7 +1074,7 @@
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
     if(g.indexTarget){if(Math.hypot(dx,dy)>MOVE_SLOP)g.kind='index-drag';return;}
     if(g.kind==='pending'&&(Math.hypot(dx,dy)>MOVE_SLOP||columnSwipe(g,dx,dy,e.pointerType))){
-      hideStartShortcut();hideAdapt();clearHold();
+      hideStartShortcut();hideColumnShortcut();hideAdapt();clearHold();
       const fitSwipe=g.touchFit&&!g.rim&&Math.abs(dx)>=Math.abs(dy)*1.35;
       if(fitSwipe)g.edge=Math.sign(-dx);
       const rimSwipe=g.rim&&!g.token&&
@@ -1057,7 +1100,8 @@
     clearHold();const g=gesture;
     const end=relative(e);pointers.delete(e.pointerId);
     if(cancelled&&g)g.cancelled=true;
-    if(g?.cuts.size&&(g.kind!=='pending'||g.cancelled||g.pinched))suppressIndexClick={cuts:g.cuts,until:performance.now()+700};
+    if(g&&(g.cuts.size||g.links?.size)&&(g.kind!=='pending'||g.cancelled||g.pinched))
+      suppressIndexClick={cuts:new Set([...g.cuts,...(g.links||[])]),until:performance.now()+700};
     if(pointers.size){
       if(g?.pinched){g.start=centroid();g.baseX=x;g.baseY=y;g.baseScale=scale;g.baseDistance=distance();g.tail=pointers.size===1;}
       return;
@@ -1073,10 +1117,19 @@
       }
       return;
     }
+    if(g.kind==='pending'&&g.linkTarget)return; // A native click opens the printed citation on a still tap.
     if(g.kind==='pending'&&g.adaptHit){
       const button=adaptButton?.getBoundingClientRect();
       if(button&&!adaptButton.hidden&&end.t-g.start.t<TEXT_HOLD_MS&&e.clientX>=button.left&&e.clientX<=button.right&&
          e.clientY>=button.top&&e.clientY<=button.bottom)adaptColumn();
+      return;
+    }
+    if(g.kind==='pending'&&g.columnHit){
+      const r=columnShortcut.getBoundingClientRect();
+      if(!columnShortcut.hidden&&end.t-g.start.t<TEXT_HOLD_MS&&
+        e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
+        e.preventDefault();columnShortcut.activate();
+      }
       return;
     }
     if(g.kind==='pending'&&g.chapterBadge){
@@ -1107,11 +1160,11 @@
     if(g.kind==='pan'){
       stage.dataset.lastGesture='pan';
       const dx=end.x-g.start.x,dy=end.y-g.start.y;
-      const continuation=columnSwipe(g,dx,dy,e.pointerType);
+      const continuation=columnSwipe(g,dx,dy,e.pointerType,true);
       const done=()=>{
         if(g.panned)save();
         if((g.fromPaper||g.panned)&&Math.abs(dy)>=MOVE_SLOP&&Math.abs(dy)>=1.35*Math.abs(dx))revealAtVerticalEnd(dy);
-        if(continuation){
+        if(continuation&&columnSwipe(g,dx,dy,e.pointerType,true)?.from===continuation.from){
           offerColumnShortcut(continuation);stage.dataset.lastGesture='column-end';
         }
       };
@@ -1126,7 +1179,7 @@
     if(!fold&&!jumpState&&!chapters?.isOpen()&&e.detail===0){
       const badge=e.target?.closest?.('[data-chapter-total]');if(badge){study?.openChapterBadge(badge);return;}
     }
-    if(suppressIndexClick&&e.detail!==0&&performance.now()<=suppressIndexClick.until&&suppressIndexClick.cuts.has(e.target?.closest?.(indexSurface))){
+    if(suppressIndexClick&&e.detail!==0&&performance.now()<=suppressIndexClick.until&&suppressIndexClick.cuts.has(e.target?.closest?.(indexSurface+',[data-footnote-anchor]'))){
       e.preventDefault();e.stopPropagation();
     }
   },true);
@@ -1251,6 +1304,21 @@
     paintLeaf:paintPassingLeaf,
     paintFace:(canvas,side,ratio,layers)=>Page.paint(canvas,D.pages[spread+side],spread+side,D.books,ratio,layers)});
   new ResizeObserver(resize).observe(stage);window.addEventListener('resize',resize);
+  const visibleChanged=()=>{
+    if(view.w!==stage.clientWidth||view.h!==stage.clientHeight)resize();
+    const old=visibleFrame,v=refreshReadingFrame();
+    if(old&&[ 'left','top','right','bottom' ].some(k=>Math.abs(old[k]-v[k])>.5)){
+      hideColumnShortcut();stopCoast();if(startPanKind==='columnPan')cancelStartPan();
+      if(controllerReady&&!pointers.size&&!fold&&!jumpState&&!opening?.active&&!chapters?.isOpen()){
+        const px=x,py=y;constrain();if(x!==px||y!==py)transform(true);
+      }
+    }
+    positionReadingShortcuts();
+  };
+  window.visualViewport?.addEventListener('resize',visibleChanged);
+  window.visualViewport?.addEventListener('scroll',visibleChanged);
+  window.addEventListener('pageshow',visibleChanged);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)visibleChanged();});
   controllerReady=true;
   if(!window.V25Account?.usingProfile)save();
 })();

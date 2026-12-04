@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="app-icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" sizes="180x180" href="app-icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>BeRealBible · 纸质圣经</title>
   <!-- First deferred script: present the real cover even while the scripture data scripts are pending. -->
-  <script src="v25/opening-cover.js?v=index-25&h=39194fc8997d" defer></script>
+  <script src="v25/opening-cover.js?v=index-25&h=f9e7cdc83204" defer></script>
   <script src="v25/motion-ink.js?v=index-25&h=65f498940755" async></script>
   <link rel="stylesheet" href="fonts.css?v=index-25&h=6d379c62a957">
   <link rel="stylesheet" href="fonts-extra.css?v=index-25&h=9754c054be54">
@@ -30,7 +30,7 @@
   <script src="paper-renderer.js?v=index-25&h=7107f888872a" defer></script>
   <script src="paper-edges.js?v=index-25&h=bf2480c1ac5b" defer></script>
   <link rel="stylesheet" href="paper-edges.css?v=index-25&h=c1b48c2aa726">
-  <link rel="stylesheet" href="edge-reader.css?v=index-25&h=23a1cbb91fff">
+  <link rel="stylesheet" href="edge-reader.css?v=index-25&h=bbc3c50ba484">
   <link rel="stylesheet" href="edge-index.css?v=index-25&h=b4b0565bb317">
   <script src="edge-index.js?v=index-25&h=46c837a6e2d8" defer></script>
   <link rel="stylesheet" href="edge-chapters.css?v=index-25&h=a69d508e7e8e">
@@ -49,7 +49,7 @@
   <script src="footnote-passages.js?v=index-25&h=bddf30be2b8f" defer></script>
   <script src="v25/parallels.js?v=index-25&h=f101052e2bcd" defer></script><script src="v25/targets.js?v=index-25&h=3f76acdd6b8c" defer></script>
   <script src="v25/overlay-back.js?v=index-25&h=05043894e5b0" defer></script><script src="v25/paper-dock.js?v=index-25&h=20d8c9d66f77" defer></script><script src="v25/words.js?v=index-25&h=3a222a69a4c3" defer></script><script src="v25/scripture.js?v=index-25&h=9c6d4235b401" defer></script><script src="v25/footnote.js?v=index-25&h=dcbec863676c" defer></script>
-  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=7b879069da73">
+  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=1e4c0d7337be">
   <script src="v25-original-storage.js?v=index-25&h=22fde7603642" defer></script><script src="v25-original-boot.js?v=index-25&h=c3ffaf923af1" defer></script>
   <script src="immersion.js?v=index-25&h=e67061c7f5f1" defer></script>
 
@@ -60,7 +60,7 @@
 <script src="paper-cover-zoom.js?v=index-25&h=296e168d1010" defer></script>
 <link rel="preload" as="image" id="v25-binding-grain" href="v25/binding-goatskin.webp?v=index-25&h=8894ca97e997">
 <link rel="stylesheet" href="v25/opening.css?v=index-25&h=aea7caec1322">
-<script src="v25/opening.js?v=index-25&h=bfc71125e24c" defer></script>
+<script src="v25/opening.js?v=index-25&h=faf7d422a5d4" defer></script>
 <link rel="stylesheet" href="v25/search.css?v=index-25&h=9ec841f0adb1"><script defer src="v25/address-stream.js?v=index-25&h=c0cc4cf137cc"></script><script defer src="v25/search.js?v=index-25&h=b596cebce481"></script>
 <link rel="stylesheet" href="v25/guide.css?v=index-25&h=436284d53c7f"><script defer src="v25/guide.js?v=index-25&h=57b723714983"></script>
 <script defer src="v25/float-selection.js?v=index-25&h=8224c6f71586"></script>
@@ -70,6 +70,9 @@
 <link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824">
 <style>
 #v25-cold-cover{position:fixed;visibility:hidden;display:block;pointer-events:none}
+/* The board is visible before the desk JS is ready. A pinch starting here
+   is not a browser zoom, even if the fingers lift after the first page opens. */
+html:not([data-rule-layout="unavailable"]) #reader-rule-loading{touch-action:none}
 html[data-rule-layout="unavailable"] #v25-cold-cover{display:none}
 html:not([data-rule-layout="unavailable"]) #reader-rule-loading p:empty{display:none}
 html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}

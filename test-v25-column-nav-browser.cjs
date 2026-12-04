@@ -91,10 +91,12 @@ async function run(browser,width,height){
         const shelf=document.getElementById('reading-history').getBoundingClientRect();
         return {hit:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el,
           inside:ends.some(p=>r.left>=p.left+7&&r.right<=p.right-7&&r.top>=p.top+7&&r.bottom<=p.bottom-7),
-          aboveShelf:r.bottom<=shelf.top-5,background:getComputedStyle(el).backgroundColor};
+          aboveShelf:r.bottom<=shelf.top-5,background:getComputedStyle(el,'::before').backgroundColor,
+          height:r.height,inkHeight:parseFloat(getComputedStyle(el,'::before').height)};
       });
       assert.ok(box.hit&&box.inside,JSON.stringify(box));
-      assert.equal(box.background,'rgba(253, 249, 239, 0.85)');
+      assert.equal(box.background,'rgba(253, 249, 239, 0.96)');
+      assert.ok(box.height>=43&&box.height<=45&&box.inkHeight>=20&&box.inkHeight<=24,'compact label with a separate touch target');
       if(await shelf()==='visible')assert.ok(box.aboveShelf);
     }
     const landed=async(lane,direction,spread)=>{

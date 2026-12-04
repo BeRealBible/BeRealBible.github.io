@@ -68,19 +68,36 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 }
 .stage>.spread-start-shortcut:is(:hover,:focus-visible):not([hidden]){background:#fbf4e5;color:#503b28}
 .stage>#fit-reading-column:not([hidden]){
-  inset:50% auto auto 50%;transform:translate(-50%,-50%);min-height:44px;
+  inset:var(--adapt-y,50%) auto auto var(--adapt-x,50%);
+  transform:translate(-50%,-50%) scale(var(--column-ui-factor,1));min-height:44px;
 }
 .stage>#next-column-shortcut[data-v25-reading-direction]:not([hidden]){
   inset:var(--return-y,0px) auto auto var(--return-x,0px);
-  min-height:44px;padding:0 12px;border-color:#cbbba047;
-  background:#fdf9efd9;color:#79664f;box-shadow:none;
+  /* The book camera is independent. Native pinch does zoom this layer:
+     convert to screen units before placement, keeping the usable target
+     44px tall without painting a 44px pill. Font size honors the root size. */
+  --tab-px:calc(1px * var(--column-ui-factor,1));
+  box-sizing:border-box;isolation:isolate;appearance:none;
+  min-width:calc(44 * var(--tab-px));height:calc(44 * var(--tab-px));min-height:0;
+  padding:0 calc(7 * var(--tab-px));border:0;
+  background:transparent;color:#66543d;box-shadow:none;
+  font-size:calc(.75rem * var(--column-ui-factor,1));font-weight:500;
+  --tab-paper:#fdf9eff5;--tab-line:#bba58399;
+}
+.stage>#next-column-shortcut[data-v25-reading-direction]:not([hidden])::before{
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  box-sizing:border-box;inset:0 calc(2 * var(--tab-px));margin:auto 0;height:max(1.35em,calc(22 * var(--tab-px)));
+  border:1px solid var(--tab-line);border-radius:calc(5 * var(--tab-px));background:var(--tab-paper);
 }
 .stage>#next-column-shortcut[data-v25-reading-direction]:focus-visible:not([hidden]){
-  background:#fffaf0;color:#664e36;border-color:#b99f7c70;
+  outline:0;--tab-paper:#fffaf0;--tab-line:#9b805c;
+}
+.stage>#next-column-shortcut[data-v25-reading-direction]:focus-visible:not([hidden])::before{
+  outline:2px solid #816948;outline-offset:1px;
 }
 @media(hover:hover){
   .stage>#next-column-shortcut[data-v25-reading-direction]:hover:not([hidden]){
-    background:#fffaf0;color:#664e36;border-color:#b99f7c70;
+    --tab-paper:#fffaf0;--tab-line:#9b805c;
   }
 }
 .stage>#spread-start-shortcut[data-corner]:not([hidden]){
