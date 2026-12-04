@@ -140,10 +140,11 @@
     const doc=stage.ownerDocument,win=doc.defaultView,shared=win.V25OpeningCover,stock=win.V25PaperBlock,art=shared?.face();
     const svg=book.querySelector('#left-paper>svg[data-pdf]');
     if(!art||!svg||typeof paintFace!=='function')return;
-    const view=doc.createElement('div'),world=doc.createElement('div'),mask=doc.createElement('i'),sprites=[];
+    const view=doc.createElement('div'),world=doc.createElement('div'),sprites=[];
     const live=stock.readerCamera(book),capture={capture:true,passive:false};
     let frame,active=true,t=0,prev=null,seam,density,outer,inner,side=null,revealed=false,focused=false,prepared=false,arm=0;
-    const tracks=[];
+    const flat=LID_START+LID_TRAVEL,tracks=[];
+    let camera;
     view.className='v25-opening-surface v25-first-film';view.setAttribute('aria-hidden','true');view.append(world);
     function sprite(x,y,w,h,d,origin,paint){
       const c=doc.createElement('canvas');sprites.push(c);c.width=Math.ceil(w*d);c.height=Math.ceil(h*d);
@@ -158,10 +159,24 @@
     }
     function finish(){
       if(!active)return;active=false;win.cancelAnimationFrame(frame);live.release();
-      for(const a of tracks)a.cancel();tracks.length=0;delete stage.dataset.v25FirstCamera;
+      clearTracks();book.style.removeProperty('--v25-first-right-cut');delete stage.dataset.v25FirstCamera;
       delete stage.dataset.v25FirstFilm;delete stage.dataset.v25Opening;view.remove();
       for(const name of ['pointerdown','wheel','keydown'])win.removeEventListener(name,skip,true);
       doc.removeEventListener('visibilitychange',finish);win.removeEventListener('pagehide',finish);motion.removeEventListener?.('change',finish);
+      for(const c of sprites){c.removeEventListener('contextlost',finish);c.width=c.height=0;}
+    }
+    function clearTracks(){
+      for(const a of tracks){a.onfinish=null;a.cancel();}tracks.length=0;camera=null;
+    }
+    function flatBoard(){
+      if(!active||focused)return;
+      focused=true;stage.dataset.v25Opening='focus';view.style.display='none';delete stage.dataset.v25FirstFilm;
+      book.style.removeProperty('--v25-first-right-cut');
+      // The physical board has landed. The live left title now occupies exactly
+      // its position; neither dead hinge layers nor their textures follow focus.
+      for(let i=tracks.length-1;i>=0;i--)if(tracks[i]!==camera){
+        const a=tracks[i];a.onfinish=null;a.cancel();tracks.splice(i,1);
+      }
       for(const c of sprites){c.removeEventListener('contextlost',finish);c.width=c.height=0;}
     }
     function skip(e){
@@ -180,33 +195,58 @@
     }
     function nativeFilm(warm=false){
       if(!world.animate)return false;
-      const total=MOBILE_DURATION,edge=LID_START+LID_TRAVEL/2,flat=LID_START+LID_TRAVEL;
-      const times=new Set([0,LID_START,LID_START+30,edge,flat,PAPER_FLAT,total]);
+      const total=MOBILE_DURATION,edge=LID_START+LID_TRAVEL/2,desk=book.parentElement;
+      // Only the reader's dedicated overflow window may move. A custom host
+      // with controls must instead clip the book, never transform its UI.
+      const windowCut=desk?.id==='desk-surface'&&desk.childElementCount===1;
+      const times=new Set([0,LID_START,LID_START+30,edge,flat-.01,flat,PAPER_FLAT,total]);
       for(let ms=40;ms<total;ms+=40)times.add(ms);
-      const ts=[...times].sort((a,b)=>a-b),worldFrames=[],bookFrames=[],frontFrames=[],insideFrames=[],maskFrames=[];
+      const ts=[...times].sort((a,b)=>a-b),worldFrames=[],bookFrames=[],frontFrames=[],insideFrames=[],cutFrames=[];
       const matrix=(a,b,d,x,y)=>`matrix(${a},${b},0,${d},${x},${y})`;
       for(const ms of ts){
         const f=shot(ms,pose,true),keep=1-f.coverOpen,sx=mix(1,seam.sx,keep),sy=mix(1,seam.sy,keep);
-        const x=f.x*sx+seam.x*keep,y=f.y*sy+seam.y*keep,ax=f.scale*sx,ay=f.scale*sy,offset=ms/total;
+        const x=f.x*sx+seam.x*keep,y=f.y*sy+seam.y*keep,ax=f.scale*sx,ay=f.scale*sy;
+        const cut=(pose.right-960)*f.rightEdge+8;
+        // Shift the fixed-size scissor's right boundary to the actual fore-edge.
+        // Cancel that translation in the book: its ink and hinge still follow
+        // exactly shot(). No animated clip-path around thousands of glyphs.
+        const shift=windowCut&&!focused&&ms<flat?Math.min(0,x+(960+cut)*ax-pose.w):0;
+        bookFrames.push({offset:ms/total,transform:matrix(ax/density,0,ay/density,(x-shift)/density,y/density)});
+        if(focused||ms>flat)continue;
+        const offset=ms/flat;
         worldFrames.push({offset,transform:matrix(ax,0,ay,x,y)});
-        bookFrames.push({offset,transform:matrix(ax/density,0,ay/density,x/density,y/density),opacity:clamp((ms-LID_START)/30)});
         const cos=Math.cos(f.coverAngle*Math.PI/180),sin=Math.sin(f.coverAngle*Math.PI/180);
         frontFrames.push({offset,transform:matrix(Math.max(.0001,-cos),-sin*.038,1,0,0),opacity:ms<edge?1:0});
         insideFrames.push({offset,transform:'scaleX('+Math.max(.0001,cos)+')',opacity:ms<=edge?0:1});
-        maskFrames.push({offset,transform:'translateX('+((pose.right-960)*f.rightEdge+8)+'px)'});
+        // Reveal the actual stock, not an opaque beige rectangle pretending
+        // to be the desk. The ambient desk also has a gradient on real phones.
+        cutFrames.push(windowCut?{offset,transform:'translateX('+shift+'px)'}:
+          {offset,clipPath:'inset(-30px '+(-cut)+'px -40px 480px)'});
       }
       try{
-        for(const a of tracks)a.cancel();tracks.length=0;live.release();
-        stage.dataset.v25FirstCamera='';stage.dataset.v25FirstFilm='open';
-        book.style.setProperty('--v25-ink-zoom',String(density));inner.style.visibility=outer.style.visibility='visible';
-        for(const [el,keys] of [[world,worldFrames],[book,bookFrames],[outer,frontFrames],[inner,insideFrames],[mask,maskFrames]]){
-          const a=el.animate(keys,{duration:total,fill:'both'});a.id='v25-first-board';tracks.push(a);a.pause();a.currentTime=t;
+        clearTracks();live.release();stage.dataset.v25FirstCamera='';
+        book.style.setProperty('--v25-ink-zoom',String(density));
+        if(windowCut&&!focused)book.style.setProperty('--v25-first-right-cut','-250px');
+        const track=(el,keys,options)=>{
+          const a=el.animate(keys,options);a.id='v25-first-board';tracks.push(a);a.pause();a.currentTime=t;return a;
+        };
+        camera=track(book,bookFrames,{duration:total,fill:'both'});
+        camera.onfinish=()=>{if(active)frame=win.requestAnimationFrame(finish);};
+        if(!focused){
+          stage.dataset.v25FirstFilm='open';inner.style.visibility=outer.style.visibility='visible';
+          for(const [el,keys] of [[outer,frontFrames],[inner,insideFrames],[windowCut?desk:book,cutFrames],[world,worldFrames]]){
+            const a=track(el,keys,{duration:flat,fill:'both'});if(el===world)a.onfinish=flatBoard;
+          }
+          // Fade only while the board first uncovers the SVG. An opacity
+          // channel held for the whole camera move creates an unnecessary
+          // blending group around the high-resolution reader.
+          track(book,[{opacity:0},{opacity:1}],{delay:LID_START,duration:30,fill:'backwards'});
         }
         // Submit the fixed initial sprites before their clock leaves zero.
         // This is preparation for actual presentation, not a timed hold.
         if(warm)arm=2;else launch();return true;
       }catch{
-        for(const a of tracks)a.cancel();tracks.length=0;delete stage.dataset.v25FirstCamera;
+        clearTracks();delete stage.dataset.v25FirstCamera;
         book.style.removeProperty('--v25-ink-zoom');side=null;return false;
       }
     }
@@ -218,7 +258,7 @@
         live.move(x,y,ax,ay,density);
       }
       if(f.coverAngle===0){
-        if(!focused){focused=true;stage.dataset.v25Opening='focus';view.style.display='none';delete stage.dataset.v25FirstFilm;}
+        if(!focused)flatBoard();
         return;
       }
       const cs=Math.cos(f.coverAngle*Math.PI/180),inside=cs>=0;
@@ -228,7 +268,7 @@
       }
       if(inside&&inner)inner.style.transform='scaleX('+cs+')';
       else outer.style.transform=`matrix(${-cs},${-Math.sin(f.coverAngle*Math.PI/180)*.038},0,1,0,0)`;
-      mask.style.transform='translateX('+((pose.right-960)*f.rightEdge+8)+'px)';
+      book.style.setProperty('--v25-first-right-cut',(-((pose.right-960)*f.rightEdge+8))+'px');
     }
     function step(now){
       if(!active)return;
@@ -245,16 +285,11 @@
           });}finally{stock.releaseTexture(face);}
           inner.style.visibility='hidden';inner.addEventListener('contextlost',finish);prepared=true;
           nativeFilm(true);
-        }else if(tracks.length){
-          // This callback only retires the board and restores reading;
-          // it never drives a transform. The GPU clock is independent.
-          if(arm){if(--arm===0)launch();}else t=Math.max(0,Number(tracks[1].currentTime)||0);
-          if(!focused&&t>=LID_START+LID_TRAVEL){
-            focused=true;stage.dataset.v25Opening='focus';view.style.display='none';delete stage.dataset.v25FirstFilm;
-          }
-          // The engine can return a fractional tick immediately below our
-          // JS duration forever once a fill:'both' animation has finished.
-          if(tracks[1].playState==='finished'||t>=MOBILE_DURATION-.02){frame=win.requestAnimationFrame(finish);return;}
+        }else if(camera){
+          // Once submitted, there is nothing for JS to sample on each frame.
+          // Native finish events retire the board and the still-selectable
+          // camera independently, including on high-refresh displays.
+          if(--arm<=0){launch();return;}
         }else{
           if(prev!==null)t+=Math.min(MAX_STEP,Math.max(0,now-prev));prev=now;
           if(t>=MOBILE_DURATION){t=MOBILE_DURATION;draw();frame=win.requestAnimationFrame(finish);return;}draw();
@@ -263,7 +298,7 @@
       }catch{finish();}
     }
     try{
-      measure();world.append(mask);outer=sprite(SPINE,-6,SPINE+(pose.right-960)*.12+8,HEIGHT+16,1,'0 6px',c=>c.drawImage(art,0,0,SPINE+(pose.right-960)*.12+8,HEIGHT+16));
+      measure();outer=sprite(SPINE,-6,SPINE+(pose.right-960)*.12+8,HEIGHT+16,1,'0 6px',c=>c.drawImage(art,0,0,SPINE+(pose.right-960)*.12+8,HEIGHT+16));
       outer.addEventListener('contextlost',finish);stage.dataset.v25Opening='surface';stage.dataset.v25FirstFilm='closed';
       stage.append(view);draw();shared.handoff();
       for(const name of ['pointerdown','wheel','keydown'])win.addEventListener(name,skip,capture);
@@ -271,7 +306,11 @@
       frame=win.requestAnimationFrame(step);
     }catch{finish();return;}
     return {finish,get active(){return active;},reframe(next){if(active){try{
-      pose=next;measure();if(tracks.length){if(nativeFilm(!!arm)&&focused)delete stage.dataset.v25FirstFilm;}else draw();
+      pose=next;measure();if(camera){
+        t=Math.max(0,Math.min(MOBILE_DURATION,Number(camera.currentTime)||0));
+        if(t>=flat)flatBoard();
+        if(!nativeFilm(!!arm)){prev=null;draw();win.cancelAnimationFrame(frame);frame=win.requestAnimationFrame(step);}
+      }else draw();
     }catch{finish();}}}};
   }
   function playSurface(stage,book,pose,motion,paintFace,block,paintLeaf){
@@ -431,51 +470,6 @@
     return {finish,get active(){return active;},reframe(next){if(active){
       try{const resized=next.w!==pose.w||next.h!==pose.h;pose=next;density=undefined;if(resized)size();draw();}catch{finish();}}}};
   }
-  // Pull away the opaque loading card, WITH its original cover artwork. Only
-  // that static foreground moves, never the reader or any ancestor of its ink.
-  function playReadingCut(stage,motion){
-    const doc=stage.ownerDocument,win=doc.defaultView,root=doc.documentElement;
-    const shared=win.V25OpeningCover,loading=doc.getElementById('reader-rule-loading');
-    const face=shared?.face();
-    if(!loading||!face||face.parentNode!==loading||typeof loading.animate!=='function')return;
-    let active=true,track=null,watch=null,guard=0;
-    const input={capture:true,passive:false};
-    function finish(){
-      if(!active)return;active=false;watch?.disconnect();win.clearTimeout(guard);
-      if(track){track.onfinish=track.oncancel=null;track.cancel();}
-      loading.classList.remove('v25-cover-exit');
-      delete stage.dataset.v25Opening;
-      for(const name of ['pointerdown','wheel','keydown'])win.removeEventListener(name,skip,true);
-      win.removeEventListener('pagehide',finish);doc.removeEventListener('visibilitychange',visibility);
-      motion.removeEventListener?.('change',finish);
-    }
-    function visibility(){if(doc.hidden)finish();}
-    function skip(e){
-      // A finger that started on the departing cover belongs to that cover.
-      // Everywhere else the very first gesture already acts on real scripture.
-      if(e.target?.nodeType&&loading.contains(e.target)){shared.holdTouch?.(e);if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();}
-      finish();
-    }
-    function start(){
-      if(root.dataset.ruleLayout==='unavailable'){finish();return;}
-      if(root.dataset.ruleLayout!=='ready')return;
-      watch?.disconnect();
-      try{
-        shared.handoff();loading.classList.add('v25-cover-exit');
-        // From right to left expose the actual print, at full contrast. Never
-        // float a translucent cover on top of letters or fade the text itself.
-        track=loading.animate([{transform:'translateX(0%)'},{transform:'translateX(-100%)'}],
-          {duration:800,easing:'cubic-bezier(.37,.02,.27,1)',fill:'both'});
-        track.onfinish=track.oncancel=finish;guard=win.setTimeout(finish,1200);
-      }catch{finish();}
-    }
-    stage.dataset.v25Opening='reading-cut';
-    for(const name of ['pointerdown','wheel','keydown'])win.addEventListener(name,skip,input);
-    win.addEventListener('pagehide',finish);doc.addEventListener('visibilitychange',visibility);
-    motion.addEventListener?.('change',finish);
-    watch=new win.MutationObserver(start);watch.observe(root,{attributes:true,attributeFilter:['data-rule-layout']});start();
-    return {finish,reframe:finish,get active(){return active;}};
-  }
   const started=new WeakSet();
   function play({stage,book,pose,layoutZoom=false,mobile=layoutZoom,paintFace,paintLeaf,block}){
     const doc=stage.ownerDocument,win=doc.defaultView;
@@ -484,7 +478,12 @@
     const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
     if(doc.hidden||motion.matches)return;
     if(mobile){
-      if(new URLSearchParams(win.location.search).get('motion')!=='full')return playReadingCut(stage,motion);
+      // The physical opening is the regular reader, not an optional movie.
+      // An older engine falls back to the same choreography, never a swipe.
+      if(block?.movingSheets){
+        const actors=win.V25OpeningActors?.play({stage,book,pose,motion,paintFace,paintLeaf,block,shot,drawMarks,duration:MOBILE_DURATION,paperFlat:PAPER_FLAT});
+        if(actors)return actors;
+      }
       return playSurface(stage,book,pose,motion,paintFace,block,paintLeaf);
     }
     if(!win.CSS.supports('transform-style','preserve-3d'))return;

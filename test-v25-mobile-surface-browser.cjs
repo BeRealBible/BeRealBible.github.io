@@ -4,12 +4,13 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {chromium}=require('playwright'),{PNG}=require('pngjs'),{shot,MOBILE_DURATION,PAPER_FLAT}=require('./v25/opening.js');
 const root=path.resolve(process.env.OPENING_ASSET_ROOT||__dirname),out=process.env.OPENING_FRAMES;
-const url='https://reader.test/index.html?v=index-25&motion=full',types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.gz':'application/octet-stream'};
+const url='https://reader.test/index.html?v=index-25',types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.json':'application/json','.css':'text/css','.webp':'image/webp','.woff2':'font/woff2','.ttf':'font/ttf','.gz':'application/octet-stream'};
 async function fixture(b,width,height,dpr,mode){
   const ctx=await b.newContext({viewport:{width,height},deviceScaleFactor:dpr,isMobile:true,hasTouch:true,reducedMotion:'no-preference',serviceWorkers:'block'});
   await ctx.route('**/*',async r=>{
     const u=new URL(r.request().url()),p=decodeURIComponent(u.pathname);
-    if(u.hostname!=='reader.test')return r.abort();
+    // Explicitly exercise the round-trip canvas fallback when the compositor module is unavailable.
+    if(u.hostname!=='reader.test'||p==='/v25/opening-actors.js')return r.abort();
     if(p.startsWith('/android/'))return r.fulfill({contentType:'application/json',body:'{"state":"unchanged"}'});
     const f=path.resolve(root,'.'+p);
     if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});
@@ -43,7 +44,10 @@ async function fixture(b,width,height,dpr,mode){
           q.advance=(steps=1,ms=16)=>{for(let i=0;i<steps;i++){timestamp+=ms;const f=work;work=null;if(f)run(()=>f(timestamp));
             if(opts.stage.hasAttribute('data-v25-first-camera')){
               boardEpoch??=timestamp;
-              for(const a of opts.stage.getAnimations({subtree:true}))if(a.id==='v25-first-board'){a.pause();a.currentTime=timestamp-boardEpoch;}
+              for(const a of opts.stage.getAnimations({subtree:true}))if(a.id==='v25-first-board'&&a.playState!=='idle'){
+                const t=timestamp-boardEpoch;a.pause();a.currentTime=t;
+                if(a.onfinish&&t>=a.effect.getComputedTiming().endTime)run(()=>a.dispatchEvent(new Event('finish')));
+              }
             }
           }};
           q.control=run(()=>real(opts));return q.control;

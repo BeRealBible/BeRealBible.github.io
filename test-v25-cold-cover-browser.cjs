@@ -22,7 +22,6 @@ const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'
     CanvasRenderingContext2D.prototype.drawImage=function(source,...args){if(source.id==='v25-cold-cover')window.usedStartupFace++;return draw.call(this,source,...args)};
    });
    const p=await c.newPage(),pageURL=new URL('/index.html',o);if(entry)pageURL.search=new URL(entry).search;
-   pageURL.searchParams.set('motion','full');
    pageURL.hash=late&&mobile?'LUK.12:34':'GEN.41:51';await p.goto(pageURL.href,{waitUntil:'commit'});
    await p.waitForFunction(()=>{const f=document.querySelector('#v25-cold-cover');return f&&f.width===496&&getComputedStyle(f).visibility==='visible'});
    assert.ok(jsSeen);assert.equal(await p.locator('#stage[data-spread]').count(),0,'the board must appear before data');

@@ -15,7 +15,10 @@ function clock(){
         try{return fn();}finally{window.requestAnimationFrame=raf;window.cancelAnimationFrame=caf;}}
       const ctrl=owned(()=>original(o));
       function frame(t){const batch=[...q.values()];q.clear();owned(()=>batch.forEach(cb=>cb(t)));
-        for(const a of o.stage.getAnimations({subtree:true}))if(a.id==='v25-first-board'){a.pause();a.currentTime=t;}}
+        for(const a of o.stage.getAnimations({subtree:true}))if((a.id==='v25-first-board'||a.id.startsWith('v25-opening-actors-'))&&a.playState!=='idle'){
+          a.pause();a.currentTime=t;
+          if(a.onfinish&&t>=a.effect.getComputedTiming().endTime)owned(()=>a.dispatchEvent(new Event('finish')));
+        }}
       for(let i=0;i<4;i++)frame(0);
       const mobile=o.mobile??o.layoutZoom,shot=t=>api.shot(t,o.pose,mobile);
       const mid=Array.from({length:Math.ceil(api.PAPER_FLAT/4)},(_,i)=>i*4).find(t=>Math.cos(shot(t).coverAngle*Math.PI/180)>=.7);
@@ -82,7 +85,7 @@ async function run(browser,mobile,book){
     if(!process.argv[2])await ctx.route('**/*',r=>{const u=new URL(r.request().url()),file=path.resolve(root,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
       return u.origin===origin&&file.startsWith(root+path.sep)&&fs.existsSync(file)&&fs.statSync(file).isFile()?r.fulfill({path:file,contentType:mime[path.extname(file)]||'application/octet-stream'}):r.abort();});
     await ctx.addInitScript(clock);const pg=await ctx.newPage(),errors=[];pg.on('pageerror',e=>errors.push(e.message));
-    const target=new URL(book==='MAT'?'#MAT.1:1':'',base);target.searchParams.set('motion','full');await pg.goto(target.href,{waitUntil:'domcontentloaded'});
+    const target=new URL(book==='MAT'?'#MAT.1:1':'',base);await pg.goto(target.href,{waitUntil:'domcontentloaded'});
     await pg.waitForFunction(()=>window.film?.active&&document.documentElement.dataset.ruleLayout==='ready',{},{timeout:90000});
     const settle=()=>pg.evaluate(async()=>{await document.fonts.ready;for(let i=0;i<3;i++)await new Promise(requestAnimationFrame);});
     async function snap(phase){
@@ -94,7 +97,7 @@ async function run(browser,mobile,book){
       },{mobile,phase});
       const buf=await pg.screenshot({scale:'css'});if(out)fs.writeFileSync(path.join(out,label+'-'+phase+'.png'),buf);return {map,img:PNG.sync.read(buf)};
     }
-    const to=phase=>pg.evaluate(phase=>film.to(phase==='cleanup'?film.end+400:film[phase]),phase);
+    const to=phase=>pg.evaluate(phase=>film.to(phase==='cleanup'?film.end+400:phase==='end'?film.end-.1:film[phase]),phase);
     const sheets=await pg.evaluate(()=>film.sheets);await to('mid');const mid=await snap('mid');
     await to('flat');const flat=await snap('flat');await to('end');const end=await snap('end');
     assert.ok(await pg.evaluate(()=>film.active),'last film frame must still be shown');await to('cleanup');

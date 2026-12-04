@@ -39,7 +39,7 @@ function difference(a,b){
 async function run(b,mobile){
   const ctx=await b.newContext({viewport:mobile?{width:390,height:844}:{width:1280,height:840},
     isMobile:mobile,hasTouch:mobile,deviceScaleFactor:1.5,reducedMotion:'no-preference',serviceWorkers:'block'});
-  await ctx.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='reader.test')return r.abort();
+  await ctx.route('**/*',r=>{const u=new URL(r.request().url());if(u.hostname!=='reader.test'||u.pathname==='/v25/opening-actors.js')return r.abort(); // legacy Canvas renderer; test-v25-physical-frames also photographs compositor leaves
     if(u.pathname.startsWith('/android/'))return r.fulfill({contentType:'application/json',body:'{"state":"unchanged"}'});
     const f=path.resolve(root,'.'+decodeURIComponent(u.pathname));
     if(!f.startsWith(root+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});

@@ -19,7 +19,12 @@ function watchFilm(){
         window.cancelAnimationFrame=n=>n<0?queue.delete(n):cancel.call(window,n);
         try{return fn();}finally{window.requestAnimationFrame=native;window.cancelAnimationFrame=cancel;}}
       const ctrl=onClock(()=>play(opts));q.started=!!ctrl?.active;
-      function frame(t){const a=[...queue.values()];queue.clear();onClock(()=>a.forEach(cb=>cb(t)));if(ctrl?.active)q.activeFrames++;}
+      function frame(t){const a=[...queue.values()];queue.clear();onClock(()=>a.forEach(cb=>cb(t)));
+        for(const anim of opts.stage.getAnimations({subtree:true})){
+          if(anim.playState==='idle'||!(anim.id==='v25-first-board'||anim.id.startsWith('v25-opening-actors-')))continue;
+          anim.pause();anim.currentTime=t;
+          if(anim.onfinish&&t>=anim.effect.getComputedTiming().endTime)onClock(()=>anim.dispatchEvent(new Event('finish')));
+        }if(ctrl?.active)q.activeFrames++;}
       for(let i=0;i<4;i++)frame(0);
       q.to=t=>{while(now<t){now=Math.min(now+16,t);frame(now);}};
       q.end=()=>q.to(Math.max(api.MOBILE_DURATION,api.DURATION)+320);
@@ -90,7 +95,7 @@ async function run(browser,touch){
       return r.fulfill({path:file,contentType:mime[path.extname(file)]||'application/octet-stream'});
     });
     await ctx.addInitScript(watchFilm);const pg=await ctx.newPage(),errors=[];pg.on('pageerror',e=>errors.push(e.message));
-    const open=async q=>{await pg.goto('about:blank');const target=new URL(q||'',base);target.searchParams.set('motion','full');await pg.goto(target.href,{waitUntil:'domcontentloaded'});
+    const open=async q=>{await pg.goto('about:blank');const target=new URL(q||'',base);await pg.goto(target.href,{waitUntil:'domcontentloaded'});
       await pg.locator('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});};
     const snap=s=>pg.screenshot({scale:'css',path:out?path.join(out,name+'-'+s+'.png'):undefined});
     if(out)fs.mkdirSync(out,{recursive:true});
@@ -110,7 +115,7 @@ async function run(browser,touch){
         const f=V25Opening.shot(testFilm.flat,testFilm.pose,true);
         return {x:Math.floor(r.x+f.x+b.x*f.scale),y:Math.floor(r.y+f.y+b.y*f.scale),width:Math.ceil(b.width*f.scale),height:Math.ceil(b.height*f.scale)};
       });
-      assert.equal(await pg.locator('.v25-opening-surface').count(),1);
+      assert.ok((await state(pg)).opening,'photo must be taken before the reader handoff');
       const pixels=proof(name+'-title-on-opening-canvas',await pg.screenshot({scale:'css',clip}));
       let ink=0;for(let i=0;i<pixels.data.length;i+=4)if(pixels.data[i]<175&&pixels.data[i+1]<170)ink++;
       assert.ok(ink>35,'the actual opening canvas is blank instead of showing the title: '+ink);
