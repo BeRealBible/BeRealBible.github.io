@@ -13,6 +13,16 @@
     return {scale,x:w/2-scale*mix((w/2-a.x)/a.scale,(w/2-b.x)/b.scale,t),
       y:h/2-scale*mix((h/2-a.y)/a.scale,(h/2-b.y)/b.scale,t)};
   }
+  // A close-up should not rush two screenfuls in the same short beat as a
+  // tiny framing correction. Measure camera travel, not screen pixels.
+  function cameraTime(a,b,w,h,wideToPage){
+    const middle=Math.sqrt(a.scale*b.scale);
+    const pan=Math.hypot(((w/2-a.x)/a.scale-(w/2-b.x)/b.scale)*middle/w,
+      ((h/2-a.y)/a.scale-(h/2-b.y)/b.scale)*middle/h);
+    const travel=Math.min(1,Math.abs(Math.log2(b.scale/a.scale))+.8*pan);
+    // With coincident poses all that remains is the canvas/vector handoff.
+    return Math.round(160+travel*(wideToPage?760:440));
+  }
   function create(stage,{pose,paint,paintLeaf=paint}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     let stop=null;
@@ -23,11 +33,11 @@
       const {w,h}=a,wideScale=Math.min((w-16)/1040,(h-16)/775,1);
       const wide={scale:wideScale,x:w/2-480*wideScale,y:h/2-362*wideScale};
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
-      const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
-      const pull=170,land=pull+stockTurn,settle=230,dpr=Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
+      const stockTurn=680+840*Math.sqrt(block.movingSheets/block.totalSheets);
+      const pull=cameraTime(a,wide,w,h,false),land=pull+stockTurn,dpr=Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
       view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
-      let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera;
+      let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera,settle;
       const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
       function release(){
         if(ended)return;ended=true;if(stop===cancel)stop=null;
@@ -60,7 +70,7 @@
         B.drawRiffle(c,block,state,(ctx,back,l,lo,hi)=>{
           const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
         });
-        view.style.opacity=String(Math.min(1,t/95,Math.max(0,(land+settle-t)/100)));
+        view.style.opacity=String(Math.min(1,t/145,committed?Math.max(0,(land+settle-t)/150):1));
       }
       function step(now){
         if(ended)return;
@@ -76,8 +86,9 @@
               // shot. Its actual final camera, not an estimated anchor, is
               // the endpoint. No later frame may write history or a bookmark.
               committed=true;onFinish();if(ended)return;lastCamera=pose();
+              settle=cameraTime(wide,lastCamera,w,h,true);
             }
-            if(t>=land+settle){release();return;}
+            if(committed&&t>=land+settle){release();return;}
             const cam=committed?camera(wide,lastCamera,ease((t-land)/settle),w,h):camera(a,wide,ease(t/pull),w,h);
             draw(cam,ease((t-pull)/stockTurn));
           }

@@ -5,13 +5,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {pathToFileURL}=require('node:url');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {shot,paperOutline,DURATION,MOBILE_DURATION,PAPER_FLAT}=require('./v25/opening.js');
+// Lock the requested wall-clock cadence, not just the order of our samples.
+const leafTime=ms=>ms*1.7,focusTime=ms=>ms*1.87;
+assert.ok(Math.abs(DURATION-2567)<.01&&Math.abs(PAPER_FLAT-2340.9)<.01&&Math.abs(MOBILE_DURATION-4023.9)<.01,'desktop, fully open, and final mobile reading milestones');
 const {transfer}=require('./book-material.js'),{riffle}=require('./v25/paper-block.js');
 const boxPose={x:-1012.4,y:-220.2,scale:2.7,w:390,h:840};
-const closed=shot(0,boxPose),lead=shot(225,boxPose),end=shot(DURATION,boxPose);
+const closed=shot(0,boxPose),lead=shot(leafTime(225),boxPose),end=shot(DURATION,boxPose);
 assert.equal(closed.coverAngle,180);assert.equal(closed.paperAngle,180);assert.equal(closed.cuts,0);
 assert.ok(lead.coverAngle<180);assert.equal(lead.paperAngle,180);
 assert.equal(lead.scale,closed.scale);
 assert.deepEqual([end.x,end.y,end.scale,end.coverAngle,end.paperAngle,end.bend,end.cuts],[-1012.4,-220.2,2.7,0,0,0,1]);
+// A longer clock alone could hide the same fast swing after a longer pause.
+// Check presented angular speed and a mid-travel pose, not just end times.
+let fastestLid=0,fastestPaper=0;
+for(let t=4;t<=PAPER_FLAT;t+=4){
+  const a=shot(t-4,boxPose),b=shot(t,boxPose);
+  fastestLid=Math.max(fastestLid,(a.coverAngle-b.coverAngle)/4);
+  fastestPaper=Math.max(fastestPaper,(a.paperAngle-b.paperAngle)/4);
+}
+assert.ok(fastestLid>.22&&fastestLid<.235&&fastestPaper>.135&&fastestPaper<.143);
+assert.ok(Math.abs(shot(leafTime(85+680/2),boxPose).coverAngle-90)<1e-7);
+assert.ok(Math.abs(shot(leafTime(252+1125/2),boxPose).paperAngle-90)<1e-7);
 assert.equal(paperOutline(0),'none');
 assert.notEqual(paperOutline(.9),paperOutline(.9,true));
 for(const sheets of [1,2,4,8,610]){
@@ -25,11 +39,11 @@ for(const [w,h] of [[320,590],[390,760],[844,330],[680,760],[960,780]])for(const
   const p={...boxPose,w,h,left:-43,right:1024,pageSide};
   const wide=shot(0,p,true);
   if(h>w){
-    const near=shot(440,p,true),middle=shot(890,p,true),flat=shot(PAPER_FLAT,p,true);
+    const near=shot(leafTime(440),p,true),middle=shot(leafTime(890),p,true),flat=shot(PAPER_FLAT,p,true);
     assert.ok(near.coverAngle>0&&near.paperAngle>0&&wide.scale<near.scale&&near.scale<middle.scale&&middle.scale<flat.scale,'already moving closer as the cover and leaf turn');
     assert.equal(flat.paperAngle,0);assert.equal(flat.coverAngle,0);
     assert.ok(Math.abs(flat.x+480*pageSide*flat.scale)<1e-7&&Math.abs(flat.x+480*(pageSide+1)*flat.scale-w)<1e-7,'single sheet spans the portrait viewport exactly as it flattens');
-    const fine=shot(PAPER_FLAT+400,p,true);assert.ok(fine.scale>flat.scale&&fine.scale<p.scale,'continues to reading scale');
+    const fine=shot(PAPER_FLAT+focusTime(400),p,true);assert.ok(fine.scale>flat.scale&&fine.scale<p.scale,'continues to reading scale');
     let prev=wide;
     for(let t=8;t<MOBILE_DURATION;t+=8){
       const f=shot(t,p,true);assert.ok(f.scale+1e-8>=prev.scale);
@@ -48,7 +62,7 @@ for(const [w,h] of [[320,590],[390,760],[844,330],[680,760],[960,780]])for(const
   }
   const a=shot(PAPER_FLAT-1,p,true),b=shot(PAPER_FLAT,p,true),c=shot(PAPER_FLAT+1,p,true);
   const vin=Math.log(b.scale/a.scale),vout=Math.log(c.scale/b.scale);
-  assert.ok(vin>.00005&&Math.abs(vout/vin-1)<.035,'positive matched zoom velocity at full opening: '+[vin,vout]);
+  assert.ok(vin>.00005/1.87&&Math.abs(vout/vin-1)<.035,'positive matched zoom velocity at full opening: '+[vin,vout]);
   const center=f=>[(w/2-f.x)/f.scale,(h/2-f.y)/f.scale];for(let i=0;i<2;i++){
     assert.ok(Math.abs((center(c)[i]-center(b)[i])-(center(b)[i]-center(a)[i]))<.007,'pan velocity continuous at waypoint');}
   const e=shot(MOBILE_DURATION,p,true);assert.deepEqual([e.x,e.y,e.scale],[p.x,p.y,p.scale]);
@@ -215,18 +229,18 @@ async function main(){
       assert.match(start.grain,grainPattern,'the grain is already decoded at the first frame');
       assert.match(start.binding,grainPattern,'the leather texture is painted on the moving binding');
       assert.equal(await page.locator('.pcz-intro').count(),0);
-      const firstLift=await sample(225,'cover-first');
+      const firstLift=await sample(leafTime(225),'cover-first');
       assert.ok(firstLift.cover<180);assert.equal(firstLift.angle,180);
       assert.deepEqual(firstLift.rects,start.rects,'the leaves wait while the cover lifts');
       assert.notDeepEqual(firstLift.coverBox,start.coverBox);
       assert.deepEqual(firstLift.cutVisibility,['hidden','hidden']);
-      const following=await sample(625,'paper-follows');
+      const following=await sample(leafTime(625),'paper-follows');
       assert.equal(following.angle,180,'the final printed page is still on the bed');
       assert.ok(following.fan.some(a=>a>2&&a<170),'leading paper lifts before the final page');
-      const turn=await sample(923,'opening');
+      const turn=await sample(leafTime(923),'opening');
       const airborne=turn.fan.filter(a=>a>1&&a<179);
       assert.ok(airborne.length>=2&&Math.max(...airborne)-Math.min(...airborne)>20,'separate leaves turn over together, at different angles');
-      const landing=await sample(1175,'almost-open');
+      const landing=await sample(leafTime(1175),'almost-open');
       assert.ok(landing.angle<90&&landing.angle>1);
       assert.match(landing.paperCurve,/^path\(/);
       assert.deepEqual(landing.cutVisibility,['visible','visible']);
@@ -240,7 +254,7 @@ async function main(){
           assert.ok(bx>=x-1&&by>=y-1&&bx+bw<=x+w+1&&by+bh<=y+h+1,'full open paper and covers must fit the actual stage: '+JSON.stringify({bx,by,bw,bh,x,y,w,h}));
         }
         assert.deepEqual(wide.stock,[1,1]);assert.equal(wide.cover,0);assert.equal(wide.angle,0);
-        const approach=await sample(PAPER_FLAT+390,'approach');assert.ok(approach.rects[1][2]>wide.rects[1][2]);
+        const approach=await sample(PAPER_FLAT+focusTime(390),'approach');assert.ok(approach.rects[1][2]>wide.rects[1][2]);
       }
       const duration=phone?MOBILE_DURATION:DURATION;
       const last=await sample(duration,'last-frame'),rest=await sample(duration+17,'rest');
@@ -264,11 +278,11 @@ async function main(){
       assert.equal(await page.locator(fanSelector).count(),0,'skip removes all transient paper');
       if(!phone){
         await page.reload();await waitReady();await page.locator(opening).waitFor();
-        const cleanup=await page.evaluate(sel=>{
-          openingTest.tick(550);
+        const cleanup=await page.evaluate(([sel,midpoint,overrun])=>{
+          openingTest.tick(midpoint);
           const canvases=[...document.querySelectorAll('.v25-riffle-ink,.v25-riffle-live-back')];
           // A late frame must slow the fan, not instantly erase the whole shot.
-          openingTest.present(2300);
+          openingTest.present(overrun);
           const stillTurning=[...document.querySelectorAll('#stage[data-v25-opening] .v25-riffle-leaf')].some(n=>{
             const s=getComputedStyle(n);
             return s.visibility==='visible'&&s.transform!=='none'&&Math.abs(new DOMMatrixReadOnly(s.transform).m11)<.97;
@@ -276,10 +290,10 @@ async function main(){
           Object.defineProperty(document,'hidden',{configurable:true,value:true});
           document.dispatchEvent(new Event('visibilitychange'));
           delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));
-          openingTest.tick(2500);
+          openingTest.tick(overrun+200);
           return {stillTurning,left:document.querySelectorAll(sel).length,open:!!document.querySelector('#stage[data-v25-opening]'),
             released:canvases.length>1&&canvases.every(c=>!c.isConnected&&c.width===0&&c.height===0)};
-        },fanSelector);
+        },[fanSelector,leafTime(550),DURATION+900]);
         assert.deepEqual(cleanup,{stillTurning:true,left:0,open:false,released:true});
         assert.equal(await page.locator(ready).getAttribute('data-spread'),String(saved.spread),'resuming does not replace the reading position');
         await page.reload();await waitReady();await page.locator(opening).waitFor();

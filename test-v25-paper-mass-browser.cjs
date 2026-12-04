@@ -72,8 +72,9 @@ async function run(b,mobile){
   }
   async function open(code){
     await pg.goto('https://reader.test/index.html?v=index-25#'+code+'.1:1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
-    await pg.evaluate(touch=>{for(let i=0;i<4;i++)film.tick(0);for(let i=0;i<50;i++)film.tick(16);film.tick(14.5);
-      if(touch&&Math.abs(lastCut-.5)>.001)throw Error('did not hold upright opening frame: '+lastCut);},mobile);
+    await pg.evaluate(()=>{for(let i=0;i<4;i++)film.tick(0);
+      for(let i=0;i<600&&(window.lastCut??-1)<.50;i++)film.tick(8);
+      if(Math.abs(lastCut-.5)>.012)throw Error('did not hold middle opening frame: '+lastCut);});
     result['open-'+code]=await pair('open-'+code,!mobile);
     await pg.evaluate(()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Shift'}));});
     assert.equal(await pg.locator('.v25-opening-surface,.v25-block-rim,.v25-riffle-leaf').count(),0);
@@ -87,7 +88,7 @@ async function run(b,mobile){
   async function jump(code,ch,label,abort=false){
     const source=await stage.getAttribute('data-spread');await choose(code,ch);
     assert.equal(await stage.getAttribute('data-jump-state'),'running','real full-page directory must not bypass on touch');
-    const advance=p=>pg.evaluate(target=>{for(let n=0;n<180&&window.lastCut<target;n++)film.tick(8);
+    const advance=p=>pg.evaluate(target=>{for(let n=0;n<450&&window.lastCut<target;n++)film.tick(8);
       if(lastCut<target||lastCut>target+.05)throw Error('did not reach requested turn phase: '+lastCut);},p);
     const sequence=out&&['forward','reverse'].includes(label);
     if(sequence){await advance(.24);fs.writeFileSync(path.join(out,name+'-'+label+'-lift.png'),await snap());}
@@ -99,7 +100,7 @@ async function run(b,mobile){
       assert.equal(await stage.getAttribute('data-spread'),source);assert.equal(await stage.getAttribute('data-jump-state'),'cancelled');
     }else{
       if(sequence){await advance(.76);fs.writeFileSync(path.join(out,name+'-'+label+'-land.png'),await snap());}
-      await pg.evaluate(()=>{for(let n=0;n<110;n++)film.tick(16);});
+      await pg.evaluate(()=>{for(let n=0;n<300&&document.querySelector('.v25-packet-view');n++)film.tick(16);});
       assert.equal(await stage.getAttribute('data-book'),code);assert.equal(await stage.getAttribute('data-jump-state'),'committed');
       assert.equal(await stage.getAttribute('data-spread'),await stage.getAttribute('data-jump-target'));
     }

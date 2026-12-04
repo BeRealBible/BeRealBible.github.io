@@ -22,6 +22,10 @@
   if(smoothProfile)stage.dataset.edgeProfile='slim';
   if(smoothTurn)stage.dataset.turnStyle='smooth';
   const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Only the physical web reader changes pace. Dragging still uses the
+  // pointer's exact progress; only the automatic remainder is stretched.
+  const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
+  const leafReleaseSpeed=calmWeb ? .6 : 1,focusTravelMs=calmWeb ? 830 : 460;
   const LAST_PAGE=D.readingLastPage??D.pages.length-1;
   const TEXT_HOLD_MS=360,MOVE_SLOP=8,SWIPE_MIN=30,MAX_SCALE=3.2,PAN_PAD=18,MAX_SPREAD=Math.min(LAST_PAGE&~1,(D.pages.length-2)&~1);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -316,7 +320,7 @@
     const started=performance.now();
     startPanKind=kind;stage.dataset[kind]='running';
     function frame(now){
-      const t=clamp((now-started)/460,0,1);
+      const t=clamp((now-started)/focusTravelMs,0,1);
       if(t===1){complete();return;}
       const eased=(1-Math.cos(t*Math.PI))/2;
       x=fromX+(toX-fromX)*eased;y=fromY+(toY-fromY)*eased;transform(true);
@@ -638,10 +642,13 @@
     stage.dataset.foldState=commit?'settling-forward':'settling-back';
     const start=f.progress,target=commit?1:0,vertical=f.vertical,remaining=Math.abs(target-start);
     if(!f.animate||remaining<.0001||reduceMotion()){finishFold(commit);return;}
-    const started=performance.now(),duration=smoothTurn?140+125*remaining:120+180*remaining;
+    const started=performance.now(),duration=(smoothTurn?140+125*remaining:120+180*remaining)/leafReleaseSpeed;
+    // A button/arrow lifts a leaf from rest. A finger has already set it in
+    // motion, so its release can keep the existing deceleration into the bed.
+    const fromRest=calmWeb&&start===0&&f.source!=='swipe';
     function frame(now){
       if(fold!==f)return;const t=clamp((now-started)/duration,0,1);
-      const eased=smoothTurn?1-(1-t)**3:(1-Math.cos(t*Math.PI))/2;
+      const eased=smoothTurn&&!fromRest?1-(1-t)**3:(1-Math.cos(t*Math.PI))/2;
       updateFold(start+(target-start)*eased,vertical*(1-eased));
       if(t===1)finishFold(commit);else foldFrame=requestAnimationFrame(frame);
     }

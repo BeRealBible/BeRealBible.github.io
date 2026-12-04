@@ -8,11 +8,13 @@
   const clamp=v=>Math.min(1,Math.max(0,v));
   const mix=(a,b,t)=>a+(b-a)*t;
   const ease=t=>t*t*(3-2*t);
-  const SPINE=480,HEIGHT=704,DURATION=1510;
+  // Stretch the motion itself, rather than inserting still frames before a
+  // fast swing. The final touch-camera approach has a little more headroom.
+  const pace=ms=>ms*1.70,SPINE=480,HEIGHT=704,DURATION=pace(1510),DESKTOP_APPROACH=pace(415);
   // The board must clear the fastest (leading) leaf, not just the mean angle.
-  const LID_START=85,LID_TRAVEL=680,PAPER_START=252,PAPER_TRAVEL=1125;
+  const LID_START=pace(85),LID_TRAVEL=pace(680),PAPER_START=pace(252),PAPER_TRAVEL=pace(1125);
   const PAPER_FLAT=PAPER_START+PAPER_TRAVEL;
-  const APPROACH=900,MOBILE_DURATION=PAPER_FLAT+APPROACH;
+  const APPROACH=pace(900)*1.10,MOBILE_DURATION=PAPER_FLAT+APPROACH;
   // A page-width frame is a waypoint, not a shot boundary. Interpolate log
   // magnification so the apparent zoom speed is identical on both sides.
   function flyScale(t,start,via,end,moveAt){
@@ -32,7 +34,7 @@
     // Approach the photographically exact waypoint already moving toward
     // the saved line. Use a very short tangent handle (<1% of the pan),
     // not a second ease-in which starts at rest on the fully-open page.
-    const handle=150,tangent=.36;
+    const handle=pace(150),tangent=.36;
     if(t<=PAPER_FLAT){
       const u=clamp(1+(t-PAPER_FLAT)/handle);return -tangent*handle/APPROACH*u*u*(1-u);
     }
@@ -80,7 +82,7 @@
       const silhouette=SPINE+(left-SPINE)*Math.max(0,Math.cos(coverAngle*Math.PI/180));
       const full=Math.min((w-12)/(right-left+12),(h-12)/(HEIGHT+16));
       const via=Math.max(fit,Math.min(full,fit*1.12,scale));
-      const s=flyScale(elapsed,fit,via,scale,PAPER_START+500);
+      const s=flyScale(elapsed,fit,via,scale,PAPER_START+pace(500));
       return {x:w/2-mix((silhouette+right)/2,(w/2-x)/scale,focus)*s,
         y:h/2-mix(HEIGHT/2,(h/2-y)/scale,focus)*s,scale:s,...binding};
     }
@@ -91,8 +93,7 @@
     const wide=Math.min((w-margin*2)/532,(h-margin*2)/742,.88);
     // Hold scale through the initial separation. Touch then uses the reader's
     // usual layout zoom, rather than making a large transformed book texture.
-    const approach=415;
-    const aim=ease(clamp((elapsed-approach)/(DURATION-approach)));
+    const aim=ease(clamp((elapsed-DESKTOP_APPROACH)/(DURATION-DESKTOP_APPROACH)));
     const s=wide*Math.pow(scale/wide,aim);
     return {x:w/2-mix(centre,(w/2-x)/scale,aim)*s,
       y:h/2-mix(HEIGHT/2,(h/2-y)/scale,aim)*s,scale:s,...binding};
@@ -317,7 +318,7 @@
     const render=elapsed=>{
       const f=shot(elapsed,pose);
       // The existing desktop camera does not move while only the board lifts.
-      const keep=1-ease(clamp((elapsed-415)/(DURATION-415)));
+      const keep=1-ease(clamp((elapsed-DESKTOP_APPROACH)/(DURATION-DESKTOP_APPROACH)));
       const adjust=seam&&keep?`translate(${seam.x*keep}px,${seam.y*keep}px) scale(${mix(1,seam.sx,keep)},${mix(1,seam.sy,keep)}) `:'';
       const next=adjust+`translate(${f.x.toFixed(4)}px,${f.y.toFixed(4)}px) scale(${f.scale.toFixed(7)})`;
       if(next!==camera){book.style.transform=next;camera=next;}

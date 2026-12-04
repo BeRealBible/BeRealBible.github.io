@@ -49,7 +49,7 @@ async function fixture(b,width,height,dpr,mode){
         const o=real(opts);if(q.mode==='real'&&o){
           console.debug('film:start');
           // Block a real CPU frame; one busy turn may slow the film, NOT skip a phase.
-          setTimeout(()=>{const start=performance.now();while(performance.now()-start<220){}},670);
+          setTimeout(()=>{const start=performance.now();while(performance.now()-start<220){}},1139);
           const obs=new MutationObserver(()=>{if(!o.active){console.debug('film:end');obs.disconnect();}});
           obs.observe(opts.stage,{attributes:true,attributeFilter:['data-v25-opening']});
         }
@@ -97,7 +97,8 @@ async function manual(b,width,height,dpr,pageSide){
   assert.ok(pixelWindow(closed,rect(tx,ty,210*f0.scale,116*f0.scale),(r,g,b)=>r>145&&g>111&&r-b>40)>.008,'title is visible on the closed cover');
   // Force one 650ms gap mid-flight: a dead frame must not throw the reader
   // straight to a nearly open or nearly zoomed spread.
-  const lifting=await sample(480,'lifting');
+  const leafTime=ms=>ms*1.7,focusTime=ms=>ms*1.87;
+  const lifting=await sample(leafTime(480),'lifting');
   if(portrait){
     const visibleHeight=img=>{const bg=getColor(img,Math.round(ox+p.w*.08),Math.round(oy+p.h*.05));let rows=0;
       for(let y=Math.ceil(oy+p.h*.08);y<oy+p.h*.92;y++){let hits=0;for(let x=Math.ceil(ox+p.w*.08);x<ox+p.w*.92;x+=4){
@@ -106,11 +107,11 @@ async function manual(b,width,height,dpr,pageSide){
     assert.ok(visibleHeight(lifting)>visibleHeight(closed)*1.08,'presented book grows while the cover still turns');
   }
   await page.evaluate(()=>probe.advance(1,650));t+=34;
-  await sample(640,'hinge');const density=[];
+  await sample(leafTime(640),'hinge');const density=[];
   const sides=portrait?[pageSide]:[0,1],framed=PAPER_FLAT,seamWidths=[];let measuredPageWidth=null;
-  for(const target of [1000,framed-64,framed,framed+64]){
-    const img=await sample(target,target===framed?(portrait?'single-page':'whole-spread'):target===1000?'lowering':target<framed?'arriving':'departing'),f=shot(target,p,true);
-    if(target===1000){
+  for(const target of [leafTime(1000),framed-leafTime(64),framed,framed+focusTime(64)]){
+    const img=await sample(target,target===framed?(portrait?'single-page':'whole-spread'):target===leafTime(1000)?'lowering':target<framed?'arriving':'departing'),f=shot(target,p,true);
+    if(target===leafTime(1000)){
       // It is physically correct for intermediate pages to cover the final
       // text here. Sample the presented film, not the final page's predicted
       // bounding boxes at the former (single slab) angle.
@@ -162,7 +163,7 @@ async function manual(b,width,height,dpr,pageSide){
   }
   assert.ok(seamWidths[1]-seamWidths[0]>.9&&seamWidths[2]-seamWidths[1]>.9,
     'presented paper must keep moving through the fully open frame, not restart after a hold: '+JSON.stringify(seamWidths));
-  await sample(1930,'approach');await sample(MOBILE_DURATION,'landing');await sample(MOBILE_DURATION+160,'reader');
+  await sample(framed+focusTime(553),'approach');await sample(MOBILE_DURATION,'landing');await sample(MOBILE_DURATION+160,'reader');
   assert.deepEqual(await page.evaluate(()=>probe.painted),[0,1]);
   assert.equal(await page.locator('.v25-opening-surface').count(),0);assert.equal(await page.locator('.paper-ink-mark--saved').count(),2);
   const last=await page.evaluate(()=>{const e=document.querySelector('#stage'),r=e.getBoundingClientRect(),b=document.querySelector('#left-paper>svg').getBoundingClientRect();
