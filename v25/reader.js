@@ -49,7 +49,7 @@
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
-    (canvas,index,ratio)=>Page.paint(canvas,D.pages[index],index,D.books,ratio));
+    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical);
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
   const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),paintLeaf:paintPassingLeaf,

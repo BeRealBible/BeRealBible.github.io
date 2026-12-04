@@ -158,5 +158,23 @@
       turn(c,g,(ctx,back,lo,hi)=>paint(ctx,back,l,lo,hi));
     }
   }
-  return {W,H,geometry,bed,turn,riffle,drawRiffle,texture,releaseTexture,strip};
+  function readerCamera(book){
+    let density='',matrix='';
+    return {
+      move(x,y,sx,sy,z){
+        // CSS zoom lays the final vector print out at reading resolution.
+        // The numeric transform then only positions / reduces that print.
+        const d=String(z),m=`matrix(${sx/z},0,0,${sy/z},${x/z},${y/z})`;
+        if(d!==density){book.style.setProperty('--v25-ink-zoom',d);density=d;}
+        if(m!==matrix){book.style.setProperty('--v25-ink-transform',m);matrix=m;}
+        if(!book.hasAttribute('data-v25-ink-camera'))book.setAttribute('data-v25-ink-camera','');
+      },
+      release(){
+        density=matrix='';
+        book.removeAttribute('data-v25-ink-camera');
+        book.style.removeProperty('--v25-ink-zoom');book.style.removeProperty('--v25-ink-transform');
+      }
+    };
+  }
+  return {W,H,geometry,bed,turn,riffle,drawRiffle,texture,releaseTexture,strip,readerCamera};
 });

@@ -43,7 +43,13 @@ async function fixture(b,width,height,dpr,mode){
           q.control=run(()=>real(opts));return q.control;
         }
         if(q.mode==='missing'){
-          const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,options){if(options?.alpha===false)return null;return gc.apply(this,arguments);};
+          // Refuse ONLY allocation of the screen-shaped film context inside
+          // play(). Do not break the baked cover, print textures or reader.
+          q.denied=0;const gc=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,options){
+            if(kind==='2d'&&options?.alpha===true&&Math.abs(this.width/this.height-opts.pose.w/opts.pose.h)<.003){
+              q.denied++;return null;
+            }return gc.apply(this,arguments);
+          };
           try{return real(opts);}finally{HTMLCanvasElement.prototype.getContext=gc;}
         }
         const o=real(opts);if(q.mode==='real'&&o){
@@ -166,6 +172,10 @@ async function manual(b,width,height,dpr,pageSide){
   await sample(framed+focusTime(553),'approach');await sample(MOBILE_DURATION,'landing');await sample(MOBILE_DURATION+160,'reader');
   assert.deepEqual(await page.evaluate(()=>probe.painted),[0,1]);
   assert.equal(await page.locator('.v25-opening-surface').count(),0);assert.equal(await page.locator('.paper-ink-mark--saved').count(),2);
+  const clean=()=>page.evaluate(()=>{const book=document.querySelector('#book');return !book.hasAttribute('data-v25-ink-camera')&&
+    !book.style.getPropertyValue('--v25-ink-zoom')&&!book.style.getPropertyValue('--v25-ink-transform')&&
+    !document.querySelector('#stage[data-v25-opening],.v25-opening-surface')&&book.querySelectorAll('.paper>svg[data-pdf]').length===2;});
+  assert.ok(await clean(),'no stale motion camera, overlays or duplicate paper after normal cleanup');
   const last=await page.evaluate(()=>{const e=document.querySelector('#stage'),r=e.getBoundingClientRect(),b=document.querySelector('#left-paper>svg').getBoundingClientRect();
     return [Number(e.dataset.spread),b.x-r.x,b.y-r.y,b.width/480,JSON.parse(PAPER_READER_STORAGE.getItem('paper-bible-position-v1')).centerY];});
   assert.equal(last[0],saved);assert.ok(Math.abs(p.x-last[1])<1.5&&Math.abs(p.y-last[2])<1.5&&Math.abs(p.scale-last[3])<.004,'final frame aligns with selectable vector page: '+JSON.stringify({p,last}));
@@ -173,8 +183,8 @@ async function manual(b,width,height,dpr,pageSide){
   await page.reload();await ready();await page.evaluate(()=>probe.advance(27));await page.setViewportSize({width:740,height:399});
   await page.waitForFunction(()=>document.querySelector('#stage').clientWidth>700);
   await page.waitForFunction(()=>{const c=document.querySelector('.v25-opening-surface');return c&&c.width>c.height;});
-  await page.touchscreen.tap(150,150);assert.equal(await page.locator('.v25-opening-surface').count(),0);
-  await page.reload();await ready();await page.locator('.v25-opening-surface').dispatchEvent('contextlost');assert.equal(await page.locator('.v25-opening-surface').count(),0);
+  await page.touchscreen.tap(150,150);assert.ok(await clean(),'tap to skip releases the motion surface and camera');
+  await page.reload();await ready();await page.locator('.v25-opening-surface').dispatchEvent('contextlost');assert.ok(await clean(),'context loss restores selectable vector paper');
   console.log('PASS presented ink, target leaf, continuous camera, saved column, rotate/skip and context loss',JSON.stringify({width,height,dpr,pageSide,measuredPageWidth,seamWidths,area:state.area,minInk:Math.min(...density.map(v=>v[0]))}));
   await ctx.close();
 }
@@ -206,7 +216,8 @@ async function realClock(b){
   try{
     await manual(b,390,844,3,0);await manual(b,480,1084,2,1);await manual(b,812,420,2,0);await realClock(b);
     const {ctx,page,ready}=await fixture(b,390,844,3,'missing');await page.goto(url+'#JHN.3:16');await ready();
-    assert.equal(await page.locator('.v25-opening-surface').count(),0);await page.locator('#right-paper>svg[data-pdf]').waitFor();
+    assert.equal(await page.evaluate(()=>probe.denied),1,'screen-shaped opening canvas really failed');
+    assert.equal(await page.locator('.v25-opening-surface,[data-v25-ink-camera]').count(),0);await page.locator('#right-paper>svg[data-pdf]').waitFor();
     await page.goto(url+'&curl=off');await ready();assert.equal(await page.locator('.v25-opening-surface').count(),0);
     await ctx.close();console.log('PASS unavailable canvas and explicit no-motion both preserve the reader');
   }finally{await b.close();}

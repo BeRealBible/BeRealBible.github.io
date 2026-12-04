@@ -283,12 +283,12 @@
   }
   function paint(canvas,page,i,books,ratio=2,layers){
     if(!physical(page,i))return old.paint(canvas,page,i,books,ratio);
-    const c=canvas.getContext('2d'),v=model(i);c.save();c.setTransform(ratio,0,0,ratio,0,0);
+    const c=canvas.getContext('2d'),v=model(i),box=layers?.sourceWindow;c.save();c.setTransform(ratio,0,0,ratio,box?-box.x*ratio:0,box?-box.y*ratio:0);
     const grd=c.createLinearGradient(0,0,W,0);for(const [n,col] of stock(i))grd.addColorStop(n,col);
     c.fillStyle=grd;c.fillRect(0,0,W,H);layers?.beforeInk?.(c);c.fillStyle=ink;
     if(v){
       const {f,extraInk}=v;function draw(t){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore()}
-      for(const w of displayWords(v))if(!w.hideHatch)draw(w);
+      for(const w of displayWords(v))if(!w.hideHatch&&(!box||w.x+w.w>=box.x-4&&w.x<=box.x+box.w+4&&w.y+w.h>=box.y-4&&w.y<=box.y+box.h+4))draw(w);
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
     }else paintTitle(c,titleForFace(page,i,books));
     layers?.afterInk?.(c);c.restore();

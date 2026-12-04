@@ -132,7 +132,7 @@
       c.restore();
     }
   }
-  const MAX_PIXELS=900000,MAX_STEP=34,BLEND=120;
+  const MAX_PIXELS=900000,MAX_STEP=34;
   function playSurface(stage,book,pose,motion,paintFace,block,paintLeaf){
     const doc=stage.ownerDocument,win=doc.defaultView;
     const originals=['#left-paper','#right-paper'].map(s=>book.querySelector(s+'>svg[data-pdf]'));
@@ -150,7 +150,8 @@
       }
       return impressions.get(i);
     }
-    let ctx,frame,active=true,ready=0,t=0,prev=null,rx,ry,seam,prepared=false;
+    const live=stock.readerCamera(book);
+    let ctx,frame,active=true,ready=0,t=0,prev=null,rx,ry,seam,prepared=false,density;
     // Small, fixed budget independent of print zoom and phone DPR.
     function size(){
       const ratio=Math.min(win.devicePixelRatio||1,2,Math.sqrt(MAX_PIXELS/(pose.w*pose.h)));
@@ -161,7 +162,7 @@
     }
     function finish(){
       if(!active)return;active=false;win.cancelAnimationFrame(frame);
-      view.remove();delete stage.dataset.v25Opening;
+      live.release();view.remove();delete stage.dataset.v25Opening;
       for(const type of ['pointerdown','wheel','keydown'])win.removeEventListener(type,skip,true);
       doc.removeEventListener('visibilitychange',finish);win.removeEventListener('pagehide',finish);
       motion.removeEventListener?.('change',finish);view.removeEventListener('contextlost',finish);
@@ -203,11 +204,20 @@
     }
     function draw(){
       const f=shot(t,pose,true),ca=Math.cos(f.coverAngle*Math.PI/180);
+      density=Math.max(pose.scale,shot(PAPER_FLAT,pose,true).scale);
+      const keep=1-f.coverOpen,sx=mix(1,seam.sx,keep),sy=mix(1,seam.sy,keep);
+      if(f.coverOpen>0&&prepared){
+        live.move(f.x*sx+seam.x*keep,f.y*sy+seam.y*keep,f.scale*sx,f.scale*sy,density);
+        // No painted leaf remains in front. Show the original, fully typeset
+        // pages throughout the approach, not a bitmap dissolved at the end.
+        if(f.coverAngle===0&&(!block.movingSheets||f.paperAngle===0)){
+          stage.dataset.v25Opening='focus';view.style.display='none';return;
+        }
+      }
       const leaves=stock.riffle(block,1-f.paperAngle/180);
       ctx.setTransform(rx,0,0,ry,0,0);
       ctx.fillStyle='#e8e1d4';ctx.fillRect(0,0,pose.w,pose.h);
-      const keep=1-f.coverOpen;
-      ctx.transform(mix(1,seam.sx,keep),0,0,mix(1,seam.sy,keep),seam.x*keep,seam.y*keep);
+      ctx.transform(sx,0,0,sy,seam.x*keep,seam.y*keep);
       ctx.translate(f.x,f.y);ctx.scale(f.scale,f.scale);
       const width=SPINE+(pose.right-960)*f.rightEdge;
       if(f.coverOpen===0){ctx.drawImage(cover,SPINE,-6,SPINE+(pose.right-960)*.12+8,HEIGHT+16);return;}
@@ -220,7 +230,12 @@
       ctx.fillStyle='#513d2510';for(let n=3;n>=1;n--)ctx.fillRect(limit+1-n*2,3+n*2,SPINE+width-limit+7+n*4,HEIGHT+7);
       board(SPINE-1,-5,width+8,HEIGHT+14,false);
       if(prepared){
-        edge('right',f.rightEdge);ctx.drawImage(faces[1],SPINE,0,SPINE,HEIGHT);
+        edge('right',f.rightEdge);
+        // The right destination is already flat and in register underneath.
+        // Keep the opening's very short stack fade, then use an aperture.
+        // All airborne paper, shadows and the board still occlude it in order.
+        if(f.coverOpen<.035)ctx.drawImage(faces[1],SPINE,0,SPINE,HEIGHT);
+        else ctx.clearRect(SPINE,0,SPINE,HEIGHT);
         if(ca>0){ctx.save();ctx.translate(SPINE,0);ctx.scale(ca,1);
           board(pose.left-SPINE-6,-6,SPINE-pose.left+7,HEIGHT+16,false);ctx.restore();}
         if(leaves.leftSheets)edge('left',leaves.leftSheets/block.movingSheets);
@@ -249,16 +264,14 @@
         }else{
           if(prev!==null)t+=Math.min(MAX_STEP,Math.max(0,now-prev));prev=now;
           if(pending.length)impression(pending.shift());
-          if(t>=MOBILE_DURATION+BLEND){finish();return;}
-          if(t<=MOBILE_DURATION||!view.style.opacity)draw();
-          if(t>=MOBILE_DURATION){if(!view.style.opacity){t=Math.min(t,MOBILE_DURATION+MAX_STEP);draw();}
-            view.style.opacity=String(1-clamp((t-MOBILE_DURATION)/BLEND));}
+          if(t>=MOBILE_DURATION){t=MOBILE_DURATION;draw();frame=win.requestAnimationFrame(finish);return;}
+          draw();
         }
         frame=win.requestAnimationFrame(step);
       }catch{finish();} // A complete, usable vector spread is always underneath.
     }
     try{
-      size();ctx=view.getContext('2d',{alpha:false});if(!ctx){finish();return;}
+      size();ctx=view.getContext('2d',{alpha:true});if(!ctx){finish();return;}
       draw();shared.handoff();view.className='v25-opening-surface';view.setAttribute('aria-hidden','true');
       stage.dataset.v25Opening='surface';stage.appendChild(view);
       for(const type of ['pointerdown','wheel','keydown'])win.addEventListener(type,skip,capture);
@@ -315,6 +328,7 @@
       element.style.setProperty(key,value);last.set(key,value);
     };
     const shared=win.V25OpeningCover,front=shared?.hinge(binding);
+    const live=win.CSS.supports('zoom','1')?B.readerCamera(book):null;
     let camera,surfaceFlat=false,seam;
     const render=elapsed=>{
       const f=shot(elapsed,pose);
@@ -322,7 +336,11 @@
       const keep=1-ease(clamp((elapsed-DESKTOP_APPROACH)/(DURATION-DESKTOP_APPROACH)));
       const adjust=seam&&keep?`translate(${seam.x*keep}px,${seam.y*keep}px) scale(${mix(1,seam.sx,keep)},${mix(1,seam.sy,keep)}) `:'';
       const next=elapsed>=duration?readerTransform:adjust+`translate(${f.x.toFixed(4)}px,${f.y.toFixed(4)}px) scale(${f.scale.toFixed(7)})`;
-      if(next!==camera){book.style.transform=next;camera=next;}
+      if(live&&!surfaceFlat){
+        const sx=seam?mix(1,seam.sx,keep):1,sy=seam?mix(1,seam.sy,keep):1;
+        live.move(f.x*sx+(seam?.x||0)*keep,f.y*sy+(seam?.y||0)*keep,
+          f.scale*sx,f.scale*sy,Math.max(1,pose.scale,shot(0,pose).scale));
+      }else if(next!==camera){book.style.transform=next;camera=next;}
       if(surfaceFlat)return;
       const opening=1-f.paperAngle/180,r=B.riffle(block,opening),n=r.layers.length,last=n-1;
       const leadingRest=r.layers.findIndex(l=>l.p===0);
@@ -384,6 +402,7 @@
         // immediately: do not zoom a previously rasterised miniature of the
         // stationary right page and sharpen it only on the cleanup frame.
         stage.dataset.v25Opening='focus';
+        if(live){live.release();book.style.transform=next;camera=next;}
         transient.forEach(el=>{el.style.display='none';});
       }
     };
@@ -405,7 +424,7 @@
       leaf.removeAttribute('data-v25-pastedown');paper.removeAttribute('data-v25-curled');
       sheets.forEach(c=>{c.width=c.height=0;});images.clear();
       front?.remove();if(front)delete binding.querySelector('.v25-binding-title').dataset.sharedFace;
-      book.style.transform=readerTransform;
+      live?.release();book.style.transform=readerTransform;
       for(const [element,last] of pending)for(const key of last.keys())element.style.removeProperty(key);
       for(const type of ['pointerdown','keydown','wheel'])win.removeEventListener(type,onInput,true);
       doc.removeEventListener('visibilitychange',finish);motion.removeEventListener?.('change',finish);

@@ -265,17 +265,21 @@
   // a gesture, cache each face just once at display density and map its ink
   // across the moving mesh in one draw, rather than repainting thousands of
   // CJK glyphs through 48 SVG clips on every pointer update.
-  function movingInk(host,painter){
+  function movingInk(host,painter,croppedInk){
     if(typeof painter!=='function')return null;
     const doc=host.ownerDocument,cache=new Map(),out=doc.createElement('canvas');
+    // Bound CPU-side face storage; WebGL also needs a copy of active faces.
+    // A low-memory phone must not pay the high-end budget for thick page ink.
+    const memory=Number(root.navigator?.deviceMemory)||8;
+    const texturePixels=memory<=2?4000000:memory<=4?7200000:11200000;
     const style='position:absolute;z-index:8;pointer-events:none;display:block;';
     out.setAttribute('aria-hidden','true');out.className='paper-turn-ink';
-    let canvas=out,gl,ctx,resource,images,view,ratio;
+    let canvas=out,gl,ctx,resource,images,tiles,view,ratio,cachePixels=0,gpuLimit=4096;
     try{
       gl=canvas.getContext('webgl',{alpha:true,antialias:true,depth:false,stencil:false,premultipliedAlpha:true,preserveDrawingBuffer:true,failIfMajorPerformanceCaveat:true});
       if(gl){
         const pg=gl.createProgram(),vs='attribute vec2 a_xy; attribute vec2 a_uv; attribute vec2 a_tone; uniform vec4 u_view; varying vec2 uv; varying vec2 tone; void main(){vec2 p=(a_xy-u_view.xy)/u_view.zw; gl_Position=vec4(p.x*2.-1.,1.-p.y*2.,0.,1.);uv=a_uv;tone=a_tone;}';
-        const fs='precision mediump float; varying vec2 uv; varying vec2 tone; uniform sampler2D page0; uniform sampler2D page1; void main(){vec3 ink=tone.x<.5?texture2D(page0,uv).rgb:texture2D(page1,uv).rgb;gl_FragColor=vec4(mix(ink,vec3(.22,.15,.06),tone.y),1.);}';
+        const fs='#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 uv; varying vec2 tone; uniform sampler2D page0; uniform sampler2D page1; void main(){vec3 ink=tone.x<.5?texture2D(page0,uv).rgb:texture2D(page1,uv).rgb;gl_FragColor=vec4(mix(ink,vec3(.22,.15,.06),tone.y),1.);}';
         gl.attachShader(pg,shader(gl,gl.VERTEX_SHADER,vs));gl.attachShader(pg,shader(gl,gl.FRAGMENT_SHADER,fs));gl.linkProgram(pg);
         if(!gl.getProgramParameter(pg,gl.LINK_STATUS))throw Error('page mesh shader unavailable');
         gl.useProgram(pg);const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
@@ -283,7 +287,8 @@
         const textures=[0,1].map(i=>{const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex);
           for(const [param,val] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,param,val);
           gl.uniform1i(gl.getUniformLocation(pg,'page'+i),i);return tex;});
-        resource={view:gl.getUniformLocation(pg,'u_view'),buffer,textures};gl.clearColor(0,0,0,0);
+        resource={view:gl.getUniformLocation(pg,'u_view'),buffer,textures};
+        gpuLimit=Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))||4096;gl.clearColor(0,0,0,0);
       }
     }catch{gl=null;}
     function fallback(){
@@ -292,20 +297,40 @@
     }
     if(!gl)fallback();
     if(!gl&&!ctx)return null;
-    const invalidate=()=>cache.clear();doc.fonts?.addEventListener?.('loadingdone',invalidate);
-    function texture(index,r){
-      const key=index+':'+r;if(cache.has(key)){const c=cache.get(key);cache.delete(key);cache.set(key,c);return c;}
-      const c=doc.createElement('canvas');c.width=Math.round(480*r);c.height=Math.round(704*r);
-      painter(c,index,r);cache.set(key,c);while(cache.size>4)cache.delete(cache.keys().next().value);
+    const invalidate=()=>{cache.clear();cachePixels=0;};doc.fonts?.addEventListener?.('loadingdone',invalidate);
+    function texture(index,r,tile){
+      const key=[index,r,tile.x,tile.y,tile.w,tile.h].join(':');if(cache.has(key)){const c=cache.get(key);cache.delete(key);cache.set(key,c);return c;}
+      const w=Math.round(tile.w*r),h=Math.round(tile.h*r);
+      // Budget *pixels*, not just page count. This leaves room for exactly
+      // two close-up faces, but up to four cheaper faces can still be reused.
+      while(cache.size&&(cache.size>=4||cachePixels+w*h>texturePixels)){
+        const k=cache.keys().next().value,c=cache.get(k);cache.delete(k);
+        cachePixels-=c.width*c.height;c.width=c.height=0;
+      }
+      const c=doc.createElement('canvas');c.width=w;c.height=h;
+      painter(c,index,r,croppedInk?tile:undefined);cache.set(key,c);cachePixels+=w*h;
       return c;
     }
-    function prepare(front,back,light=false){
-      const r=host.getBoundingClientRect(),scale=r.width/960||1,dpr=root.devicePixelRatio||1,vp=doc.documentElement;
-      const x0=clamp(Math.floor(-r.left/scale)-8,-8,958),x1=clamp(Math.ceil((vp.clientWidth-r.left)/scale)+8,x0+2,968);
-      const y0=clamp(Math.floor(-r.top/scale)-8,-220,922),y1=clamp(Math.ceil((vp.clientHeight-r.top)/scale)+8,y0+2,924);
+    function prepare(front,back,light=false,direction=1){
+      const r=host.getBoundingClientRect(),scale=r.width/960||1,vp=doc.documentElement,vv=root.visualViewport;
+      const dpr=(root.devicePixelRatio||1)*(vv?.scale||1),left=vv?.offsetLeft||0,top=vv?.offsetTop||0;
+      const x0=clamp(Math.floor((left-r.left)/scale)-8,-8,958),x1=clamp(Math.ceil((left+(vv?.width||vp.clientWidth)-r.left)/scale)+8,x0+2,968);
+      const y0=clamp(Math.floor((top-r.top)/scale)-8,-220,922),y1=clamp(Math.ceil((top+(vv?.height||vp.clientHeight)-r.top)/scale)+8,y0+2,924);
       view={x:x0,y:y0,w:x1-x0,h:y1-y0};
-      ratio=Math.max(.25,Math.min(3,scale*dpr,Math.sqrt((light?1100000:3500000)/(view.w*view.h))));
-      const tr=clamp(Math.ceil(scale*dpr*2)/2,1,light?1.5:2.5);images=[texture(front,tr),texture(back,tr)];
+      ratio=Math.max(.25,Math.min(scale*dpr,gpuLimit/Math.max(view.w,view.h),Math.sqrt((light?3000000:3500000)/(view.w*view.h))));
+      // A smooth leaf is inextensible. An ink point u from the spine never
+      // projects more than u horizontally. Its row can move by at most
+      // 480*SLOPE vertically (no twist in this profile). Thus inner radii
+      // and rows outside these bands cannot enter this view at ANY phase.
+      // Round out, not in, and mirror the band for the actual reverse print.
+      const crop=light&&croppedInk,grid=16,down=x=>grid*Math.floor(x/grid),up=x=>grid*Math.ceil(x/grid);
+      const inner=crop?clamp(down(Math.max(x0-480,480-x1)-2),0,480-grid):0;
+      const excursion=Math.ceil(480*P.SLOPE)+2;
+      const ty=crop?clamp(down(y0-excursion),0,704-grid):0,by=crop?clamp(up(y1+excursion),ty+grid,704):704;
+      tiles=[false,true].map(back=>({x:(direction<0)!==back?0:inner,y:ty,w:480-inner,h:by-ty}));
+      const {w:tw,h:th}=tiles[0],allow=Math.min(Math.sqrt(texturePixels/(2*tw*th)),gpuLimit/Math.max(tw,th));
+      const tr=Math.max(.25,Math.min(Math.max(.75,Math.ceil(ratio*4)/4),Math.floor(allow*4)/4));
+      images=[texture(front,tr,tiles[0]),texture(back,tr,tiles[1])];
       if(gl?.isContextLost())fallback();
       // On context loss recover immediately to a separate 2D canvas (a canvas
       // with an allocated WebGL context cannot acquire another context type).
@@ -323,7 +348,8 @@
       if(gl){
         const arr=new Float32Array(order.length*18);let n=0;
         for(const i of order){const t=s.triangles[i],side=t.front?0:1,mirror=(s.dir<0)!==(side===1);
-          for(const q of [t.a,t.b,t.c]){arr[n++]=q.x;arr[n++]=q.y;arr[n++]=(mirror?480-q.u:q.u)/480;arr[n++]=q.v/704;arr[n++]=side;arr[n++]=arc*t.shade;}}
+          const tile=tiles[side];
+          for(const q of [t.a,t.b,t.c]){arr[n++]=q.x;arr[n++]=q.y;arr[n++]=((mirror?480-q.u:q.u)-tile.x)/tile.w;arr[n++]=(q.v-tile.y)/tile.h;arr[n++]=side;arr[n++]=arc*t.shade;}}
         gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform4f(resource.view,view.x,view.y,view.w,view.h);
         gl.bufferData(gl.ARRAY_BUFFER,arr,gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,order.length*3);
       }else{
@@ -336,7 +362,9 @@
           ctx.save();ctx.setTransform(rx*xx,ry*yx,rx*xy,ry*yy,(dx-view.x)*rx,(dy-view.y)*ry);
           ctx.beginPath();ctx.moveTo(a.u,a.v);ctx.lineTo(b.u,b.v);ctx.lineTo(c.u,c.v);ctx.closePath();ctx.clip();
           if(mirror){ctx.translate(480,0);ctx.scale(-1,1);}
-          const u=mirror?480-l-w:l;ctx.drawImage(im,u*im.width/480,h*im.height/704,w*im.width/480,k*im.height/704,u,h,w,k);
+          const u=mirror?480-l-w:l,tile=tiles[side],x0=Math.max(u,tile.x),y0=Math.max(h,tile.y),
+            cw=Math.min(u+w,tile.x+tile.w)-x0,ch=Math.min(h+k,tile.y+tile.h)-y0;
+          if(cw>0&&ch>0)ctx.drawImage(im,(x0-tile.x)*im.width/tile.w,(y0-tile.y)*im.height/tile.h,cw*im.width/tile.w,ch*im.height/tile.h,x0,y0,cw,ch);
           if(t.shade*arc>.002){ctx.fillStyle='rgba(56,38,15,'+(t.shade*arc)+')';ctx.fillRect(u,h,w,k);}
           ctx.restore();
         }
@@ -347,10 +375,10 @@
     return {prepare,draw,hide};
   }
   let vectorSerial=0;
-  Renderer.vector=function(host,renderPage,painter){
+  Renderer.vector=function(host,renderPage,painter,croppedInk=false){
     const doc=host.ownerDocument,ns='http://www.w3.org/2000/svg';
     const make=(type,attrs={})=>{const n=doc.createElementNS(ns,type);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
-    const motion=movingInk(host,painter);
+    const motion=movingInk(host,painter,croppedInk);
     let layer,defs,shadow,stock,group,nodes,faces,dir,prefix,lastOrder='',gridKey='',tiles,patches,pages,accelerated;
     function hide(){motion?.hide();layer?.remove();layer=patches=defs=group=stock=shadow=faces=tiles=nodes=null;lastOrder=gridKey='';delete host.dataset.curlProgress;delete host.dataset.curlHeight;delete host.dataset.curlCorner;}
     function prepare(front,back,direction,light=false){
@@ -360,7 +388,7 @@
       shadow=make('path',{fill:'#4d3c2b'});stock=make('path',{fill:'#f8f3e4','fill-rule':'nonzero'});group=make('g');
       layer.append(shadow,stock,group);host.appendChild(layer);nodes=[];host.dataset.renderer='svg-curved-sheet';
       accelerated=!!motion;
-      if(accelerated)try{motion.prepare(front,back,light);}catch{motion.hide();accelerated=false;}
+      if(accelerated)try{motion.prepare(front,back,light,direction);}catch{motion.hide();accelerated=false;}
       if(!accelerated)prepareVectors();
     }
     function prepareVectors(){
