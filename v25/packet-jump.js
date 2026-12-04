@@ -35,7 +35,10 @@
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
       const stockTurn=680+840*Math.sqrt(block.movingSheets/block.totalSheets);
       const pull=cameraTime(a,wide,w,h,false),land=pull+stockTurn;
-      const dpr=Math.min((win.devicePixelRatio||1)*(win.visualViewport?.scale||1),3.25,Math.sqrt(2100000/(w*h)));
+      const touch=win.matchMedia('(pointer:coarse)').matches;
+      // This canvas only depicts the distant book, never the reading zoom.
+      // Spend the device pixels on live text instead of overdraw behind it.
+      const dpr=Math.min((win.devicePixelRatio||1)*(win.visualViewport?.scale||1),touch?1.5:2.25,Math.sqrt((touch?620000:1600000)/(w*h)));
       view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
       let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera,settle;
@@ -78,13 +81,17 @@
         image(c,faces[0]);image(c,faces[1],B.W);
         B.drawRiffle(c,block,state,(ctx,back,l,lo,hi)=>{
           const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
-        });
+        },touch?4:8);
       }
       function step(now){
         if(ended)return;
         try{
           if(next<faces.length){
-            prepare(faces[next++],true);
+            const i=faces[next++];
+            // Until the turn commits, only the two source pages can carry
+            // live annotations. The destination in this distant shot can
+            // use its own accurate, lightweight print, not reader typesetting.
+            prepare(i,!touch||i===from||i===from+1);
           }else{
             if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
             if(pending.length)prepare(pending.shift(),false);

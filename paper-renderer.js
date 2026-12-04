@@ -193,7 +193,7 @@
     const top=options.corner?options.corner==='top':gy<352,vertical=p===0||p===1?0:clamp(options.vertical||0,-210,210);
     // The older roll used one profile across the entire height of the sheet.
     // No corner lag or vertical twist: corresponding points stay 704px apart.
-    if(options.smooth){cols=14;rows=1;}
+    if(options.smooth){cols=options.retained?8:14;rows=1;}
     const us=knots(480,cols,radius),vs=options.smooth?[0,704]:knots(704,rows,gy),triangles=[],points=[];
     const profile=options.smooth?us.map(u=>P.point({direction:dir,radius,grabY:0,progress:p,vertical:0},u,0)):null;
     for(const v of vs){
@@ -374,11 +374,69 @@
     function hide(){canvas.remove();images=null;delete host.dataset.turnInk;}
     return {prepare,draw,hide};
   }
+  // This ruled curl has no vertical twist: both triangles in a band have the
+  // SAME affine map. On touch, retain its printed front/back as small raster
+  // layers and move the layers. Do not clear, texture, clip or repaint a
+  // multi-megapixel screen surface on every finger/animation frame.
+  function bandInk(host,painter){
+    const doc=host.ownerDocument,cache=new Map(),mem=Number(root.navigator?.deviceMemory)||4;
+    const budget=mem<=2?3400000:mem<=4?5200000:7200000;let cached=0;
+    doc.fonts?.addEventListener?.('loadingdone',()=>{cache.clear();cached=0;});
+    let layer,faces,inner,top,bottom,r,slots;
+    function prepare(front,back){
+      const box=host.getBoundingClientRect(),scale=box.width/960||1,vv=root.visualViewport,vp=doc.documentElement;
+      const x=((vv?.offsetLeft||0)-box.left)/scale,y=((vv?.offsetTop||0)-box.top)/scale;
+      const width=(vv?.width||vp.clientWidth)/scale,height=(vv?.height||vp.clientHeight)/scale;
+      inner=clamp(Math.floor((Math.max(x-480,480-x-width)-10)/16)*16,0,464);
+      top=clamp(Math.floor((y-480*P.SLOPE-12)/16)*16,0,688);
+      bottom=clamp(Math.ceil((y+height+480*P.SLOPE+12)/16)*16,top+16,704);
+      const limit=Math.sqrt(budget/(2*(480-inner)*(bottom-top)));
+      r=Math.max(.5,Math.floor(4*Math.min(scale*(root.devicePixelRatio||1)*(vv?.scale||1),limit,6))/4);
+      layer=doc.createElement('div');layer.className='paper-turn-ink';layer.setAttribute('aria-hidden','true');
+      layer.style.cssText='position:absolute;left:0;top:0;width:960px;height:704px;z-index:8;pointer-events:none;';
+      host.appendChild(layer);host.dataset.turnInk='retained-bands';faces=[front,back];slots=null;
+    }
+    function band(index,x,y,w,h){
+      const key=[index,x,y,w,h,r].join(':'),old=cache.get(key);
+      if(old){cache.delete(key);cache.set(key,old);return old;}
+      const c=doc.createElement('canvas');c.width=Math.max(1,Math.round(w*r));c.height=Math.max(1,Math.round(h*r));
+      const n=c.width*c.height;
+      while(cache.size&&(cached+n>budget||cache.size>=64)){
+        const [k,v]=cache.entries().next().value;cache.delete(k);cached-=v.width*v.height;
+      }
+      painter(c,index,r,{x,y,w,h});
+      c.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;width:'+w+'px;height:'+h+'px;';
+      cache.set(key,c);cached+=n;return c;
+    }
+    function draw(s){
+      if(!slots){
+        const frag=doc.createDocumentFragment();
+        slots=s.us.slice(1).map((u1,k)=>{
+          const u0=Math.max(s.us[k],inner);if(u1<=u0)return null;
+          const pair=faces.map((face,side)=>{
+            const flip=(s.dir<0)!==(side===1),node=band(face,flip?480-u1:u0,top,u1-u0,bottom-top);
+            node.style.visibility='hidden';frag.appendChild(node);return node;});
+          return {u0,u1,pair,side:-1,z:-1};
+        });layer.appendChild(frag);
+      }
+      const bands=slots.map((v,k)=>k).filter(k=>slots[k]).sort((a,b)=>s.triangles[2*a].z-s.triangles[2*b].z);
+      bands.forEach((k,z)=>{
+        const t=s.triangles[2*k],a=slots[k],side=t.front?0:1,flip=(s.dir<0)!==(side===1);
+        const [xx,yx,xy,yy,dx,dy]=t.m,u=flip?a.u1:a.u0,f=flip?-1:1,node=a.pair[side];
+        if(side!==a.side){if(a.side>=0)a.pair[a.side].style.visibility='hidden';node.style.visibility='visible';a.side=side;a.z=-1;}
+        if(z!==a.z){node.style.zIndex=z;a.z=z;}
+        node.style.transform='matrix('+[f*xx,f*yx,xy,yy,xx*u+xy*top+dx,yx*u+yy*top+dy].join(',')+')';
+      });return true;
+    }
+    function hide(){layer?.remove();layer?.replaceChildren();layer=null;slots=null;delete host.dataset.turnInk;}
+    return {prepare,draw,hide};
+  }
   let vectorSerial=0;
-  Renderer.vector=function(host,renderPage,painter,croppedInk=false){
+  Renderer.vector=function(host,renderPage,painter,croppedInk=false,retainedTouch=false){
     const doc=host.ownerDocument,ns='http://www.w3.org/2000/svg';
     const make=(type,attrs={})=>{const n=doc.createElementNS(ns,type);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
-    const motion=movingInk(host,painter,croppedInk);
+    const retained=retainedTouch&&croppedInk&&typeof painter==='function';
+    const motion=retained?bandInk(host,painter):movingInk(host,painter,croppedInk);
     let layer,defs,shadow,stock,group,nodes,faces,dir,prefix,lastOrder='',gridKey='',tiles,patches,pages,accelerated;
     function hide(){motion?.hide();layer?.remove();layer=patches=defs=group=stock=shadow=faces=tiles=nodes=null;lastOrder=gridKey='';delete host.dataset.curlProgress;delete host.dataset.curlHeight;delete host.dataset.curlCorner;}
     function prepare(front,back,direction,light=false){
@@ -419,7 +477,7 @@
       }
     }
     function draw(options){
-      const s=surface({...options,direction:dir}),p=options.progress;
+      const s=surface({...options,retained,direction:dir}),p=options.progress;
       const xy=q=>round(q.x)+' '+round(q.y);
       // All projected triangles have the same fill winding in the safety
       // stock. Folded-back overlaps add coverage rather than cutting holes.
@@ -427,7 +485,13 @@
       stock.setAttribute('d',d);shadow.setAttribute('d',d);const arc=Math.sin(Math.PI*p);
       shadow.setAttribute('opacity',String(.14*arc));shadow.setAttribute('transform','translate('+dir*arc*11+' '+arc*5+')');
       const order=s.triangles.map((_,i)=>i).sort((a,b)=>s.triangles[a].z-s.triangles[b].z);
-      if(accelerated&&!motion.draw(s,order,arc)){motion.hide();accelerated=false;prepareVectors();}
+      if(accelerated){
+        // Retained bands are first painted at their known contact geometry.
+        // If a memory-constrained WebView cannot allocate that canvas, don't
+        // leave a half-started turn: use the existing opaque vector fallback.
+        let ok=false;try{ok=motion.draw(s,order,arc);}catch{}
+        if(!ok){motion.hide();accelerated=false;prepareVectors();}
+      }
       if(!accelerated){
       build(s);if(order.join()!==lastOrder){for(const i of order)group.appendChild(nodes[i].g);lastOrder=order.join();}
       s.triangles.forEach((t,i)=>{const n=nodes[i];n.g.setAttribute('transform','matrix('+t.m.join(' ')+')');

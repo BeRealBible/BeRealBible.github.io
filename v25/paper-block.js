@@ -121,6 +121,7 @@
     }
     // Draw nearest (fore-edge) bands last. Where a curve folds back, the
     // other real printed face is visible, including as it passes 90 degrees.
+    const shades=[];
     for(let i=0;i<g.bands;i++){
       const u=i/g.bands,v=(i+1)/g.bands;
       const back=g.dir*(g.point(v,0,false)[0]-g.point(u,0,false)[0])<0,outerAtRight=(g.dir>0)!==back;
@@ -131,16 +132,20 @@
       const lo=Math.max(0,Math.min(x,y)-.50),hi=Math.min(W,Math.max(x,y)+.50);
       paint(c,back,lo,hi);
       if(g.s>.02){
-        const shade=c.createLinearGradient(outerAtRight?0:W,0,outerAtRight?W:0,0);
-        shade.addColorStop(0,'rgba(82,65,42,'+(.19*g.s)+')');
-        shade.addColorStop(.56,'rgba(82,65,42,0)');shade.addColorStop(1,'rgba(82,65,42,'+(.10*g.s)+')');
-        c.fillStyle=shade;c.fillRect(lo,0,hi-lo,H);
+        const side=outerAtRight?1:0;
+        if(!shades[side]){
+          const grad=c.createLinearGradient(outerAtRight?0:W,0,outerAtRight?W:0,0);
+          grad.addColorStop(0,'rgba(82,65,42,'+(.19*g.s)+')');
+          grad.addColorStop(.56,'rgba(82,65,42,0)');grad.addColorStop(1,'rgba(82,65,42,'+(.10*g.s)+')');
+          shades[side]=grad;
+        }
+        c.fillStyle=shades[side];c.fillRect(lo,0,hi-lo,H);
       }
       c.restore();
     }
     walls(c,g);
   }
-  function drawRiffle(c,plan,state,paint){
+  function drawRiffle(c,plan,state,paint,maxBands=8){
     const dir=plan.direction,atRest={dir,c:0};
     // Resting sheets belong to the two beds, not to additional moving faces.
     // Only the exposed top face on either bed needs ink.
@@ -155,6 +160,9 @@
     flight.sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
     for(const l of flight){
       const g=geometry({direction:dir,totalSheets:plan.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p);
+      // At book-wide scale only a few hundred screen pixels span a whole
+      // leaf. Reduce projected strips, not the number or order of leaves.
+      g.bands=Math.min(maxBands,g.bands);
       turn(c,g,(ctx,back,lo,hi)=>paint(ctx,back,l,lo,hi));
     }
   }

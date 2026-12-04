@@ -143,6 +143,10 @@
     }
     let mount=null;
     function layout(){
+      // Nothing is anchored to the reading surface when the finder is off.
+      // Reading stage geometry here would force synchronous style/layout of
+      // an entire newly mounted printed spread, even with both controls hidden.
+      if(mode==='off'&&!note&&panel.hidden&&tab.hidden){mount=null;return;}
       const c=camera();if(!c.w||!c.h)return;
       const vv=root.visualViewport,desktop=c.w>=640,next=isWide(c.w,Math.min(c.h,vv?.height||c.h)),margin=4,
         side=c.side===0?'right':'left',right=side==='right',

@@ -36,7 +36,7 @@
   const pointers=new Map();
   const indexSurface='.edge-index__band,.edge-index__group';
   let suppressIndexClick=null, coverZoom=null, opening=null;
-  let startShortcut=null,startShortcutTimer=0,startShortcutSpread=null,startPanFrame=0,startPanKind=null;
+  let startShortcut=null,startShortcutTimer=0,startShortcutSpread=null,startPanFrame=0,startPanKind=null,startPanLayer=null;
   let panPaintFrame=0,coastFrame=0;
   let columnShortcut=null,columnShortcutTimer=0,columnOffer=null,columnGeometry=null,columnReading=null;
   let watchingShortcuts=false,visibleFrame=null;
@@ -47,9 +47,26 @@
   if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
   if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
+  let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
+  function warmNeighbour(){
+    if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
+    const epoch=++warmEpoch,at=spread,n=spread+2*lastTurnDirection;
+    clearTimeout(warmTimer);window.cancelIdleCallback?.(warmIdle);
+    if(n<FIRST_SPREAD||n>MAX_SPREAD)return;
+    const letters=Page.warmLeafMetrics([n,n+1]);
+    const arm=()=>{warmIdle=window.requestIdleCallback(slice);};
+    function slice(deadline){
+      if(epoch!==warmEpoch||at!==spread||document.hidden)return;
+      if(opening?.active||gesture||fold||jumpState||startPanKind||pointers.size||coastFrame){warmTimer=setTimeout(arm,600);return;}
+      const end=performance.now()+5;
+      while(deadline.timeRemaining()>1&&performance.now()<end){if(letters.next().done)return;}
+      arm();
+    }
+    warmTimer=setTimeout(arm,700);
+  }
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
-    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical);
+    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
   const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),paintLeaf:paintPassingLeaf,
@@ -136,11 +153,11 @@
       }
     }
   }
-  function render({reusePages=false,keepFocus=false,preserveSelection=false}={}){
+  function render({reusePages=false,keepFocus=false,preserveSelection=false,alreadyMounted=-1}={}){
     if(!reusePages){
       columnGeometry=null;
       if(!preserveSelection)selection?.reset({keepFocus});
-      papers.forEach((paper,i)=>paper.innerHTML=svgPage(spread+i));
+      papers.forEach((paper,i)=>{if(i!==alreadyMounted)paper.innerHTML=svgPage(spread+i);});
       selection?.refresh?.();markSearchInk();
     }
     const b=currentBook(),p=readingPage(),ref=readingLocation().ref||'1:1',last=preciseRef?.page===readingLocation().page?ref:p.end||ref;
@@ -153,7 +170,7 @@
     $('read-block').style.width=progress*100+'%';$('position-pin').style.left=progress*100+'%';
     $('prev').disabled=spread===FIRST_SPREAD;$('next').disabled=spread===MAX_SPREAD;
     stage.dataset.spread=String(spread);stage.dataset.book=b.code;
-    if(!reusePages)applyMaterial();
+    if(!reusePages){applyMaterial();warmNeighbour();}
     updateIndex();
   }
   function envelope(){
@@ -288,7 +305,7 @@
   }
   function resize(){
     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
-    if(startPanKind==='directoryPan')cancelStartPan();
+    if(startPanLayer||startPanKind==='directoryPan')cancelStartPan();
     const reframeOpening=flatTouch&&opening?.active;
     if(!reframeOpening)opening?.finish();
     const widthChanged=view.w!==stage.clientWidth;
@@ -324,7 +341,12 @@
     startShortcut.hidden=true;
   }
   function cancelStartPan(){
-    if(!startPanFrame)return;
+    if(!startPanFrame&&!startPanLayer)return;
+    if(startPanLayer){
+      const {motion,fromX,fromY,dx,dy}=startPanLayer;startPanLayer=null;
+      const t=motion.effect.getComputedTiming().progress??0;
+      motion.onfinish=null;motion.cancel();x=fromX+dx*t;y=fromY+dy*t;transform(true);
+    }
     cancelAnimationFrame(startPanFrame);startPanFrame=0;
     const kind=startPanKind;stage.dataset[kind]='cancelled';startPanKind=null;
     if(kind!=='directoryPan')save();
@@ -344,6 +366,23 @@
     if(reduceMotion()||Math.hypot(toX-fromX,toY-fromY)<.5){complete();return;}
     const started=performance.now();
     startPanKind=kind;stage.dataset[kind]='running';
+    // Column/start shortcuts translate already-typeset paper at a CONSTANT zoom.
+    // Don't lay out the book and all anchored controls on every intermediate
+    // frame. Keep the directory on its live path: its open menu follows the ink.
+    if(flatTouch&&kind!=='directoryPan'&&CSS.supports('zoom','1')&&typeof book.animate==='function'){
+      const dx=toX-fromX,dy=toY-fromY;
+      try{
+        const motion=book.animate([{transform:'translate(0px,0px)'},
+          {transform:`translate(${dx/scale}px,${dy/scale}px)`}],
+          {duration:focusTravelMs,easing:'cubic-bezier(.445,.05,.55,.95)',fill:'both'});
+        startPanLayer={motion,fromX,fromY,dx,dy};
+        motion.onfinish=()=>{
+          if(startPanLayer?.motion!==motion)return;
+          startPanLayer=null;motion.cancel();complete();
+        };
+        return;
+      }catch{} // Older WebViews can still follow the ordinary pan.
+    }
     function frame(now){
       const t=clamp((now-started)/focusTravelMs,0,1);
       if(t===1){complete();return;}
@@ -630,14 +669,18 @@
     const offerStart=v25&&Math.abs(target-spread)===2;
     fold={from:spread,target,direction,side,count:Math.abs(target-spread)/2,source,offerStart,
       radius:contact?.radius??450,grabY,corner:grabY<352?'top':'bottom',vertical:0,
-      progress:0,settling:false,animate,original:animate?papers[side].innerHTML:null};
+      progress:0,settling:false,animate,original:null};
     if(!animate){stage.dataset.foldState='dragging';return true;}
+    const paper=papers[side];
+    // Keep the source nodes themselves, with their original marks. Serializing
+    // and parsing hundreds of SVG glyphs just to support undo stalls touch.
+    fold.original=paper.firstChild&&typeof paper.replaceChildren==='function'?[...paper.childNodes]:paper.innerHTML;
     renderer.prepare(spread+side,direction>0?target:target+1,direction,smoothTurn);
     papers[side].classList.add('under-curl');book.classList.add('curl-active');
-    updateFold(0);
     // The opaque source leaf is already in place; only the portion uncovered
     // by its projected outer edge may paint ink from the destination page.
     papers[side].innerHTML=svgPage(direction>0?target+1:target);
+    fold.under=flatTouch&&smoothTurn?paper.firstElementChild:null;updateFold(0);
     stage.dataset.foldState=contact?'dragging':'automatic';updateIndex();return true;
   }
   function updateFold(progress,vertical=0){
@@ -645,7 +688,10 @@
     if(!f.animate)return;
     const covered=renderer.draw({progress:f.progress,radius:f.radius,grabY:f.grabY,vertical:f.vertical,corner:f.corner,smooth:smoothTurn});
     const mask=typeof covered==='string'?covered:f.direction>0?'inset(0 0 0 '+covered+'px)':'inset(0 '+covered+'px 0 0)';
-    papers[f.side].style.setProperty('--under-sheet-clip',mask);
+    // Set the geometry directly on the one SVG. An inherited CSS variable on
+    // its paper needlessly invalidates the styles of every individual glyph.
+    if(f.under)f.under.style.clipPath=mask;
+    else papers[f.side].style.setProperty('--under-sheet-clip',mask);
     stage.dataset.foldProgress=f.progress.toFixed(4);
     // A single leaf transfers a fraction of a pixel of stack thickness.
     // Keep the fixed edge SVGs intact while scrubbing; render() refreshes
@@ -655,23 +701,23 @@
   function finishFold(commit){
     if(!fold)return;const f=fold;cancelAnimationFrame(foldFrame);foldFrame=0;
     cancelAnimationFrame(foldDragFrame);foldDragFrame=0;
-    renderer.hide();book.classList.remove('curl-active');papers[f.side].classList.remove('under-curl');papers[f.side].style.removeProperty('--under-sheet-clip');fold=null;
+    renderer.hide();book.classList.remove('curl-active');papers[f.side].classList.remove('under-curl');papers[f.side].style.removeProperty('--under-sheet-clip');if(f.under)f.under.style.removeProperty('clip-path');fold=null;
     let landed=null;
     if(commit){
-      adaptRightEdge=null;preciseRef=null;columnReading=null;spread=f.target;
+      adaptRightEdge=null;preciseRef=null;columnReading=null;spread=f.target;lastTurnDirection=f.direction;
       readingSide=focus==='left'||(focus==='custom'&&(view.w/2-x)/scale<480)?0:1;
       if(f.source==='column-nav'){
         const lanes=readingColumns();landed=f.direction>0?lanes[0]:lanes.at(-1);
         if(landed)readingSide=landed.side;
       }
-      render({preserveSelection:selection?.isActive()});fitScale=measureFit();if(focus==='fit')scale=fitScale;
+      render({preserveSelection:selection?.isActive(),alreadyMounted:f.animate?f.side:-1});fitScale=measureFit();if(focus==='fit')scale=fitScale;
       if(landed){
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
         adaptRightEdge={spread,w:readingFrame().w,scale,x};
       }
       constrain();if(landed)preferReadingColumn(landed.id);transform();save();advanceHistory();
     }
-    else{if(f.animate){papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
+    else{if(f.animate){if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);else papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
     if(queuedTurns.length)turn(...queuedTurns.shift());
     else if(commit&&f.offerStart&&!landed)offerStartShortcut(f.direction);
@@ -683,11 +729,17 @@
     const start=f.progress,target=commit?1:0,vertical=f.vertical,remaining=Math.abs(target-start);
     if(!f.animate||remaining<.0001||reduceMotion()){finishFold(commit);return;}
     const started=performance.now(),duration=(smoothTurn?140+125*remaining:120+180*remaining)/leafReleaseSpeed;
+    let shown=0,previous=started;
     // A button/arrow lifts a leaf from rest. A finger has already set it in
     // motion, so its release can keep the existing deceleration into the bed.
     const fromRest=calmWeb&&start===0&&f.source!=='swipe';
     function frame(now){
-      if(fold!==f)return;const t=clamp((now-started)/duration,0,1);
+      if(fold!==f)return;
+      // A slow first raster/upload must not consume the whole release before
+      // the user has seen the leaf lift. Keep normal 30/60/120 Hz pacing, but
+      // never skip several curl poses to catch a phone's wall clock up.
+      shown+=Math.min(34,Math.max(0,now-previous));previous=Math.max(previous,now);
+      const t=clamp((flatTouch&&smoothTurn?shown:now-started)/duration,0,1);
       const eased=smoothTurn&&!fromRest?1-(1-t)**3:(1-Math.cos(t*Math.PI))/2;
       updateFold(start+(target-start)*eased,vertical*(1-eased));
       if(t===1)finishFold(commit);else foldFrame=requestAnimationFrame(frame);

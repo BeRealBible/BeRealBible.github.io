@@ -77,6 +77,13 @@ const printed=node=>node.hidden?'':(node._text||'')+node.children.map(printed).j
 const cutFor=(f,members)=>visibleGroups(f).find(button=>button.dataset.members===members.join(','));
 const sharedFaces=[[8,'撒','上','下'],[10,'王','上','下'],[12,'代','上','下'],
   [45,'林','前','后'],[51,'帖','前','后'],[53,'提','前','后'],[59,'彼','前','后']];
+test('camera zoom and turning reuse the actual book-index faces',()=>{
+  const f=setup(),groups=visibleGroups(f);
+  const face=groups.find(b=>b.children.length>0);assert.ok(face,'a real composed book-tab label');
+  const ink=face.children[0];f.index.update({scale:2});f.index.update({scale:.85,turning:true});
+  assert.equal(face.children[0],ink);assert.equal(face.disabled,true);
+  f.index.update({turning:false});assert.equal(face.children[0],ink);assert.equal(face.disabled,false);
+});
 test('shared-name paper cuts carry one stem and separate upper/lower qualifiers inside one named button',()=>{
   const f=setup(physical);
   for(const spread of [0,physical.pages.length-1]){

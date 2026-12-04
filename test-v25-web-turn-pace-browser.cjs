@@ -30,7 +30,7 @@ async function check(browser,touch){
       window.cancelAnimationFrame=id=>id<0?queue.delete(id):oldCancel(id);
       window.paceFrame=dt=>{now+=dt;const batch=[...queue.values()];queue.clear();for(const f of batch)f(now);};
     });
-    const tick=dt=>pg.evaluate(dt=>paceFrame(dt),dt);
+    const tick=dt=>pg.evaluate(dt=>{while(dt>16){paceFrame(16);dt-=16;}paceFrame(dt);},dt);
     const key=async k=>{await pg.locator('#stage').focus();await pg.keyboard.press(k);};
     for(const [action,spread] of [[()=>click('next'),initial.spread+2],[()=>key('ArrowLeft'),initial.spread]]){
       const from=(await pose()).spread;await action();

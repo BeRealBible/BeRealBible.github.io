@@ -98,6 +98,17 @@ const near=(a,b,eps=1)=>assert.ok(Math.abs(a-b)<=eps,`${a} is not within ${eps} 
         });
         async function clickReturn(side){
           const before=await pose();if(touch)await button.tap();else await button.click();
+          if(touch&&!reduce){
+            // A real transform animates the existing print, rather than
+            // recursively positioning the book and all its tools each tick.
+            const during=await stage.evaluate(el=>{
+              const b=el.querySelector('#book'),a=b.getAnimations().find(a=>a.effect.target===b);
+              return {active:!!a,stable:+el.dataset.x,layout:parseFloat(b.style.left)*Number(b.style.zoom),
+                scale:Number(b.style.zoom),frames:a?.effect.getKeyframes().map(k=>k.transform)};
+            });
+            assert.ok(during.active&&during.frames.every(f=>f.startsWith('translate(')),'only translate the mounted paper');
+            near(during.layout,before.x,.15);near(during.stable,before.x,.02);
+          }
           await page.waitForFunction(()=>document.getElementById('stage').dataset.spreadStartPan==='committed');
           const after=await pose();assert.equal(after.spread,before.spread);assert.equal(after.scale,before.scale);
           if(side==='start'){near(after.x,18);near(after.y,18);}
@@ -120,6 +131,20 @@ const near=(a,b,eps=1)=>assert.ok(Math.abs(a-b)<=eps,`${a} is not within ${eps} 
         const reverse=await containment();assert.ok(reverse.paper&&reverse.inView&&reverse.hits&&reverse.top<forward.top&&reverse.left<forward.left);
         if(process.env.V25_PAN_SCREENSHOTS)await page.screenshot({path:path.join(process.env.V25_PAN_SCREENSHOTS,`${width}-return-end.png`)});
         await clickReturn('end');
+        if(touch&&!reduce){
+          // Interrupt halfway through a compositor pan. Its visual position
+          // must become the authoritative reading position, without snapping.
+          await turn('ArrowRight',2);await button.waitFor();await button.tap();
+          const delta=await stage.evaluate(el=>{
+            const b=el.querySelector('#book'),a=b.getAnimations().find(a=>a.effect.target===b);
+            a.pause();a.currentTime=a.effect.getComputedTiming().duration*.41;
+            const rect=()=>b.querySelector('#right-paper>svg').getBoundingClientRect();
+            const r=rect(),before=[r.x,r.y];
+            dispatchEvent(new CustomEvent('v25-paper-zoom',{detail:{factor:1,x:el.clientWidth/2,y:el.clientHeight/2}}));
+            const q=rect();return [q.x-before[0],q.y-before[1],el.dataset.spreadStartPan,b.getAnimations().includes(a)];
+          });
+          near(delta[0],0,.6);near(delta[1],0,.6);assert.deepEqual(delta.slice(2),['cancelled',false]);
+        }
         await fit();await turn('ArrowRight',2);assert.ok(!await button.isVisible(),'no shortcut is needed when the whole spread fits');
         if(touch&&!reduce){
           const fitted=await pose(),x=Math.round(fitted.x+950*fitted.scale),y=Math.round(fitted.y+351*fitted.scale);

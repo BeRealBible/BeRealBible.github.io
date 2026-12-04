@@ -39,7 +39,13 @@ async function fixture(b,width,height,dpr,mode){
           let work,timestamp=0;
           const run=f=>{window.requestAnimationFrame=cb=>(work=cb,-1);window.cancelAnimationFrame=i=>{if(i===-1)work=null;else caf.call(window,i);};
             try{return f();}finally{window.requestAnimationFrame=raf;window.cancelAnimationFrame=caf;}};
-          q.advance=(steps=1,ms=16)=>{for(let i=0;i<steps;i++){timestamp+=ms;const f=work;work=null;if(f)run(()=>f(timestamp));}};
+          let boardEpoch;
+          q.advance=(steps=1,ms=16)=>{for(let i=0;i<steps;i++){timestamp+=ms;const f=work;work=null;if(f)run(()=>f(timestamp));
+            if(opts.stage.hasAttribute('data-v25-first-camera')){
+              boardEpoch??=timestamp;
+              for(const a of opts.stage.getAnimations({subtree:true}))if(a.id==='v25-first-board'){a.pause();a.currentTime=timestamp-boardEpoch;}
+            }
+          }};
           q.control=run(()=>real(opts));return q.control;
         }
         if(q.mode==='missing'){
@@ -53,10 +59,12 @@ async function fixture(b,width,height,dpr,mode){
           try{return real(opts);}finally{HTMLCanvasElement.prototype.getContext=gc;}
         }
         const o=real(opts);if(q.mode==='real'&&o){
+          q.started=performance.now();q.first=!opts.block.movingSheets;
           console.debug('film:start');
           // Block a real CPU frame; one busy turn may slow the film, NOT skip a phase.
           setTimeout(()=>{const start=performance.now();while(performance.now()-start<220){}},1139);
-          const obs=new MutationObserver(()=>{if(!o.active){console.debug('film:end');obs.disconnect();}});
+          const obs=new MutationObserver(()=>{if(opts.stage.dataset.v25Opening==='focus'&&q.focusAt===undefined)q.focusAt=performance.now();
+            if(!o.active){q.ended=performance.now();console.debug('film:end');obs.disconnect();}});
           obs.observe(opts.stage,{attributes:true,attributeFilter:['data-v25-opening']});
         }
         return o;
@@ -86,7 +94,7 @@ async function manual(b,width,height,dpr,pageSide){
   await page.emulateMedia({reducedMotion:'no-preference'});await page.goto(url);await ready();
   const state=await page.evaluate(()=>{const s=document.querySelector('#stage'),r=s.getBoundingClientRect(),c=s.querySelector('.v25-opening-surface');
     return {pose:probe.pose,origin:[r.left,r.top],area:c.width*c.height,mode:s.dataset.v25Opening,vector:getComputedStyle(document.querySelector('#left-half')).transform,android:!!window.PAPER_ANDROID};});
-  assert.equal(state.mode,'surface');assert.equal(state.vector,'none');assert.ok(state.area<=900000);
+  assert.equal(state.mode,'surface');assert.equal(state.vector,'none');assert.ok(state.area<=620000);
   if(process.env.OPENING_ASSET_ROOT)assert.ok(state.android);
   const [ox,oy]=state.origin,p=state.pose;
   const portrait=p.h>p.w;assert.equal(p.pageSide,pageSide,'saved visible lane, not stale selected page');
@@ -170,7 +178,7 @@ async function manual(b,width,height,dpr,pageSide){
   assert.ok(seamWidths[1]-seamWidths[0]>.9&&seamWidths[2]-seamWidths[1]>.9,
     'presented paper must keep moving through the fully open frame, not restart after a hold: '+JSON.stringify(seamWidths));
   await sample(framed+focusTime(553),'approach');await sample(MOBILE_DURATION,'landing');await sample(MOBILE_DURATION+160,'reader');
-  assert.deepEqual(await page.evaluate(()=>probe.painted),[0,1]);
+  assert.deepEqual(await page.evaluate(()=>probe.painted),[0],'the flat right page must stay native; only the turning left face needs a texture');
   assert.equal(await page.locator('.v25-opening-surface').count(),0);assert.equal(await page.locator('.paper-ink-mark--saved').count(),2);
   const clean=()=>page.evaluate(()=>{const book=document.querySelector('#book');return !book.hasAttribute('data-v25-ink-camera')&&
     !book.style.getPropertyValue('--v25-ink-zoom')&&!book.style.getPropertyValue('--v25-ink-transform')&&
@@ -189,6 +197,42 @@ async function manual(b,width,height,dpr,pageSide){
   await ctx.close();
 }
 function SPINE(){return 480;}
+async function firstRead(b){
+  const {ctx,page,errors,ready}=await fixture(b,390,844,3,'manual');
+  await page.goto(url);await ready();
+  assert.equal(await page.locator('#stage').getAttribute('data-book'),'GEN');
+  const m=await page.evaluate(()=>{
+    const v=document.querySelector('.v25-first-film');if(!v)throw Error('missing first-read cover');
+    probe.advance(4);const canvases=[...v.querySelectorAll('canvas')],ops={value:0};
+    for(const c of canvases){
+      const gc=c.getContext('2d');for(const name of ['drawImage','fillRect','clearRect','fillText','stroke','fill']){
+        const original=gc[name];gc[name]=function(...args){ops.value++;return original.apply(this,args);};
+      }
+    }
+    const transforms=new Set(),visible=new Set();for(let i=0;i<215;i++){
+      probe.advance(1);transforms.add(canvases.map(c=>getComputedStyle(c).transform).join('/'));
+      for(const [i,c] of canvases.entries())if(getComputedStyle(c).visibility==='visible'&&+getComputedStyle(c).opacity>.7)visible.add(i);
+    }
+    const focused=document.getElementById('stage').dataset.v25Opening;
+    probe.advance(120);
+    return {canvases:canvases.length,ops:ops.value,poses:transforms.size,visible:visible.size,focused,clean:!document.querySelector('.v25-first-film,[data-v25-ink-camera],[data-v25-first-film]'),
+      faces:probe.painted,leaves:probe.between};
+  });
+  assert.deepEqual(m.faces,[0]);assert.deepEqual(m.leaves,[]);
+  assert.ok(m.canvases===2&&m.poses>35&&m.visible===2&&m.ops===0&&m.focused==='focus'&&m.clean,JSON.stringify(m));
+  assert.deepEqual(errors,[]);console.log('PASS fresh Genesis: two independent board faces, no drawing calls during the swing',JSON.stringify(m));await ctx.close();
+}
+async function firstClock(b){
+  const {ctx,page,errors,ready}=await fixture(b,390,844,3,'real'),cdp=await ctx.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});await page.goto(url);await ready();
+  await page.waitForFunction(()=>probe?.ended,null,{timeout:60000});
+  const m=await page.evaluate(()=>({first:probe.first,coverMs:probe.focusAt-probe.started,filmMs:probe.ended-probe.started,
+    active:document.querySelector('#stage').dataset.v25Opening||null}));
+  // A late first rAF timestamp must never start an already partly-finished
+  // flip. The compositor must show the full 1.30s physical board swing.
+  assert.ok(m.first&&m.coverMs>=1270&&m.filmMs>=MOBILE_DURATION-38&&!m.active,JSON.stringify(m));
+  assert.deepEqual(errors,[]);console.log('PASS cold real clock shows the complete first cover',JSON.stringify(m));await ctx.close();
+}
 async function realClock(b){
   const {ctx,page,errors,ready}=await fixture(b,480,1084,2,'real'),cdp=await ctx.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});let recording=false;
@@ -202,7 +246,7 @@ async function realClock(b){
   });
   await cdp.send('Page.startScreencast',{format:'jpeg',quality:78,maxWidth:480,maxHeight:1084,everyNthFrame:1});
   // Same narrative / spread as the missing tiles in the user's recording.
-  await page.goto(url+'#2KI.9:14');await ready();await page.waitForFunction(()=>probe?.painted?.length===2&&!document.querySelector('.v25-opening-surface'),null,{timeout:60000});
+  await page.goto(url+'#2KI.9:14');await ready();await page.waitForFunction(()=>probe?.painted?.length===1&&!document.querySelector('.v25-opening-surface'),null,{timeout:60000});
   await cdp.send('Page.stopScreencast');assert.deepEqual(errors,[]);
   const diffs=frames.slice(1).map((f,i)=>(f.t-frames[i].t)*1000).sort((a,b)=>a-b);
   const result={frames:frames.length,distinct:hashes.size,p50ms:Math.round(diffs[Math.floor(diffs.length*.5)]),p95ms:Math.round(diffs[Math.floor(diffs.length*.95)]),maxGapMs:Math.round(Math.max(...diffs)),injectedBlockMs:220,emulatedCPU:4};
@@ -214,7 +258,7 @@ async function realClock(b){
   if(out)fs.mkdirSync(out,{recursive:true});
   const b=await chromium.launch({executablePath:process.env.BROWSER_EXE,headless:true});
   try{
-    await manual(b,390,844,3,0);await manual(b,480,1084,2,1);await manual(b,812,420,2,0);await realClock(b);
+    await firstRead(b);await firstClock(b);await manual(b,390,844,3,0);await manual(b,480,1084,2,1);await manual(b,812,420,2,0);await realClock(b);
     const {ctx,page,ready}=await fixture(b,390,844,3,'missing');await page.goto(url+'#JHN.3:16');await ready();
     assert.equal(await page.evaluate(()=>probe.denied),1,'screen-shaped opening canvas really failed');
     assert.equal(await page.locator('.v25-opening-surface,[data-v25-ink-camera]').count(),0);await page.locator('#right-paper>svg[data-pdf]').waitFor();

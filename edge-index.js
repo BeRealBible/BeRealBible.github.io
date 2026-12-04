@@ -169,8 +169,20 @@
       return {...geometry.bounds};
     }
     function update(next={}){
-      if(destroyed)return {...geometry.bounds};state={...state,...next};
-      return paint();
+      if(destroyed)return {...geometry.bounds};
+      const prev=state;state={...state,...next};
+      // The notches are positioned in paper units, not viewport pixels. Boot
+      // lays out, fits, then focuses the SAME spread; don't rebuild fifty
+      // button faces (or wake their mutation observers) at every camera change.
+      if(prev.spread!==state.spread)return paint();
+      if(!!prev.turning!==!!state.turning){
+        root.dataset.turning=String(!!state.turning);
+        for(const el of groupButtons.values())if(!el.hidden)el.disabled=!!state.turning;
+      }
+      if(prev.currentBook!==state.currentBook)for(const item of geometry.groups){
+        markCurrent(groupButtons.get(item.groupIndex+':'+item.side),item.bookIndices.some(current));
+      }
+      return {...geometry.bounds};
     }
     function cutForBook(index){
       if(destroyed)return null;

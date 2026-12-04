@@ -312,7 +312,9 @@
       else if(box.left<viewport.left)track.scrollLeft+=box.left-viewport.left-2;
     }
     function render(){
-      const items=model.list(),active=model.current(),scroll=track.scrollLeft,keep=via==='mouse'?null:shown,how=via;
+      // An empty history cannot be scrolled. On first open even reading its
+      // scrollLeft forces a layout of the newly mounted book and all its ink.
+      const items=model.list(),active=model.current(),scroll=controls.size?track.scrollLeft:0,keep=via==='mouse'?null:shown,how=via;
       const prev=doc.activeElement;let restore=null;
       if(prev)for(const [id,row] of controls)for(const key of ['chip','pin','del','float'])if(prev===row[key])restore=[id,key];
       cancelHold();clearShown();track.replaceChildren();controls=new Map();
@@ -361,7 +363,7 @@
         }
         item.append(chip,pin,del,...(float?[float]:[]));track.appendChild(item);controls.set(e.id,{item,chip,pin,del,float});
       }
-      track.scrollLeft=scroll;undoButton.hidden=track.hidden||!model.canUndo();
+      if(scroll)track.scrollLeft=scroll;undoButton.hidden=track.hidden||!model.canUndo();
       if(keep)reveal(keep,how);
       if(restore)focusControl(...restore);
     }

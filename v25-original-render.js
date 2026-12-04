@@ -76,6 +76,22 @@
     const [l,iw,a,ih]=metricsFor(text,fontSpec),sx=width/iw*f.s,sy=height/ih*f.s,xx=f.ox+x*f.s,yy=f.oy+y*f.s;
     return {text,x:xx,y:yy,w:width*f.s,h:height*f.s,sx,sy,tx:xx+l*sx,ty:yy+a*sy,family,weight,fontSpec,box:w};
   }
+  // Warm only the measured LETTER advances of the neighbouring leaf while
+  // the reader is idle. No DOM, page image, layout or secondary book model.
+  // The caller advances this iterator in bounded idle slices and abandons
+  // it when the reader moves to a different spread.
+  function* warmLeafMetrics(indices){
+    const store=db();if(!store)return;
+    for(const i of indices){
+      const p=store.get(i);if(!p||models.has(i))continue;
+      const tags=store.tags?.(i)||none;
+      for(let j=0;j<p[3].length;j++){
+        const raw=p[3][j],t=tags[j]||store.metaFor?.(i,j)||{},w=folioWord(store,i,j,raw,t)[4];
+        const heading=root.V25HeadingFrames?.classify(store.sha,i,j,raw)??(t.role==='heading'),family=font(w,heading);
+        metricsFor(w,(family===HEADING_FAMILY?'600 ':'')+'100px '+family);yield;
+      }
+    }
+  }
   // Page/column/row membership is taken from the release's existing ink order.
   // Ordinary Song body Han shares one isotropic em. Position, not scale,
   // absorbs fitting, and only within short runs of adjacent source slots.
@@ -287,8 +303,20 @@
     const grd=c.createLinearGradient(0,0,W,0);for(const [n,col] of stock(i))grd.addColorStop(n,col);
     c.fillStyle=grd;c.fillRect(0,0,W,H);layers?.beforeInk?.(c);c.fillStyle=ink;
     if(v){
-      const {f,extraInk}=v;function draw(t){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore()}
-      for(const w of displayWords(v))if(!w.hideHatch&&(!box||w.x+w.w>=box.x-4&&w.x<=box.x+box.w+4&&w.y+w.h>=box.y-4&&w.y<=box.y+box.h+4))draw(w);
+      const {f,extraInk}=v;
+      if(box){
+        // The moving bands own their context. Adjacent glyphs generally use
+        // the same font: don't parse it or save + restore state per glyph.
+        c.save();c.textBaseline='alphabetic';c.textAlign='left';let last='';
+        for(const w of displayWords(v)){
+          if(w.hideHatch||w.x+w.w<box.x-4||w.x>box.x+box.w+4||w.y+w.h<box.y-4||w.y>box.y+box.h+4)continue;
+          if(w.fontSpec!==last){last=w.fontSpec;c.font=last;}
+          c.setTransform(ratio*w.sx,0,0,ratio*w.sy,ratio*(w.tx-box.x),ratio*(w.ty-box.y));c.fillText(w.text,0,0);
+        }
+        c.restore();
+      }else{
+        for(const t of displayWords(v))if(!t.hideHatch){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore();}
+      }
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
     }else paintTitle(c,titleForFace(page,i,books));
     layers?.afterInk?.(c);c.restore();
@@ -409,5 +437,5 @@
     }
     await Promise.all(jobs);invalidate();
   }
-  root.PaperPage={...old,svg,paint,paintImpression,titleForFace,preparePhysicalFonts,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
+  root.PaperPage={...old,svg,paint,paintImpression,titleForFace,preparePhysicalFonts,warmLeafMetrics,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
 })();

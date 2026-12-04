@@ -20,8 +20,8 @@ function probes(){
   watch('V25PaperBlock',api=>{
     const sample=api.riffle,draw=api.drawRiffle;
     api.riffle=(plan,p)=>{const s=sample(plan,p);window.lastCut=p;window.lastStock=s;return s;};
-    api.drawRiffle=(c,plan,state,paint)=>draw(c,plan,window.hideGroup==null?state:
-      {...state,layers:state.layers.filter(l=>l.index!==window.hideGroup)},paint);
+    api.drawRiffle=(c,plan,state,paint,...detail)=>draw(c,plan,window.hideGroup==null?state:
+      {...state,layers:state.layers.filter(l=>l.index!==window.hideGroup)},paint,...detail);
   });
   watch('V25Opening',api=>{const fn=api.play;api.play=o=>{window.block=o.block;window.film=clock();return window.film.use(()=>fn(o));};});
   watch('V25PacketJump',api=>{const fn=api.create;api.create=(...args)=>{const ctrl=fn(...args),start=ctrl.start;
@@ -79,7 +79,7 @@ async function run(b,mobile){
         // There is a moving cover, not a fan: sample its swing rather than
         // waiting for the middle of an imaginary paper transfer.
         for(let ms=0;ms<V25Opening.DURATION*.35;ms+=8)film.tick(8);
-        if(!document.querySelector('#stage').dataset.v25Opening||lastStock.layers.length)throw Error('expected cover only');
+        if(!document.querySelector('#stage').dataset.v25Opening||(window.lastStock?.layers.length||0))throw Error('expected cover only');
         return;
       }
       for(let i=0;i<600&&(window.lastCut??-1)<.50;i++)film.tick(8);

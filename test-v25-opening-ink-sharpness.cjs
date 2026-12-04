@@ -53,26 +53,40 @@ function registered(a,b,r){
         for(const [name,log] of [['paintFace',q.faces],['paintLeaf',q.leaves]]){
           const orig=opts[name];opts[name]=(...args)=>{log.push(args[1]);return orig(...args);};
         }
-        q.step=(ms=16)=>{clock+=ms;const x=frame;frame=null;if(x)isolate(()=>x(clock));};
+        q.step=(ms=16)=>{clock+=ms;const x=frame;frame=null;if(x)isolate(()=>x(clock));
+          if(opts.stage.hasAttribute('data-v25-first-camera'))for(const a of opts.stage.getAnimations({subtree:true})){
+            if(a.id==='v25-first-board'){a.pause();a.currentTime=clock;}
+          }
+        };
         q.control=isolate(()=>play(opts));return q.control;
       };
     }});
   });
   const page=await c.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   const ready=()=>page.waitForFunction(()=>document.documentElement.dataset.ruleLayout==='ready',null,{timeout:90000});
-  await page.goto(entry+'#JHN.3:16');await ready();
-  await page.evaluate(()=>{const k='paper-bible-position-v1',s=PAPER_READER_STORAGE,p=JSON.parse(s.getItem(k));
+  const first=process.env.FIRST_READ_SHARPNESS==='1';
+  if(!first){await page.goto(entry+'#JHN.3:16');await ready();
+    await page.evaluate(()=>{const k='paper-bible-position-v1',s=PAPER_READER_STORAGE,p=JSON.parse(s.getItem(k));
     Object.assign(p,{page:+document.getElementById('stage').dataset.spread+1,centerX:824,centerY:356,zoom:12,focus:'custom'});s.setItem(k,JSON.stringify(p));});
+  }
   await page.emulateMedia({reducedMotion:'no-preference'});await page.goto(entry);await ready();
   const state=await page.evaluate(()=>{const s=document.querySelector('#stage'),r=s.getBoundingClientRect();return {p:inkProbe.pose,offset:[r.left,r.top],android:!!window.PAPER_ANDROID};});
-  const {p,offset}=state;assert.ok(p.scale>1.45&&p.pageSide===1,'real zoomed reading lane restored: '+JSON.stringify(state));
-  const times=[.76*PAPER_FLAT,.94*PAPER_FLAT,PAPER_FLAT,...[.27,.60,.87].map(n=>PAPER_FLAT+(MOBILE_DURATION-PAPER_FLAT)*n)].map(Math.round);
-  const snaps=[];let previous=0;await page.evaluate(()=>{inkProbe.step();inkProbe.step();inkProbe.step();});
+  const {p,offset}=state;assert.ok((first?p.scale>0:p.scale>1.45)&&p.pageSide===1,'real first/restored reading lane: '+JSON.stringify(state));
+  const times=[...(first?[1100]:[]),.76*PAPER_FLAT,.94*PAPER_FLAT,PAPER_FLAT,...[.27,.60,.87].map(n=>PAPER_FLAT+(MOBILE_DURATION-PAPER_FLAT)*n)].map(Math.round);
+  const snaps=[];let previous=0;await page.evaluate(()=>{inkProbe.step(0);inkProbe.step(0);inkProbe.step(0);});
   if(out)fs.mkdirSync(out,{recursive:true});
   for(const t of times){
     await page.evaluate(d=>{for(;d>0;d-=16)inkProbe.step(Math.min(d,16));},t-previous);previous=t;
     assert.ok(await page.evaluate(()=>inkProbe.control.active),'shot is from a moving film, not after cleanup');
-    const f=shot(t,p,true),buf=await page.screenshot({scale:'device'});
+    let f=shot(t,p,true);
+    if(first&&t===1100){
+      // The first cover is still moving, and the startup seam correction
+      // still applies. Compare identical actually presented paper coordinates.
+      const r=await page.locator('#right-paper>svg').boundingBox(),s=r.width/480;
+      assert.ok(Math.abs(s-f.scale)<.06,'seam follows the expected camera');
+      f={...f,scale:s,x:r.x-offset[0]-s*480,y:r.y-offset[1]};
+    }
+    const buf=await page.screenshot({scale:'device'});
     snaps.push({t,f,buf});if(out)fs.writeFileSync(path.join(out,t+'-moving.png'),buf);
   }
   const paints=await page.evaluate(()=>{const q=inkProbe;q.control.finish();return {faces:q.faces,leaves:q.leaves};});

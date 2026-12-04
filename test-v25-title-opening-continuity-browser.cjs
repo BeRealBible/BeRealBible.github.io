@@ -14,7 +14,8 @@ function clock(){
         window.cancelAnimationFrame=n=>n<0?q.delete(n):caf.call(window,n);
         try{return fn();}finally{window.requestAnimationFrame=raf;window.cancelAnimationFrame=caf;}}
       const ctrl=owned(()=>original(o));
-      function frame(t){const batch=[...q.values()];q.clear();owned(()=>batch.forEach(cb=>cb(t)));}
+      function frame(t){const batch=[...q.values()];q.clear();owned(()=>batch.forEach(cb=>cb(t)));
+        for(const a of o.stage.getAnimations({subtree:true}))if(a.id==='v25-first-board'){a.pause();a.currentTime=t;}}
       for(let i=0;i<4;i++)frame(0);
       const mobile=o.mobile??o.layoutZoom,shot=t=>api.shot(t,o.pose,mobile);
       const mid=Array.from({length:Math.ceil(api.PAPER_FLAT/4)},(_,i)=>i*4).find(t=>Math.cos(shot(t).coverAngle*Math.PI/180)>=.7);

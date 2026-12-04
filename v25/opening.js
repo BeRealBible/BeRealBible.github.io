@@ -132,8 +132,150 @@
       c.restore();
     }
   }
-  const MAX_PIXELS=900000,MAX_STEP=34;
+  const MAX_PIXELS=620000,MAX_STEP=34;
+  // First read (Genesis 1:1): there is no moving paper stock. Use two tiny
+  // rigid sprites for the outside/inside of that ONE board. Paint them once,
+  // then only transform them; never clear/repaint a full-screen film.
+  function playFirstSurface(stage,book,pose,motion,paintFace){
+    const doc=stage.ownerDocument,win=doc.defaultView,shared=win.V25OpeningCover,stock=win.V25PaperBlock,art=shared?.face();
+    const svg=book.querySelector('#left-paper>svg[data-pdf]');
+    if(!art||!svg||typeof paintFace!=='function')return;
+    const view=doc.createElement('div'),world=doc.createElement('div'),mask=doc.createElement('i'),sprites=[];
+    const live=stock.readerCamera(book),capture={capture:true,passive:false};
+    let frame,active=true,t=0,prev=null,seam,density,outer,inner,side=null,revealed=false,focused=false,prepared=false,arm=0;
+    const tracks=[];
+    view.className='v25-opening-surface v25-first-film';view.setAttribute('aria-hidden','true');view.append(world);
+    function sprite(x,y,w,h,d,origin,paint){
+      const c=doc.createElement('canvas');sprites.push(c);c.width=Math.ceil(w*d);c.height=Math.ceil(h*d);
+      Object.assign(c.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',transformOrigin:origin});
+      const ctx=c.getContext('2d');if(!ctx)throw Error('no board surface');
+      ctx.scale(c.width/w,c.height/h);paint(ctx);world.append(c);return c;
+    }
+    function measure(){
+      const f=shot(0,pose,true),closed=SPINE+(pose.right-960)*.12+8;
+      seam=shared.correction({x:f.x+SPINE*f.scale,y:f.y-6*f.scale,w:closed*f.scale,h:(HEIGHT+16)*f.scale},shared.initialRect(stage));
+      density=Math.max(pose.scale,shot(PAPER_FLAT,pose,true).scale);
+    }
+    function finish(){
+      if(!active)return;active=false;win.cancelAnimationFrame(frame);live.release();
+      for(const a of tracks)a.cancel();tracks.length=0;delete stage.dataset.v25FirstCamera;
+      delete stage.dataset.v25FirstFilm;delete stage.dataset.v25Opening;view.remove();
+      for(const name of ['pointerdown','wheel','keydown'])win.removeEventListener(name,skip,true);
+      doc.removeEventListener('visibilitychange',finish);win.removeEventListener('pagehide',finish);motion.removeEventListener?.('change',finish);
+      for(const c of sprites){c.removeEventListener('contextlost',finish);c.width=c.height=0;}
+    }
+    function skip(e){
+      if(e.type!=='keydown'&&stage.contains(e.target)){shared.holdTouch?.(e);e.preventDefault();e.stopImmediatePropagation();}finish();
+    }
+    // Sample the same continuous camera/hinge as the ordinary film just
+    // once. Native transform/opacity animations have a common document
+    // clock and keep compositing when JS is busy loading the reader. No
+    // per-frame custom-property / style mutation on the large text tree.
+    function launch(){
+      for(const a of tracks)a.play();
+      // A rAF timestamp refers to the START of its render opportunity.
+      // During cold boot it can already be hundreds of ms old by the time
+      // this callback is reached. Never skip that much of the real cover.
+      const start=win.performance.now()-t;for(const a of tracks)a.startTime=start;
+    }
+    function nativeFilm(warm=false){
+      if(!world.animate)return false;
+      const total=MOBILE_DURATION,edge=LID_START+LID_TRAVEL/2,flat=LID_START+LID_TRAVEL;
+      const times=new Set([0,LID_START,LID_START+30,edge,flat,PAPER_FLAT,total]);
+      for(let ms=40;ms<total;ms+=40)times.add(ms);
+      const ts=[...times].sort((a,b)=>a-b),worldFrames=[],bookFrames=[],frontFrames=[],insideFrames=[],maskFrames=[];
+      const matrix=(a,b,d,x,y)=>`matrix(${a},${b},0,${d},${x},${y})`;
+      for(const ms of ts){
+        const f=shot(ms,pose,true),keep=1-f.coverOpen,sx=mix(1,seam.sx,keep),sy=mix(1,seam.sy,keep);
+        const x=f.x*sx+seam.x*keep,y=f.y*sy+seam.y*keep,ax=f.scale*sx,ay=f.scale*sy,offset=ms/total;
+        worldFrames.push({offset,transform:matrix(ax,0,ay,x,y)});
+        bookFrames.push({offset,transform:matrix(ax/density,0,ay/density,x/density,y/density),opacity:clamp((ms-LID_START)/30)});
+        const cos=Math.cos(f.coverAngle*Math.PI/180),sin=Math.sin(f.coverAngle*Math.PI/180);
+        frontFrames.push({offset,transform:matrix(Math.max(.0001,-cos),-sin*.038,1,0,0),opacity:ms<edge?1:0});
+        insideFrames.push({offset,transform:'scaleX('+Math.max(.0001,cos)+')',opacity:ms<=edge?0:1});
+        maskFrames.push({offset,transform:'translateX('+((pose.right-960)*f.rightEdge+8)+'px)'});
+      }
+      try{
+        for(const a of tracks)a.cancel();tracks.length=0;live.release();
+        stage.dataset.v25FirstCamera='';stage.dataset.v25FirstFilm='open';
+        book.style.setProperty('--v25-ink-zoom',String(density));inner.style.visibility=outer.style.visibility='visible';
+        for(const [el,keys] of [[world,worldFrames],[book,bookFrames],[outer,frontFrames],[inner,insideFrames],[mask,maskFrames]]){
+          const a=el.animate(keys,{duration:total,fill:'both'});a.id='v25-first-board';tracks.push(a);a.pause();a.currentTime=t;
+        }
+        // Submit the fixed initial sprites before their clock leaves zero.
+        // This is preparation for actual presentation, not a timed hold.
+        if(warm)arm=2;else launch();return true;
+      }catch{
+        for(const a of tracks)a.cancel();tracks.length=0;delete stage.dataset.v25FirstCamera;
+        book.style.removeProperty('--v25-ink-zoom');side=null;return false;
+      }
+    }
+    function draw(){
+      const f=shot(t,pose,true),keep=1-f.coverOpen,sx=mix(1,seam.sx,keep),sy=mix(1,seam.sy,keep);
+      const x=f.x*sx+seam.x*keep,y=f.y*sy+seam.y*keep,ax=f.scale*sx,ay=f.scale*sy;
+      if(f.coverOpen>0){
+        if(!revealed){stage.dataset.v25FirstFilm='open';revealed=true;}
+        live.move(x,y,ax,ay,density);
+      }
+      if(f.coverAngle===0){
+        if(!focused){focused=true;stage.dataset.v25Opening='focus';view.style.display='none';delete stage.dataset.v25FirstFilm;}
+        return;
+      }
+      const cs=Math.cos(f.coverAngle*Math.PI/180),inside=cs>=0;
+      world.style.transform=`matrix(${ax},0,0,${ay},${x},${y})`;
+      if(side!==inside){
+        side=inside;outer.style.visibility=inside?'hidden':'visible';if(inner)inner.style.visibility=inside?'visible':'hidden';
+      }
+      if(inside&&inner)inner.style.transform='scaleX('+cs+')';
+      else outer.style.transform=`matrix(${-cs},${-Math.sin(f.coverAngle*Math.PI/180)*.038},0,1,0,0)`;
+      mask.style.transform='translateX('+((pose.right-960)*f.rightEdge+8)+'px)';
+    }
+    function step(now){
+      if(!active)return;
+      try{
+        if(!prepared){
+          const left=pose.left-6,w=SPINE-left,h=HEIGHT+16,d=Math.min(1.75,Math.max(1,pose.w/SPINE*(win.devicePixelRatio||1)));
+          // The mobile first spread's verso is the printed Old Testament
+          // title. Preserve actual type and any existing marks on this sheet.
+          const face=stock.texture(doc,d,(c,d)=>paintFace(c,0,d,{beforeInk:p=>drawMarks(p,svg,false),afterInk:p=>drawMarks(p,svg,true)}));
+          try{inner=sprite(left,-6,w,h,d,'100% 6px',c=>{
+            c.fillStyle='#594334';c.fillRect(0,0,w,h);
+            const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,'#c2b397');g.addColorStop(.55,'#cbbca1');g.addColorStop(1,'#ad9978');
+            c.fillStyle=g;c.fillRect(4,5,w-8,h-11);c.drawImage(face,-left,6,SPINE,HEIGHT);
+          });}finally{stock.releaseTexture(face);}
+          inner.style.visibility='hidden';inner.addEventListener('contextlost',finish);prepared=true;
+          nativeFilm(true);
+        }else if(tracks.length){
+          // This callback only retires the board and restores reading;
+          // it never drives a transform. The GPU clock is independent.
+          if(arm){if(--arm===0)launch();}else t=Math.max(0,Number(tracks[1].currentTime)||0);
+          if(!focused&&t>=LID_START+LID_TRAVEL){
+            focused=true;stage.dataset.v25Opening='focus';view.style.display='none';delete stage.dataset.v25FirstFilm;
+          }
+          // The engine can return a fractional tick immediately below our
+          // JS duration forever once a fill:'both' animation has finished.
+          if(tracks[1].playState==='finished'||t>=MOBILE_DURATION-.02){frame=win.requestAnimationFrame(finish);return;}
+        }else{
+          if(prev!==null)t+=Math.min(MAX_STEP,Math.max(0,now-prev));prev=now;
+          if(t>=MOBILE_DURATION){t=MOBILE_DURATION;draw();frame=win.requestAnimationFrame(finish);return;}draw();
+        }
+        frame=win.requestAnimationFrame(step);
+      }catch{finish();}
+    }
+    try{
+      measure();world.append(mask);outer=sprite(SPINE,-6,SPINE+(pose.right-960)*.12+8,HEIGHT+16,1,'0 6px',c=>c.drawImage(art,0,0,SPINE+(pose.right-960)*.12+8,HEIGHT+16));
+      outer.addEventListener('contextlost',finish);stage.dataset.v25Opening='surface';stage.dataset.v25FirstFilm='closed';
+      stage.append(view);draw();shared.handoff();
+      for(const name of ['pointerdown','wheel','keydown'])win.addEventListener(name,skip,capture);
+      doc.addEventListener('visibilitychange',finish);win.addEventListener('pagehide',finish);motion.addEventListener?.('change',finish);
+      frame=win.requestAnimationFrame(step);
+    }catch{finish();return;}
+    return {finish,get active(){return active;},reframe(next){if(active){try{
+      pose=next;measure();if(tracks.length){if(nativeFilm(!!arm)&&focused)delete stage.dataset.v25FirstFilm;}else draw();
+    }catch{finish();}}}};
+  }
   function playSurface(stage,book,pose,motion,paintFace,block,paintLeaf){
+    if(!block.movingSheets)return playFirstSurface(stage,book,pose,motion,paintFace);
     const doc=stage.ownerDocument,win=doc.defaultView;
     const originals=['#left-paper','#right-paper'].map(s=>book.querySelector(s+'>svg[data-pdf]'));
     if(typeof paintFace!=='function'||originals.some(n=>!n))return;
@@ -151,7 +293,7 @@
       return impressions.get(i);
     }
     const live=stock.readerCamera(book);
-    let ctx,frame,active=true,ready=0,t=0,prev=null,rx,ry,seam,prepared=false,density;
+    let ctx,frame,active=true,ready=0,t=0,prev=null,rx,ry,seam,prepared=false,density,focusOnly=false;
     // Small, fixed budget independent of print zoom and phone DPR.
     function size(){
       const ratio=Math.min(win.devicePixelRatio||1,2,Math.sqrt(MAX_PIXELS/(pose.w*pose.h)));
@@ -167,6 +309,7 @@
       doc.removeEventListener('visibilitychange',finish);win.removeEventListener('pagehide',finish);
       motion.removeEventListener?.('change',finish);view.removeEventListener('contextlost',finish);
       for(const c of all){c.width=0;c.height=0;}
+      for(const face of faces)if(face)stock.releaseTexture(face);
       for(const image of impressions.values())stock.releaseTexture(image);impressions.clear();
     }
     function skip(e){
@@ -204,17 +347,22 @@
     }
     function draw(){
       const f=shot(t,pose,true),ca=Math.cos(f.coverAngle*Math.PI/180);
-      density=Math.max(pose.scale,shot(PAPER_FLAT,pose,true).scale);
+      density??=Math.max(pose.scale,shot(PAPER_FLAT,pose,true).scale);
       const keep=1-f.coverOpen,sx=mix(1,seam.sx,keep),sy=mix(1,seam.sy,keep);
-      if(f.coverOpen>0&&prepared){
+      const flat=f.coverAngle===0&&(!block.movingSheets||f.paperAngle===0);
+      const leaves=flat?null:stock.riffle(block,1-f.paperAngle/180);
+      // A sheet that has not lifted is opaque and covers the ENTIRE right
+      // page. Don't move/repaint the hidden vector spread until a corner of
+      // that target can actually be seen. Genesis has no such sheets.
+      const exposesInk=!leaves?.waiting;
+      if(f.coverOpen>0&&prepared&&exposesInk){
         live.move(f.x*sx+seam.x*keep,f.y*sy+seam.y*keep,f.scale*sx,f.scale*sy,density);
         // No painted leaf remains in front. Show the original, fully typeset
         // pages throughout the approach, not a bitmap dissolved at the end.
-        if(f.coverAngle===0&&(!block.movingSheets||f.paperAngle===0)){
-          stage.dataset.v25Opening='focus';view.style.display='none';return;
+        if(flat){
+          if(!focusOnly){focusOnly=true;stage.dataset.v25Opening='focus';view.style.display='none';}return;
         }
       }
-      const leaves=stock.riffle(block,1-f.paperAngle/180);
       ctx.setTransform(rx,0,0,ry,0,0);
       ctx.fillStyle='#e8e1d4';ctx.fillRect(0,0,pose.w,pose.h);
       ctx.transform(sx,0,0,sy,seam.x*keep,seam.y*keep);
@@ -234,8 +382,7 @@
         // The right destination is already flat and in register underneath.
         // Keep the opening's very short stack fade, then use an aperture.
         // All airborne paper, shadows and the board still occlude it in order.
-        if(f.coverOpen<.035)ctx.drawImage(faces[1],SPINE,0,SPINE,HEIGHT);
-        else ctx.clearRect(SPINE,0,SPINE,HEIGHT);
+        if(exposesInk)ctx.clearRect(SPINE,0,SPINE,HEIGHT);
         if(ca>0){ctx.save();ctx.translate(SPINE,0);ctx.scale(ca,1);
           board(pose.left-SPINE-6,-6,SPINE-pose.left+7,HEIGHT+16,false);ctx.restore();}
         if(leaves.leftSheets)edge('left',leaves.leftSheets/block.movingSheets);
@@ -243,7 +390,7 @@
           ctx.drawImage(faces[0],-SPINE,0,SPINE,HEIGHT);ctx.restore();}
         stock.drawRiffle(ctx,block,leaves,(ctx,back,l,lo,hi)=>{
           stock.strip(ctx,impression(back?l.backPage:l.frontPage),lo,hi);
-        });
+        },4);
         if(ca>0&&leaves.progress>.5){const g=ctx.createLinearGradient(SPINE-14,0,SPINE+15,0);
           g.addColorStop(0,'#59472d00');g.addColorStop(.48,'#634b2e40');g.addColorStop(.53,'#634b2e38');g.addColorStop(1,'#42301800');
           ctx.fillStyle=g;ctx.fillRect(SPINE-14,0,29,HEIGHT);}
@@ -256,9 +403,12 @@
       if(!active)return;
       try{
         if(ready<2){
-          const side=ready++,c=make(),d=Math.min(1.55,Math.max(1,pose.scale*rx));
-          c.width=Math.ceil(SPINE*d);c.height=Math.ceil(HEIGHT*d);faces[side]=c;
-          paintFace(c,side,d,{beforeInk:p=>drawMarks(p,originals[side],false),afterInk:p=>drawMarks(p,originals[side],true)});
+          const side=ready++,d=Math.min(1.55,Math.max(1,pose.scale*rx));
+          // As with the intermediate faces, freeze the result. Sampling a
+          // recording canvas in a bent strip must not replay its glyphs.
+          // The right face is never airborne: the aperture exposes that
+          // exact live page. Don't lay out/raster its glyphs a second time.
+          if(side===0)faces[side]=stock.texture(doc,d,(c,d)=>paintFace(c,side,d,{beforeInk:p=>drawMarks(p,originals[side],false),afterInk:p=>drawMarks(p,originals[side],true)}));
           prepareEdge(side?'right':'left');
           if(ready===2)prepared=true;
         }else{
@@ -279,7 +429,7 @@
       view.addEventListener('contextlost',finish);frame=win.requestAnimationFrame(step);
     }catch{finish();return;}
     return {finish,get active(){return active;},reframe(next){if(active){
-      try{const resized=next.w!==pose.w||next.h!==pose.h;pose=next;if(resized)size();draw();}catch{finish();}}}};
+      try{const resized=next.w!==pose.w||next.h!==pose.h;pose=next;density=undefined;if(resized)size();draw();}catch{finish();}}}};
   }
   const started=new WeakSet();
   function play({stage,book,pose,layoutZoom=false,mobile=layoutZoom,paintFace,paintLeaf,block}){
