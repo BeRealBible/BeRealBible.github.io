@@ -287,6 +287,7 @@
     // Earlier layers are small, non-interactive impressions of their own
     // pages. Never clone the SVG or allocate an element per physical sheet.
     const transient=[],layers=B.riffle(block,0).layers,images=new Map();
+    if(!layers.length)leaf.setAttribute('data-v25-pastedown','');
     const add=(tag,cls,parent)=>{
       const el=doc.createElement(tag);el.className=cls;el.setAttribute('aria-hidden','true');
       parent.appendChild(el);transient.push(el);return el;
@@ -296,7 +297,7 @@
       add('i','v25-block-rim v25-block-fore',plane);add('i','v25-block-rim v25-block-foot',plane);
       return add('canvas',plane===leaf?'v25-riffle-live-back':'v25-riffle-ink',plane);
     });
-    const beds=['left','right'].map(side=>add('i','v25-riffle-bed v25-riffle-bed-'+side,volume));
+    const beds=(layers.length?['left','right']:[]).map(side=>add('i','v25-riffle-bed v25-riffle-bed-'+side,volume));
     const rightFoot=find('#right-paper-edges');
     function impression(i,pageNumber){
       const c=sheets[i];if(!paintLeaf||images.get(c)===pageNumber)return;
@@ -320,7 +321,7 @@
       // The existing desktop camera does not move while only the board lifts.
       const keep=1-ease(clamp((elapsed-DESKTOP_APPROACH)/(DURATION-DESKTOP_APPROACH)));
       const adjust=seam&&keep?`translate(${seam.x*keep}px,${seam.y*keep}px) scale(${mix(1,seam.sx,keep)},${mix(1,seam.sy,keep)}) `:'';
-      const next=adjust+`translate(${f.x.toFixed(4)}px,${f.y.toFixed(4)}px) scale(${f.scale.toFixed(7)})`;
+      const next=elapsed>=duration?readerTransform:adjust+`translate(${f.x.toFixed(4)}px,${f.y.toFixed(4)}px) scale(${f.scale.toFixed(7)})`;
       if(next!==camera){book.style.transform=next;camera=next;}
       if(surfaceFlat)return;
       const opening=1-f.paperAngle/180,r=B.riffle(block,opening),n=r.layers.length,last=n-1;
@@ -342,6 +343,7 @@
         set(plane,'plane-z',String(active?4+(p<.5?last-i:i):2));
         set(plane,'cut-depth',(active?l.depth*bend:0).toFixed(4)+'px');
         if(i===last){
+          if(paper.hasAttribute('data-v25-curled')!==(bend>.005))paper.toggleAttribute('data-v25-curled',bend>.005);
           set(paper,'bend',bend.toFixed(3));set(paper,'paper-curve',paperOutline(bend));
           set(leaf,'back-curve',paperOutline(bend,true));
           if(exposed&&p<.5&&f.coverOpen>0)impression(i,l.frontPage);
@@ -353,16 +355,16 @@
         }
       }
       if(!n){
-        // No intervening sheet: uncover the left endpaper with the board's
-        // footprint, rather than inventing an airborne leaf.
-        const visible=Math.max(0,Math.cos(f.coverAngle*Math.PI/180));
-        set(leaf,'paper-angle','0deg');set(leaf,'paper-lift','0px');set(leaf,'paper-skew','0deg');
-        set(leaf,'empty-clip',visible<1?'inset(0 0 0 '+((1-visible)*100).toFixed(3)+'%)':'none');
+        // The pastedown is the actual opaque title-page SVG riding on the
+        // inside of the front cover. It shares the board's hinge (no separate
+        // sheet transfer) and is never painted backwards over Genesis.
+        set(leaf,'paper-angle',f.coverAngle.toFixed(3)+'deg');set(leaf,'paper-lift',f.coverLift.toFixed(3)+'px');
+        set(leaf,'paper-skew','0deg');set(leaf,'plane-visible',f.coverAngle<90?'visible':'hidden');
       }
       // Stationary depth belongs to the beds, never duplicated on a flying
       // layer. Hand off to the reader's exact foot outline as the fan rests.
-      const blend=ease(clamp((opening-.90)/.10)),reveal=ease(clamp(f.coverOpen/.06));
-      for(let i=0;i<2;i++){
+      const blend=n?ease(clamp((opening-.90)/.10)):1,reveal=ease(clamp(f.coverOpen/.06));
+      for(let i=0;i<beds.length;i++){
         set(beds[i],'stock-depth',(i?r.rightDepth:r.leftDepth).toFixed(4)+'px');
         set(beds[i],'bed-opacity',String((1-blend)*reveal));
       }
@@ -376,7 +378,14 @@
       set(back,'right-edge',f.rightEdge.toFixed(4));
       set(left,'left-cuts',(n?leftEdge>.001:f.coverOpen===1)?'visible':'hidden');
       set(right,'right-cuts',f.cuts>0?'visible':'hidden');
-      surfaceFlat=f.paperAngle===0&&f.coverAngle===0;
+      surfaceFlat=f.coverAngle===0&&(!n||f.paperAngle===0);
+      if(surfaceFlat){
+        // Only the camera is moving now. Drop the 3-D compositing context
+        // immediately: do not zoom a previously rasterised miniature of the
+        // stationary right page and sharpen it only on the cleanup frame.
+        stage.dataset.v25Opening='focus';
+        transient.forEach(el=>{el.style.display='none';});
+      }
     };
     let frame,previous,elapsed=0,active=true;
     const capture={capture:true,passive:false};
@@ -392,6 +401,7 @@
       if(!active)return;
       active=false;win.cancelAnimationFrame(frame);
       delete stage.dataset.v25Opening;transient.forEach(el=>el.remove());
+      leaf.removeAttribute('data-v25-pastedown');paper.removeAttribute('data-v25-curled');
       sheets.forEach(c=>{c.width=c.height=0;});images.clear();
       front?.remove();if(front)delete binding.querySelector('.v25-binding-title').dataset.sharedFace;
       book.style.transform=readerTransform;

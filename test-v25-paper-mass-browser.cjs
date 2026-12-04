@@ -75,6 +75,13 @@ async function run(b,mobile){
     await pg.goto('https://reader.test/index.html?v=index-25#'+code+'.'+ch+':1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
     if(process.env.OPENING_ASSET_ROOT)legacyApk=await pg.evaluate(()=>window.PAPER_ANDROID===true&&BIBLE_DATA.readingFirstSpread==null);
     await pg.evaluate(()=>{for(let i=0;i<4;i++)film.tick(0);
+      if(window.block.movingSheets===0){
+        // There is a moving cover, not a fan: sample its swing rather than
+        // waiting for the middle of an imaginary paper transfer.
+        for(let ms=0;ms<V25Opening.DURATION*.35;ms+=8)film.tick(8);
+        if(!document.querySelector('#stage').dataset.v25Opening||lastStock.layers.length)throw Error('expected cover only');
+        return;
+      }
       for(let i=0;i<600&&(window.lastCut??-1)<.50;i++)film.tick(8);
       if(Math.abs(lastCut-.5)>.012)throw Error('did not hold middle opening frame: '+lastCut);});
     if(code==='GEN'&&ch===1&&!legacyApk){

@@ -29,6 +29,7 @@
 
 .stage[data-v25-opening="transform"] #book{pointer-events:none;will-change:auto}
 .stage[data-v25-opening="transform"] #book *{pointer-events:none!important}
+.stage[data-v25-opening="focus"] #book,.stage[data-v25-opening="focus"] #book *{pointer-events:none!important}
 .stage[data-v25-opening="transform"] #book-volume{
   perspective:2900px;perspective-origin:480px 352px;
 }
@@ -38,7 +39,6 @@
   transform:translateZ(var(--v25-open-paper-lift)) rotateY(var(--v25-open-paper-angle))
     skewY(var(--v25-open-paper-skew));
 }
-.stage[data-v25-opening="transform"] #left-half{clip-path:var(--v25-open-empty-clip,none)}
 .stage[data-v25-opening="transform"] #left-half::before{
   /* The back of the following paper packet, not a second printed face. */
   content:"";position:absolute;inset:0;border-radius:0 3px 3px 0;
@@ -50,20 +50,23 @@
     linear-gradient(174deg,#f8f0dc,#efe2c6);
   box-shadow:inset 0 -2px 1px #b09a734e,inset 0 1px 0 #fff8e4;
 }
+.stage[data-v25-opening="transform"] #left-half[data-v25-pastedown]::before{content:none}
 .stage[data-v25-opening="transform"] #left-paper{
   box-shadow:none;
 }
-.stage[data-v25-opening="transform"] #left-paper::before{
+.stage[data-v25-opening="transform"] #left-paper[data-v25-curled]::before{
   /* Curve only the substrate, not a clip over the thousands of live ink
      elements. The bottom layer matches the printed leaf when it lies flat. */
   content:"";pointer-events:none;position:absolute;inset:0;
-  clip-path:var(--v25-open-paper-curve);
+  clip-path:var(--v25-open-paper-curve,none);
   background:
-    linear-gradient(100deg,rgb(121 97 61 / calc(var(--v25-open-bend) * .09)),transparent 25%,transparent 82%,rgb(110 85 53 / calc(var(--v25-open-bend) * .12))),
+    linear-gradient(100deg,rgb(121 97 61 / calc(var(--v25-open-bend,0) * .09)),transparent 25%,transparent 82%,rgb(110 85 53 / calc(var(--v25-open-bend,0) * .12))),
     linear-gradient(90deg,#f9f6eb,#fffef5 10%,#fffdf1 91%,#dcd5bf);
 }
 .stage[data-v25-opening="transform"] #left-paper>svg{position:relative}
-.stage[data-v25-opening="transform"] #left-paper>svg>rect[fill^="url(#paper-"]{visibility:hidden}
+/* Only a genuinely bent leaf substitutes a curved substrate. Resting or
+   cover-bound ink always travels on its own opaque, original SVG stock. */
+.stage[data-v25-opening="transform"] #left-paper[data-v25-curled]>svg>rect[fill^="url(#paper-"]{visibility:hidden}
 .stage[data-v25-opening="transform"] #edge-index-host,
 .stage[data-v25-opening="transform"] .edge-index{transform-style:preserve-3d;isolation:auto}
 .stage[data-v25-opening="transform"] .edge-index__leaf{display:block;position:absolute;inset:0}
