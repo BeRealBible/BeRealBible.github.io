@@ -1,6 +1,7 @@
 'use strict';
 // node test-v25-search-return-browser.cjs [asset directory | production URL]
-// Real windows and the real reader; fulfill provider navigations locally.
+// Real windows and the real reader. Mock all RPCs and search-result pages,
+// including in production mode. Only same-origin static assets may go out.
 // No personal drafts, live provider queries, cloud accounts or clipboard.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),http=require('node:http'),path=require('node:path');
@@ -19,27 +20,31 @@ async function fixture(){
 }
 async function run(browser,entry,width,kind){
   const mobile=width===390,ctx=await browser.newContext({viewport:{width,height:840},hasTouch:mobile,isMobile:mobile,reducedMotion:'reduce',serviceWorkers:'block'});
-  const url=new URL(entry),calls=[],errors=[],inboxAttempts=new Set(),unsafeSiteRequests=[];
-  const toInbox=req=>/\/paper_v25_submit_question\/?$/i.test(new URL(req.url()).pathname);
-  ctx.on('request',req=>{if(toInbox(req))inboxAttempts.add(req);});
+  const url=new URL(entry),calls=[],errors=[],inbox=[],unsafeSiteRequests=[];
+  const official=url.origin==='https://berealbible.github.io',rpc='https://hynbvjhzzavlyavhymva.supabase.co/rest/v1/rpc/paper_v25_submit_question';
+  const cors={'access-control-allow-origin':url.origin,'access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'apikey,content-type'};
   try{
     await ctx.route('**/*',r=>{
       const req=r.request(),u=new URL(req.url());
-      // This test is also run against Pages: abort before transmission, and
-      // FAIL even for an attempted inbox call (including CORS preflight).
-      if(toInbox(req)){inboxAttempts.add(req);return r.abort();}
+      // Do not continue, fetch, or forward ANY RPC/preflight to the real server.
+      if(u.href===rpc){
+        if(req.method()==='OPTIONS')return r.fulfill({status:204,headers:cors});
+        if(req.method()!=='POST'){unsafeSiteRequests.push('unexpected RPC method');return r.abort();}
+        inbox.push(req.postDataJSON());return r.fulfill({status:204,headers:cors});
+      }
       if(u.origin===url.origin){
         // Only public reader assets can go to the server, never a question.
         // The two external result navigations below are fixtures as before.
         let location;try{location=decodeURIComponent(u.pathname)+' '+[...u.searchParams.values()].join(' ');}catch{location=u.href;}
-        if(!['GET','HEAD'].includes(req.method())||/\/(?:rest|functions)\/v1\//.test(u.pathname)||
+        if(!['GET','HEAD'].includes(req.method())||/\/(?:rest|functions|auth)\/v1\//.test(u.pathname)||
+          !(u.pathname===url.pathname||/\.(?:html?|js|css|json|woff2?|ttf|svg|webp|png|jpe?g|ico|bin|wasm|gz)$/i.test(u.pathname))||
           draft.split('\n').some(line=>location.includes(line))||u.searchParams.has('q')||u.searchParams.has('query')){
           unsafeSiteRequests.push(req.method());return r.abort();}
         return r.continue();
       }
-      if(['www.google.com','metaso.cn'].includes(u.hostname)&&req.isNavigationRequest()){
+      if(['www.google.com','metaso.cn'].includes(u.hostname)&&req.isNavigationRequest()&&req.method()==='GET'){
         calls.push(u.hostname);return r.fulfill({contentType:'text/html',body:'<title>Fixture search result</title>'});}
-      return r.abort();
+      unsafeSiteRequests.push('unexpected network destination or method');return r.abort();
     });
     const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{try{localStorage.setItem('paper:v25:first-guide:1','seen');}catch{}});
@@ -62,15 +67,17 @@ async function run(browser,entry,width,kind){
     await hold();await search.waitFor();await away();assert.equal(await search.count(),0,'ordinary selection still clears');
     await hold();await search.click();
     const form=page.getByRole('search',{name:'搜索所选经文'}),field=form.locator('textarea'),picker=form.locator('.paper-engine-trigger');
-    const only=form.getByRole('button',{name:'仅搜索',exact:true}),share=form.getByRole('button',{name:'提交给本站并搜索',exact:true});
-    const inboxMode=await only.count()===1;
-    if(inboxMode){assert.ok(await share.isVisible());assert.equal(await only.getAttribute('type'),'submit');}
-    else assert.equal(await share.count(),0,'never fall back to a site-submission button');
-    await field.fill(draft);assert.equal(calls.length,0);
+    assert.equal(await form.locator('.paper-search-actions button').count(),3,'only one action, cancel and engine menu');
+    assert.equal(await form.locator('.paper-engine-split button[type=submit]').count(),1);
+    assert.doesNotMatch(await form.innerText(),/提交给本站并搜索|仅搜索|完整问题将保存|用于整理读者关心的问题/);
+    const inboxMode=await form.locator('.paper-search-caption-note').count()===1;
+    if(official)assert.ok(inboxMode,'public root must show the new single-action release, not a legacy or disabled fallback');
+    if(inboxMode)assert.equal(await form.locator('.paper-search-caption-note').innerText(),'搜索时本站保存问题原文');
+    await field.fill(draft);assert.equal(calls.length,0);assert.equal(inbox.length,0);
     await field.evaluate(el=>window.__returnProbe=el); // prove same live form, not just matching text
     const urlAtStart=page.url(),book=await page.locator('#stage').getAttribute('data-spread');
     async function submit(name,host,first){
-      const action=inboxMode?only:form.getByRole('button',{name,exact:true});
+      const action=form.getByRole('button',{name,exact:true});
       if(inboxMode)assert.ok((await picker.getAttribute('aria-label')).includes(host==='www.google.com'?'Google':'秘塔'));
       const promise=ctx.waitForEvent('page',{timeout:10000});
       await action.click();const result=await promise;
@@ -82,7 +89,8 @@ async function run(browser,entry,width,kind){
       assert.equal(page.url(),urlAtStart);assert.equal(await page.locator('#stage').getAttribute('data-spread'),book);
       assert.ok(await form.isVisible());assert.equal(await field.inputValue(),draft);
       assert.ok(await field.evaluate(el=>el===window.__returnProbe));assert.ok(await action.isVisible());
-      assert.equal(inboxAttempts.size,0,'external-only search attempted a site inbox request');
+      if(inboxMode){assert.equal(inbox.length,1);assert.deepEqual(Object.keys(inbox[0]).sort(),['question_text','submission_id']);assert.equal(inbox[0].question_text,draft);}
+      else assert.equal(inbox.length,0);
       if(first&&evidence)await page.screenshot({path:path.join(evidence,width+'-'+kind+'-return.png')});return q;
     }
     const a=await submit('Google 搜索','www.google.com',true);await picker.click();const menu=page.getByRole('menu',{name:'提问引擎'});
@@ -91,9 +99,9 @@ async function run(browser,entry,width,kind){
     await form.getByRole('button',{name:'取消',exact:true}).click();await form.waitFor({state:'detached'});
     await away();assert.equal(await form.count(),0);assert.equal(ctx.pages().length,1);assert.deepEqual(calls,['www.google.com','metaso.cn']);assert.deepEqual(errors,[]);
     await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
-    assert.equal(inboxAttempts.size,0,'an inbox request was attempted during this external-search-only regression');
+    assert.equal(inbox.length,inboxMode?1:0,'changing engine with the unchanged question must not duplicate the submission');
     assert.deepEqual(unsafeSiteRequests,[],'the public site must receive only safe, read-only asset requests');
-    return {width,kind,searchMode:inboxMode?'仅搜索':'旧引擎按钮',inboxAttempts:inboxAttempts.size,actualExternalWindows:calls,retainedQuoteAndDraft:true,explicitCancel:true,androidHost:await page.evaluate(()=>!!window.PAPER_ANDROID)};
+    return {width,kind,searchMode:inboxMode?'原引擎单按钮+私有收件':'原引擎单按钮',locallyInterceptedPosts:inbox.length,actualExternalWindows:calls,retainedQuoteAndDraft:true,explicitCancel:true,androidHost:await page.evaluate(()=>!!window.PAPER_ANDROID)};
   }finally{await ctx.close();}
 }
 (async()=>{let server,browser;const results=[];try{

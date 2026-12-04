@@ -66,8 +66,8 @@ async function run(browser,mobile,enabled=true,signed=false){
     });
     const pg=await ctx.newPage();pg.on('pageerror',e=>errors.push(e.message));
     await pg.goto(site+'/?ref=ACT.7:56&curl=off');await pg.locator('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
-    const form=pg.locator(selectors.form+':visible'),field=form.locator('textarea'),explicit=form.getByRole('button',{name:'提交给本站并搜索',exact:true});
-    const only=form.getByRole('button',{name:'仅搜索',exact:true}),picker=form.locator('.paper-engine-trigger');
+    const form=pg.locator(selectors.form+':visible'),field=form.locator('textarea'),action=form.locator('.paper-engine-split button[type=submit]');
+    const picker=form.locator('.paper-engine-trigger'),notice=form.locator('.paper-search-caption-note');
     async function open(){
       let source;
       if(mobile){if(!await pg.locator(selectors.slip).count())assert.ok(await pg.evaluate(()=>V25ScriptureWindows.open({code:'ACT',ref:'7:56'})));
@@ -89,48 +89,51 @@ async function run(browser,mobile,enabled=true,signed=false){
     async function noHistory(){for(const role of ['button','tab','tabpanel','link','menuitem'])assert.equal(await pg.getByRole(role,{name:/提问历史|提问记录|搜索问题记录|查看已提交的问题/}).count(),0);
       assert.equal(await pg.locator('[data-chapter-count=history],[data-question-id],.study-questions__list').count(),0);}
     await open();await field.fill(draft);
-    if(!enabled){assert.equal(await explicit.count(),0,'disabled rollout cannot solicit questions for the site');
-      await openResult(()=>form.locator('button[type=submit]').click(),draft,'www.google.com');
+    assert.equal(await action.count(),1);assert.equal(await action.innerText(),'Google 搜索');
+    assert.equal(await form.locator('.paper-search-actions button').count(),3,'one action, cancel and an engine menu');
+    assert.doesNotMatch(await form.innerText(),/完整问题将保存|用于整理读者关心的问题|请勿填写姓名|提交给本站并搜索|仅搜索/);
+    if(!enabled){assert.equal(await notice.count(),0,'disabled rollout has no inbox claim');
+      await openResult(()=>action.click(),draft,'www.google.com');
       assert.equal(posts.length,0);assert.deepEqual(unsafe,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);return;
     }
-    await explicit.waitFor();assert.ok(await only.isVisible());assert.equal(await field.inputValue(),draft);
-    assert.match(await form.innerText(),/完整问题将保存/);assert.match(await form.innerText(),/仅搜索.{0,5}不提交给本站/);
+    assert.equal(await notice.innerText(),'搜索时本站保存问题原文');assert.equal(await field.inputValue(),draft);
     if(signed){
-      assert.equal(await pg.evaluate(()=>V25Account.notesScope),new URL(api).hostname+':'+person.id,'this reader really is signed into the simulated account');
-      await openResult(()=>explicit.click(),draft,'www.google.com');await eventually(async()=>/本站已保存/.test(await form.innerText()),'missing signed-reader receipt');
+      assert.equal(await pg.evaluate(()=>V25Account.notesScope),new URL(api).hostname+':'+person.id,'the simulated reader must really be signed into the account');
+      await openResult(()=>action.click(),draft,'www.google.com');await eventually(()=>rows.size===1,'missing signed-reader submission');
       assert.equal(posts.length,1);const p=posts[0];assert.deepEqual(Object.keys(p.body).sort(),['question_text','submission_id']);
       assert.equal(p.body.question_text,draft);assert.match(p.body.submission_id,uuid);
-      assert.ok(!p.headers.referer&&!p.headers.cookie&&(!p.headers.authorization||p.headers.authorization==='Bearer '+key));
+      assert.ok(!p.headers.referer&&!p.headers.cookie&&!p.headers.authorization);
       for(const marker of [cookie,trail,person.email,person.id,person.access,person.refresh])assert.ok(!JSON.stringify(p).includes(marker),'inbox must never identify even a signed-in reader');
       assert.deepEqual(unsafe,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);return;
     }
     await picker.click();await pg.getByRole('menuitemradio',{name:'秘塔 AI 搜索'}).click();
-    assert.equal(providers.length,0);assert.equal(posts.length,0);await noHistory();
+    assert.equal(await action.innerText(),'秘塔 AI 搜索');assert.equal(providers.length,0);assert.equal(posts.length,0);await noHistory();
     await form.getByRole('button',{name:'取消',exact:true}).click();assert.equal(posts.length,0);assert.equal(providers.length,0);
-    await open();await field.fill(draft);assert.equal(await field.inputValue(),draft);
-    await openResult(()=>only.click(),draft,'metaso.cn');await openResult(()=>field.press('Control+Enter'),draft,'metaso.cn');
-    assert.match(await form.innerText(),/仅搜索，未提交给本站/);
-    assert.equal(posts.length,0,'only external search, typing, cancelling and changing engines never send data to the site');
-    // Neither a synthetic DOM click nor a generic form submit confers the
-    // reader's explicit consent. Keep the site button non-default.
-    assert.equal(await explicit.getAttribute('type'),'button');await explicit.evaluate(b=>b.click());
-    assert.equal(posts.length,0);await openResult(()=>form.evaluate(f=>f.requestSubmit()),draft,'metaso.cn');assert.equal(posts.length,0);
-    gates();await openResult(()=>explicit.click(),draft,'metaso.cn');await eventually(()=>posts.length===1,'missing explicit POST');
-    assert.equal(await explicit.isDisabled(),true);assert.equal(await only.isEnabled(),true);assert.doesNotMatch(await form.innerText(),/本站已保存/);
-    await openResult(()=>only.click(),draft,'metaso.cn');assert.equal(posts.length,1,'search works while site acknowledgement is pending');
-    hold=null;release();await eventually(async()=>/此前提交的问题已保存/.test(await form.innerText()),'confirmation must refer to the earlier explicit submission, not to the latest search-only action');assert.equal(rows.size,1);
-    await openResult(()=>explicit.click(),draft,'metaso.cn');assert.equal(posts.length,1,'already confirmed unchanged draft must not be saved again');
+    await open();await field.fill(draft);
+    // Neither a synthetic click nor a generic form submit is a reader gesture.
+    await action.evaluate(b=>b.click());await form.evaluate(f=>f.requestSubmit());await field.press('Enter');
+    await field.dispatchEvent('compositionstart');await field.press('Control+Enter');await field.dispatchEvent('compositionend');
+    await pg.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
+    assert.equal(posts.length,0);assert.equal(providers.length,0);await field.fill(draft);
+    gates();await openResult(()=>field.press('Control+Enter'),draft,'metaso.cn');await eventually(()=>posts.length===1,'shortcut must submit once');
+    assert.equal(await action.isEnabled(),true,'inbox latency cannot disable the search action');
+    assert.equal(await form.locator('.paper-inbox-status:visible').count(),0,'no normal pending paragraph');
+    await picker.click();await pg.getByRole('menuitemradio',{name:'Google'}).click();assert.equal(posts.length,1);
+    await openResult(()=>action.click(),draft,'www.google.com');assert.equal(posts.length,1,'a new engine must still work while the same question is pending');
+    hold=null;release();await eventually(()=>rows.size===1,'pending question not stored');
+    await openResult(()=>action.press('Enter'),draft,'www.google.com');assert.equal(posts.length,1,'do not submit an already saved, unchanged draft');
+    assert.equal(await form.locator('.paper-inbox-status:visible').count(),0,'no redundant success notice');
     await field.fill(second);loseResponse=true;
-    await openResult(()=>explicit.click(),second,'metaso.cn');await eventually(async()=>/未能确认本站是否已保存/.test(await form.innerText()),'lost response falsely treated as a success');
-    assert.doesNotMatch(await form.innerText(),/本站已保存/);assert.equal(await field.inputValue(),second);assert.equal(posts.length,2);
-    await openResult(()=>only.click(),second,'metaso.cn');assert.equal(posts.length,2,'no automatic retry on external search');
-    await openResult(()=>explicit.click(),second,'metaso.cn');await eventually(async()=>/本站已保存/.test(await form.innerText()),'user retry not confirmed');
+    await openResult(()=>action.press('Space'),second,'www.google.com');await eventually(async()=>/未能确认问题是否已保存/.test(await form.innerText()),'lost acknowledgement falsely treated as a success');
+    assert.equal(await field.inputValue(),second);assert.equal(posts.length,2);
+    await picker.click();await pg.getByRole('menuitemradio',{name:'秘塔 AI 搜索'}).click();assert.equal(posts.length,2,'no automatic retry on changing engines');
+    await openResult(()=>action.click(),second,'metaso.cn');
+    await eventually(async()=>!(await form.locator('.paper-inbox-status').isVisible()),'stale error after retry');
     assert.equal(posts.length,3);assert.equal(rows.size,2);assert.deepEqual([...rows.values()],[draft,second]);
     assert.equal(posts[1].body.submission_id,posts[2].body.submission_id);assert.notEqual(posts[0].body.submission_id,posts[1].body.submission_id);
-    await field.fill(denied);deny=true;await openResult(()=>explicit.click(),denied,'metaso.cn');
-    await eventually(async()=>/未能确认本站是否已保存/.test(await form.innerText()),'HTTP rejection must not masquerade as success');
-    assert.doesNotMatch(await form.innerText(),/本站已保存/);assert.equal(posts.length,4);assert.equal(rows.size,2);
-    await openResult(()=>only.click(),denied,'metaso.cn');assert.equal(posts.length,4);
+    await field.fill(denied);deny=true;await openResult(()=>action.click(),denied,'metaso.cn');
+    await eventually(async()=>/未能确认问题是否已保存/.test(await form.innerText()),'HTTP rejection must not masquerade as success');
+    assert.equal(posts.length,4);assert.equal(rows.size,2);
     for(const [n,p] of posts.entries()){
       assert.equal(p.url,rpc);assert.equal(p.method,'POST');assert.deepEqual(Object.keys(p.body).sort(),['question_text','submission_id']);
       assert.match(p.body.submission_id,uuid);assert.equal(p.body.question_text,[draft,second,second,denied][n]);
@@ -138,9 +141,7 @@ async function run(browser,mobile,enabled=true,signed=false){
       assert.ok(!p.headers.cookie&&!p.headers.referer);assert.ok(!JSON.stringify(p).includes(cookie)&&!JSON.stringify(p).includes(trail));
     }
     const long='文'.repeat(4001);await field.fill(long);assert.equal(await field.inputValue(),long,'do not silently truncate');
-    const externalBefore=providers.length;await explicit.click();
-    assert.match(await form.innerText(),/4000/);assert.equal(providers.length,externalBefore);assert.equal(posts.length,4);
-    await openResult(()=>only.click(),long,'metaso.cn');assert.equal(posts.length,4);
+    await openResult(()=>action.click(),long,'metaso.cn');assert.match(await form.innerText(),/4000/);assert.equal(posts.length,4,'long questions must search without truncation or a site POST');
     await form.getByRole('button',{name:'取消',exact:true}).click();
     await pg.goto(site+'/?ref=ACT.7:1&curl=off');await pg.locator('html[data-rule-layout=ready]').waitFor({state:'attached'});await noHistory();
     await pg.locator('#stage [data-chapter-total="ACT.7"]').first().press('Enter');

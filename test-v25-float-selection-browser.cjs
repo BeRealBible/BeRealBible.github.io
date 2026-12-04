@@ -11,7 +11,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
   try{
     for(const width of (process.env.FLOAT_TEST_WIDTHS||'1280,390').split(',').map(Number)){
       const mobile=width<550,ctx=await browser.newContext({viewport:{width,height:840},isMobile:mobile,hasTouch:mobile,
-        reducedMotion:'reduce',offline:!!file});
+        reducedMotion:'reduce',serviceWorkers:'block',offline:!!file});
       try{
         if(!file&&!source)await ctx.route('**/*',async route=>{
           const u=new URL(route.request().url());if(u.origin!==origin)return route.abort();
@@ -19,6 +19,13 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
           if(!f.startsWith(__dirname+path.sep))return route.abort();
           try{await route.fulfill({status:200,body:await fs.readFile(f),contentType:mime[path.extname(f)]});}
           catch{await route.fulfill({status:404,body:'Not found'});}
+        });
+        // In remote mode only fetch the reader's public assets. This test
+        // exercises real search gestures with fixture text, never a live inbox.
+        if(!file&&source)await ctx.route('**/*',r=>{
+          const req=r.request(),u=new URL(req.url());
+          if(u.origin!==url.origin||!['GET','HEAD'].includes(req.method())||u.searchParams.has('q')||u.searchParams.has('query'))return r.abort();
+          return r.continue();
         });
         const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
         await page.addInitScript(()=>{
@@ -149,7 +156,11 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.deepEqual(copied.split('\n\n').map(b=>b.split('\n').at(-1)),['( 创世记 1:30-31 和合本 )','( 创世记 2:1 和合本 )']);
 
         await input(gen,'2:1',true);await task(gen,'search').click();
-        assert.match(await tools(gen).textContent(),/发给Google/);
+        const searchForm=tools(gen).locator('form.paper-search-form');
+        if(await searchForm.getAttribute('data-question-inbox')!==null){
+          assert.equal(await searchForm.locator('label small').textContent(),'搜索时本站保存问题原文');
+          assert.equal(await searchForm.locator('button[type=submit]').count(),1);
+        }else assert.match(await tools(gen).textContent(),/发给Google/);
         assert.deepEqual(await page.evaluate(()=>searchTest),[]);
         const question=tools(gen).locator('textarea'),engine=tools(gen).locator('.paper-engine-trigger');
         const h=()=>question.evaluate(e=>({height:e.offsetHeight,scroll:e.scrollHeight,inner:e.clientHeight}));
