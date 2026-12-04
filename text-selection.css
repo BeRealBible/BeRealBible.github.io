@@ -48,6 +48,10 @@
 .paper-search-actions{display:flex;justify-content:flex-end;gap:5px}
 .paper-search-actions button{display:block;flex:none;width:auto;height:auto;min-height:36px;padding:5px 12px;font:inherit}
 .paper-search-actions button:before{content:none}
+.paper-search-form[data-question-inbox] .paper-search-actions{flex-wrap:wrap;align-items:center}
+.paper-search-form[data-question-inbox] .paper-engine-split>button:first-child{font-weight:600;background:#b9a48230}
+.paper-search-form[data-question-inbox] .paper-search-actions>button[type=submit]{background:transparent}
+.paper-search-form .paper-inbox-status{font-size:12px;line-height:1.45;color:#55462e}
 .paper-search-actions button[type=submit]{background:#b9a48230;color:#41331e}
 .paper-engine-split{display:inline-flex;align-items:stretch;border:1px solid #ae9b7652;border-radius:8px;background:#eee5d4}
 .paper-engine-split button[type=submit]{border-radius:7px 0 0 7px}

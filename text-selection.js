@@ -315,9 +315,10 @@
   function makeSearchForm(doc,win,quote,{valid,cancel,resize=()=>{}}){
     const form=doc.createElement('form'),label=doc.createElement('label'),field=doc.createElement('textarea');
     const note=doc.createElement('small'),actions=doc.createElement('div'),back=doc.createElement('button'),submit=doc.createElement('button');
+    const inbox=win.V25QuestionInbox,only=inbox?doc.createElement('button'):null;
     form.className='paper-search-form';form.setAttribute('role','search');form.setAttribute('aria-label','搜索所选经文');
     label.textContent='想问这段经文什么？';
-    field.rows=2;field.name='question';field.required=true;field.autocomplete='off';field.enterKeyHint='enter';field.placeholder='输入你的问题';
+    field.rows=2;if(!inbox)field.name='question';field.required=true;field.autocomplete='off';field.enterKeyHint='enter';field.placeholder='输入你的问题';
     function grow(){
       field.style.height='auto';field.style.height=(field.scrollHeight+2)+'px';resize();
     }
@@ -328,27 +329,30 @@
     const caution=doc.createElement('small');caution.className='paper-search-caution';
     caution.textContent='回答可能偏向广义福音派观点，也可能有误。可用来了解基础知识和经文背景；涉及释经或教义，请对照经文，自行甄别。';
     back.type='button';back.textContent='取消';back.addEventListener('click',cancel);
-    submit.type='submit';
+    submit.type=inbox?'button':'submit';
+    if(only){only.type='submit';only.textContent='仅搜索';form.dataset.questionInbox='';}
     const split=doc.createElement('div');split.className='paper-engine-split';
     const picker=makeEnginePicker(doc,win,{compact:true,change(name){
-      submit.textContent=name+' 搜索';if(name.endsWith('搜索'))submit.textContent=name;
-      note.textContent='仅点击搜索时，所选经文和问题才会发给'+name+'。';
+      submit.textContent=inbox?'提交给本站并搜索':name.endsWith('搜索')?name:name+' 搜索';
+      note.textContent=inbox?'提交给本站后，完整问题将保存，用于整理读者关心的问题。请勿填写姓名、联系方式等隐私信息。所选经文和问题会发送给'+name+'；「仅搜索」不提交给本站。':'仅点击搜索时，所选经文和问题才会发给'+name+'。';
     }});
-    split.append(submit,picker.trigger);actions.className='paper-search-actions';actions.append(back,split);
+    split.append(submit,picker.trigger);actions.className='paper-search-actions';actions.append(back);if(only)actions.append(only);actions.append(split);
     label.appendChild(field);form.append(label,note,actions,caution);
-    field.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing&&!composing){e.preventDefault();form.requestSubmit(submit);}});
-    form.dispose=picker.dispose;
-    form.addEventListener('submit',event=>{
-      event.preventDefault();
-      if(composing||!valid(form))return;
+    field.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing&&!composing){e.preventDefault();form.requestSubmit(only||submit);}});
+    function prepare(){
+      if(composing||!valid(form))return null;
       const url=buildSearchURL(quote,field.value,win.V25Preferences?.get('engine'));
-      if(!url){field.focus({preventScroll:true});return;}
-      // Submit is the first point at which either the question or the
-      // selected text can leave the page.
-      // Let the browser handle popup policies. `noopener` may return null even
-      // for a successful open, so do not mistakenly launch a duplicate tab.
-      win.open(url,'_blank',searchWindowFeatures(win));
-    });
+      if(!url)field.focus({preventScroll:true});return url;
+    }
+    const open=url=>win.open(url,'_blank',searchWindowFeatures(win));
+    let siteControl;if(inbox){
+      const status=doc.createElement('small');status.className='paper-inbox-status';status.setAttribute('role','status');status.hidden=true;
+      form.insertBefore(status,caution);siteControl=inbox.bind({button:submit,field,status,prepare,open});
+    }
+    form.dispose=()=>{picker.dispose();siteControl?.dispose();};
+    // Implicit form submissions and the existing shortcut only open the
+    // selected external engine, whether the optional site inbox exists or not.
+    form.addEventListener('submit',event=>{event.preventDefault();const url=prepare();if(url){siteControl?.searchedOnly();open(url);}});
     return {form,field};
   }
   async function writeText(win,text){
