@@ -47,7 +47,8 @@
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
     (canvas,index,ratio)=>Page.paint(canvas,D.pages[index],index,D.books,ratio));
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
-  const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),
+  const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
+  const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),paintLeaf:paintPassingLeaf,
     paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
       const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
       Page.paint(canvas,D.pages[i],i,D.books,d,layers);}});
@@ -1239,7 +1240,7 @@
   if(!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:openingPose(),
     block:Material.transfer(0,spread,D.pages.length),
     mobile:flatTouch,layoutZoom:flatTouch&&CSS.supports('zoom','1'),
-    paintLeaf:(canvas,i,ratio)=>Page.paint(canvas,D.pages[i],i,D.books,ratio),
+    paintLeaf:paintPassingLeaf,
     paintFace:(canvas,side,ratio,layers)=>Page.paint(canvas,D.pages[spread+side],spread+side,D.books,ratio,layers)});
   new ResizeObserver(resize).observe(stage);window.addEventListener('resize',resize);
   controllerReady=true;

@@ -7,6 +7,22 @@
 })(typeof window==='undefined'?globalThis:window,()=>{
   'use strict';
   const W=480,H=704,clamp=t=>Math.max(0,Math.min(1,t));
+  // Store completed ink as an immutable image. Drawing a still-recording
+  // text canvas into many projected strips can replay its whole command list.
+  function texture(doc,d,paint){
+    const Off=doc.defaultView.OffscreenCanvas,w=Math.ceil(W*d),h=Math.ceil(H*d);
+    const solid=Off&&typeof Off.prototype.transferToImageBitmap==='function';
+    const c=solid?new Off(w,h):doc.createElement('canvas');
+    if(!solid){c.width=w;c.height=h;}
+    paint(c,d);
+    if(!solid)return c;
+    const image=c.transferToImageBitmap();c.width=c.height=0;return image;
+  }
+  function releaseTexture(image){if(image.close)image.close();else image.width=image.height=0;}
+  function strip(c,image,lo=0,hi=W){
+    const span=hi-lo;
+    c.drawImage(image,lo*image.width/W,0,span*image.width/W,image.height,lo,0,span,H);
+  }
   const lerp=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
   // The thumb releases successive ranges of the actual cut. Near neighbours
   // get individual leaves; even a whole-book jump has bounded drawing cost.
@@ -112,17 +128,13 @@
       if(Math.abs(b[0]-a[0])<.015)continue;
       const k=(b[0]-a[0])/(y-x),l=(b[1]-a[1])/(y-x);
       c.save();c.transform(k,l,0,1,a[0]-k*x,a[1]-l*x);
-      if(g.bands>1){
-        let lo=Math.min(x,y)-.50,hi=Math.max(x,y)+.50;
-        if(i===g.bands-1){if(outerAtRight)hi+=180;else lo-=180;} // projecting index tabs
-        c.beginPath();c.rect(lo,-1,hi-lo,H+5);c.clip();
-      }
-      paint(c,back);
+      const lo=Math.max(0,Math.min(x,y)-.50),hi=Math.min(W,Math.max(x,y)+.50);
+      paint(c,back,lo,hi);
       if(g.s>.02){
         const shade=c.createLinearGradient(outerAtRight?0:W,0,outerAtRight?W:0,0);
         shade.addColorStop(0,'rgba(82,65,42,'+(.19*g.s)+')');
         shade.addColorStop(.56,'rgba(82,65,42,0)');shade.addColorStop(1,'rgba(82,65,42,'+(.10*g.s)+')');
-        c.fillStyle=shade;c.fillRect(0,0,W,H);
+        c.fillStyle=shade;c.fillRect(lo,0,hi-lo,H);
       }
       c.restore();
     }
@@ -143,8 +155,8 @@
     flight.sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
     for(const l of flight){
       const g=geometry({direction:dir,totalSheets:plan.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p);
-      turn(c,g,(ctx,back)=>paint(ctx,back,l));
+      turn(c,g,(ctx,back,lo,hi)=>paint(ctx,back,l,lo,hi));
     }
   }
-  return {W,H,geometry,bed,turn,riffle,drawRiffle};
+  return {W,H,geometry,bed,turn,riffle,drawRiffle,texture,releaseTexture,strip};
 });

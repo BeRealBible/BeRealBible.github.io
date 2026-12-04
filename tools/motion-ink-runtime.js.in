@@ -1,0 +1,60 @@
+/* Motion-only bitmaps generated from the reader's bundled OFL font subsets.
+   Generator: tools/build-v25-motion-ink.py. Source hashes and licenses: docs/v25-motion-ink-fonts.md. No system fonts. */
+(()=>{
+ 'use strict';const info=/*__ATLAS__*/null,bm=new Map(),hm=new Map(),shades=new Map();let n=0,q16,q8,q4;
+ let preparing=false;const motion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+ const api={ready:false,paints:0,missing:0,paint};window.V25MotionAtlas=api;
+ function prepare(){
+  if(preparing||motion?.matches)return;preparing=true;
+  for(const ch of info.body)bm.set(ch,n++);for(const ch of info.head)hm.set(ch,n++);
+  (async()=>{const text=atob(info.gz),gz=Uint8Array.from(text,c=>c.charCodeAt(0)),stream=new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const packed=new Uint8Array(await new Response(stream).arrayBuffer());if(packed.length!==128*n)return;
+  q16=new Uint8Array(256*n);for(let j=0;j<packed.length;j++){q16[j*2]=packed[j]>>4;q16[j*2+1]=packed[j]&15;}
+  const mip=(q,w)=>{const h=w>>1,res=new Uint8Array(h*h*n);for(let i=0;i<n;i++){const base=i*w*w,at=i*h*h;
+   for(let y=0;y<h;y++)for(let x=0;x<h;x++){const j=base+2*y*w+2*x;res[at+y*h+x]=(q[j]+q[j+1]+q[j+w]+q[j+w+1]+2)>>2;}}
+   return res;};q8=mip(q16,16);q4=mip(q8,8);api.ready=true;
+ })().catch(()=>{}); // A pending or unavailable atlas never blocks the real spread.
+ }
+ prepare();
+ function shade(w,even){
+  const key=w+':'+even;if(shades.has(key))return shades.get(key);const out=new Uint32Array(w*16);
+  const stops=[[0,249,246,235],[.1,255,254,245],[.91,255,253,241],[1,220,213,191]];
+  for(let x=0;x<w;x++){const u=even?x/w:1-x/w;let k=1;while(k<3&&stops[k][0]<u)k++;
+   const l=stops[k-1],r=stops[k],t=(u-l[0])/(r[0]-l[0]),rgb=l.slice(1).map((v,j)=>v+t*(r[j+1]-v));
+   for(let a=0;a<16;a++){const f=a/15;out[x*16+a]=(255<<24)|(Math.round(rgb[2]+f*(31-rgb[2]))<<16)|(Math.round(rgb[1]+f*(37-rgb[1]))<<8)|Math.round(rgb[0]+f*(41-rgb[0]));}
+  }
+  if(shades.size>8)shades.clear();shades.set(key,out);return out;
+ }
+ function paint(c,v,i,s,ox,oy,fallback){
+  if(!api.ready){prepare();return false;}
+  const w=c.canvas.width,h=c.canvas.height,lut=shade(w,i%2===0),img=c.createImageData(w,h),buf=new Uint32Array(img.data.buffer);
+  for(let x=0;x<w;x++)buf[x]=lut[x*16];for(let j=w;j<buf.length;j+=w)buf.copyWithin(j,0,w);
+  function glyph(idx,x,y,width,height){
+   const x0=Math.max(0,Math.floor(x)),y0=Math.max(0,Math.floor(y)),x1=Math.min(w,Math.ceil(x+width)),y1=Math.min(h,Math.ceil(y+height));
+   const level=Math.max(width,height)>=9?16:Math.max(width,height)>=4.6?8:4,q=level===16?q16:level===8?q8:q4,base=idx*level*level;
+   const rx=level/width,ry=level/height;
+   for(let yy=y0;yy<y1;yy++){const sy=Math.max(0,Math.min(level-1,((yy+.5-y)*ry)|0)),row=base+sy*level,dy=yy*w;
+    const edgeY=Math.min(1,yy+1-y,y+height-yy);
+    for(let xx=x0;xx<x1;xx++){const sx=Math.max(0,Math.min(level-1,((xx+.5-x)*rx)|0)),a=Math.round(q[row+sx]*edgeY*Math.min(1,xx+1-x,x+width-xx));
+     if(a>0){const color=lut[xx*16+a];if((buf[dy+xx]&255)>(color&255))buf[dy+xx]=color;}
+    }
+   }
+  }
+  const omitted=[];
+  function put(z){
+   if(z.hideHatch||!z.text)return;const [x,y,width,height]=z.box;if(!(width>0&&height>0))return;
+   const table=z.weight===600?hm:bm,t=z.text,xx=ox+x*s,yy=oy+y*s,gw=width*s,gh=height*s;
+   const id=table.get(t)??bm.get(t);
+   if(id!==undefined){glyph(id,xx,yy,gw,gh);return;}
+   // If even one printable glyph is unavailable, retain the genuine full
+   // slot for the renderer's local fallback rather than leaving partial text.
+   let count=0;for(const ch of t){
+    if(ch.trim()&&!table.has(ch)&&!bm.has(ch)){api.missing++;omitted.push(z);return;}count++;
+   }
+   let j=0;for(const ch of t){const ix=table.get(ch)??bm.get(ch);if(ix!==undefined)glyph(ix,xx+gw*j/count,yy,gw/count,gh);j++;}
+  }
+  for(const z of v.words){const a=v.pre.get(z.index),b=v.post.get(z.index);if(a)for(const x of a)put(x);put(z);if(b)for(const x of b)put(x);}
+  if(omitted.length&&!fallback)return false;
+  c.putImageData(img,0,0);for(const z of omitted)fallback(z);api.paints++;return true;
+ }
+})();

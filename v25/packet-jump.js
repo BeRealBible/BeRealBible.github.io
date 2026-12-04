@@ -13,7 +13,7 @@
     return {scale,x:w/2-scale*mix((w/2-a.x)/a.scale,(w/2-b.x)/b.scale,t),
       y:h/2-scale*mix((h/2-a.y)/a.scale,(h/2-b.y)/b.scale,t)};
   }
-  function create(stage,{pose,paint}){
+  function create(stage,{pose,paint,paintLeaf=paint}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     let stop=null;
     function start({block,onFinish,onCancel}){
@@ -32,7 +32,7 @@
       function release(){
         if(ended)return;ended=true;if(stop===cancel)stop=null;
         win.cancelAnimationFrame(frame);view.remove();view.width=view.height=0;
-        for(const canvas of textures.values())canvas.width=canvas.height=0;textures.clear();
+        for(const image of textures.values())B.releaseTexture(image);textures.clear();
         motion.removeEventListener?.('change',skip);view.removeEventListener('contextlost',skip);
         doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('pagehide',cancel);
         win.removeEventListener('keydown',input,true);win.removeEventListener('pointerdown',input,true);
@@ -48,8 +48,8 @@
       const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
       function prepare(i,detail){
         if(textures.has(i))return;
-        const f=doc.createElement('canvas'),d=detail?Math.min(1.4,Math.max(1,a.scale*dpr)):.48;
-        f.width=Math.ceil(B.W*d);f.height=Math.ceil(B.H*d);textures.set(i,f);paint(f,i,d);
+        const d=detail?Math.min(1.4,Math.max(1,a.scale*dpr)):.48;
+        textures.set(i,B.texture(doc,d,(c,d)=>(detail?paint:paintLeaf)(c,i,d)));
       }
       function draw(cam,p){
         const state=B.riffle(block,p);
@@ -57,8 +57,8 @@
         c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
         c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);
         image(c,faces[0]);image(c,faces[1],B.W);
-        B.drawRiffle(c,block,state,(ctx,back,l)=>{
-          const i=back?l.backPage:l.frontPage;prepare(i,false);image(ctx,i);
+        B.drawRiffle(c,block,state,(ctx,back,l,lo,hi)=>{
+          const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
         });
         view.style.opacity=String(Math.min(1,t/95,Math.max(0,(land+settle-t)/100)));
       }

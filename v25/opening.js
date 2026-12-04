@@ -145,8 +145,7 @@
     function impression(i){
       if(i===block.to||i===block.to+1)return faces[i-block.to];
       if(!impressions.has(i)){
-        const c=make(),d=.48;c.width=Math.ceil(SPINE*d);c.height=Math.ceil(HEIGHT*d);
-        paintLeaf(c,i,d);impressions.set(i,c);
+        const image=stock.texture(doc,.48,(c,d)=>paintLeaf(c,i,d));impressions.set(i,image);
       }
       return impressions.get(i);
     }
@@ -166,6 +165,7 @@
       doc.removeEventListener('visibilitychange',finish);win.removeEventListener('pagehide',finish);
       motion.removeEventListener?.('change',finish);view.removeEventListener('contextlost',finish);
       for(const c of all){c.width=0;c.height=0;}
+      for(const image of impressions.values())stock.releaseTexture(image);impressions.clear();
     }
     function skip(e){
       if(e.type!=='keydown'&&stage.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();}
@@ -225,8 +225,8 @@
         if(leaves.leftSheets)edge('left',leaves.leftSheets/block.movingSheets);
         if(!block.movingSheets&&ca>0){ctx.save();ctx.translate(SPINE,0);ctx.scale(ca,1);
           ctx.drawImage(faces[0],-SPINE,0,SPINE,HEIGHT);ctx.restore();}
-        stock.drawRiffle(ctx,block,leaves,(ctx,back,l)=>{
-          ctx.drawImage(impression(back?l.backPage:l.frontPage),0,0,SPINE,HEIGHT);
+        stock.drawRiffle(ctx,block,leaves,(ctx,back,l,lo,hi)=>{
+          stock.strip(ctx,impression(back?l.backPage:l.frontPage),lo,hi);
         });
         if(ca>0&&leaves.progress>.5){const g=ctx.createLinearGradient(SPINE-14,0,SPINE+15,0);
           g.addColorStop(0,'#59472d00');g.addColorStop(.48,'#634b2e40');g.addColorStop(.53,'#634b2e38');g.addColorStop(1,'#42301800');
