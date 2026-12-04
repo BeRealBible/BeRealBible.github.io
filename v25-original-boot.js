@@ -14,6 +14,13 @@
   grain.src=grainURL;
   grain.decode?.().then(()=>{grainReady=true;},()=>{});
  }
+ // This parser-deferred bootstrap is allowed to start fetching the paper and
+ // preparing its fonts now. The dynamically inserted desk, however, needs
+ // ALL of the HTML's deferred modules, including citation-links further down.
+ // Subscribe now (before any await) so even a warm load cannot miss the event.
+ const nav=window.performance?.getEntriesByType?.('navigation')?.[0];
+ const declaredReady=document.readyState==='complete'||nav?.domContentLoadedEventStart>0
+   ?Promise.resolve():new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
  const start=performance.now();
  try{
   const parts=Object.entries(D.packs);let at=0;
@@ -44,6 +51,7 @@
   const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):Promise.all(Array.from({length:6},worker)).then(()=>D.finalize());
   await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);
   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);
+  await declaredReady;
   await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=asset;script.onload=resolve;script.onerror=()=>reject(Error('V25 书桌未载入'));document.head.append(script)});
   if(!document.querySelector('#stage[data-spread] .paper svg[data-pdf]'))throw Error('V25 书桌未就绪');
   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
