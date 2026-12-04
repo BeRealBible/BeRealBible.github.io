@@ -204,3 +204,7 @@ html[data-rule-layout="ready"] #reader-rule-loading.v25-cover-exit{
 }
 .v25-jump-edge[data-side="right"]{right:0}
 .v25-jump-edge[data-side="left"]{left:0;--jump-edge-angle:270deg;border-radius:0 65% 65% 0 / 0 6% 6% 0}
+/* A global "reduce" rule shortens all transitions to .01ms. Even that
+   can present the default zoom for one paint before reaching the reading
+   size on WebView. No transition at all on the stationary book. */
+@media(prefers-reduced-motion:reduce){.stage #book{transition:none!important}}
