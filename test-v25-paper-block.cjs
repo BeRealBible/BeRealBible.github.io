@@ -29,6 +29,21 @@ for(const pages of [0,1,2,3,4,7,128,1253,1254,1947]){
   }
 }
 const one=M.transfer(4,6,1200),many=M.transfer(4,1004,1200);
+// The first readable spread keeps absolute face IDs 8/9. Four PDF lead-in
+// sheets are outside this edition's book, on every path and in both directions.
+const genesis=M.compute(8,1272,[{first:9},{first:953}],8);
+assert.equal(genesis.totalSheets,632);assert.equal(genesis.leftSheets,0);
+assert.equal(genesis.rightSheets,632);assert.equal(genesis.bookStates[0].sheet,0);
+assert.equal(M.sampleTurn(8,-1,20,.5,1272,[],8).spread,8);
+for(const [from,to] of [[0,8],[8,952],[952,8],[8,1228],[1228,8],[1268,1260]]){
+  const plan=M.transfer(from,to,1272,8),start=Math.max(from,8);
+  assert.deepEqual([plan.from,plan.to,plan.movingSheets],[start,to,Math.abs(start-to)/2]);
+  for(const p of [0,.25,.5,.75,1]){
+    const f=B.riffle(plan,p),air=f.layers.filter(l=>l.p>0&&l.p<1);
+    assert.equal(f.leftSheets+f.rightSheets+air.reduce((n,l)=>n+l.sheets,0),632);
+    assert.ok(f.layers.every(l=>Math.min(l.frontPage,l.backPage)>=9));
+  }
+}
 near(many.movingDepth,one.movingDepth*500);assert.equal(M.transfer(12,12,1200).movingDepth,0);
 for(const [from,to] of [[4,6],[6,4]]){
   const m=M.transfer(from,to,1200);

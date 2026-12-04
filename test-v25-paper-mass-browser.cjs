@@ -70,12 +70,20 @@ async function run(b,mobile){
     const plan=await pg.evaluate(()=>window.block);return {sheets:plan.movingSheets,
       total:plan.totalSheets,direction:plan.direction,contributions};
   }
-  async function open(code){
-    await pg.goto('https://reader.test/index.html?v=index-25#'+code+'.1:1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
+  let legacyApk=false; // The unchanged signed APK still includes the four front sheets.
+  async function open(code,ch=1){
+    await pg.goto('https://reader.test/index.html?v=index-25#'+code+'.'+ch+':1');await pg.waitForFunction(()=>window.film&&document.documentElement.dataset.ruleLayout==='ready');
+    if(process.env.OPENING_ASSET_ROOT)legacyApk=await pg.evaluate(()=>window.PAPER_ANDROID===true&&BIBLE_DATA.readingFirstSpread==null);
     await pg.evaluate(()=>{for(let i=0;i<4;i++)film.tick(0);
       for(let i=0;i<600&&(window.lastCut??-1)<.50;i++)film.tick(8);
       if(Math.abs(lastCut-.5)>.012)throw Error('did not hold middle opening frame: '+lastCut);});
-    result['open-'+code]=await pair('open-'+code,!mobile);
+    if(code==='GEN'&&ch===1&&!legacyApk){
+      const {from,to,totalSheets,movingSheets}=await pg.evaluate(()=>window.block);
+      assert.deepEqual([from,to,totalSheets,movingSheets],[8,8,632,0],'opening the first spread only opens its cover');
+      assert.equal(await pg.locator('.v25-riffle-leaf').count(),0);
+    }else{
+      const key='open-'+code+ch;result[key]=await pair(key,!mobile);
+    }
     await pg.evaluate(()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'Shift'}));});
     assert.equal(await pg.locator('.v25-opening-surface,.v25-block-rim,.v25-riffle-leaf').count(),0);
   }
@@ -107,9 +115,11 @@ async function run(b,mobile){
     assert.equal(await pg.locator('.v25-packet-view').count(),0);
   }
   try{
-    await open('GEN');await pg.goto('about:blank');await open('REV');
+    await open('GEN');await pg.goto('about:blank');await open('GEN',10);await pg.goto('about:blank');await open('REV');
     await jump('GEN',1,'reverse');await jump('REV',1,'forward');await jump('GEN',1,'cancel',true);
-    await jump('REV',22,'near');const far=result.forward,thin=result['open-GEN'],thick=result['open-REV'];
+    await jump('REV',22,'near');const far=result.forward,thin=result['open-GEN10'],thick=result['open-REV1'];
+    assert.equal(thin.sheets,legacyApk?8:4);assert.equal(thick.sheets,legacyApk?614:610);
+    if(legacyApk)assert.equal(result['open-GEN1'].sheets,4);
     assert.ok(thick.sheets>thin.sheets+thick.total*.8);
     assert.ok(result.near.sheets<far.sheets/10);
     assert.equal(far.sheets,result.reverse.sheets);assert.equal(far.direction,1);assert.equal(result.reverse.direction,-1);

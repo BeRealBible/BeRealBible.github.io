@@ -242,9 +242,33 @@
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
     return '<text'+meta+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
+  // These are the two empty versos facing the actual opening rectos in
+  // this edition. Do not turn all blank leaves into title pages or paint
+  // over newly recovered source ink in another edition.
+  function titleForFace(page,i,books){
+    if((i!==8&&i!==952)||page?.pdfPage!==i||!page.blank||page.b!==-1)return '';
+    const store=db(),right=store?.pages?.[i+1],code=i===8?'GEN':'MAT';
+    if(store?.sha!==roundSource||!store.pages[i]?.blank||store.get(i)!=null||
+      !right?.firstOfBook||right.start!=='1:1'||books?.[right.b]?.code!==code)return '';
+    return i===8?'旧约全书':'新约全书';
+  }
+  // Quiet, generously spaced Song-style ink at optical centre above the
+  // fold. One geometry in 480 × 704 paper coordinates for all three paints.
+  const titleXs=[153,211,269,327],titleY=302,titleSize=48;
+  const titleFamily='"PaperSerif","Songti SC","SimSun",serif';
+  function titleSvg(title){
+    // Give vector curl its own geometric clip, not a verse/selection slot.
+    return '<text data-v25-title-leaf="" data-clip="127 353 253 309" x="'+titleXs.join(' ')+'" y="'+titleY+'" text-anchor="middle" font-size="'+titleSize+
+      '" font-family="'+esc(titleFamily)+'" fill="'+ink+'" style="fill:'+ink+';user-select:none" pointer-events="none" aria-hidden="true">'+title+'</text>';
+  }
+  function paintTitle(c,title){
+    if(!title)return;
+    c.save();c.font=titleSize+'px '+titleFamily;c.fillStyle=ink;c.textBaseline='alphabetic';c.textAlign='center';
+    [...title].forEach((ch,j)=>c.fillText(ch,titleXs[j],titleY));c.restore();
+  }
   function svg(page,i,books){
     if(!physical(page,i))return old.svg(page,i,books);
-    const name=page?.b>=0&&books[page.b]?books[page.b].name:'原书',v=model(i),f=v?.f||{s:1,ox:0,oy:0};
+    const title=titleForFace(page,i,books),name=title?title+'扉页':page?.b>=0&&books[page.b]?books[page.b].name:'原书',v=model(i),f=v?.f||{s:1,ox:0,oy:0};
     const a=['<svg viewBox="0 0 480 704" role="img" data-pdf="'+i+'" data-scale="'+f.s+'" data-offset-x="'+f.ox+'" data-offset-y="'+f.oy+'" aria-label="'+esc(name+' · 原 PDF 第 '+i+' 页')+'">','<defs><linearGradient id="paper-'+i+'">'+stock(i).map(([o,c])=>'<stop offset="'+o+'" stop-color="'+c+'"/>').join('')+'</linearGradient></defs><rect width="480" height="704" fill="url(#paper-'+i+')"/>'];
     if(v){
       for(const c of displayWords(v))a.push(text(c));
@@ -254,6 +278,7 @@
         a.push('</g>');
       }
     }
+    if(title)a.push(titleSvg(title));
     a.push('</svg>');return a.join('');
   }
   function paint(canvas,page,i,books,ratio=2,layers){
@@ -265,7 +290,8 @@
       const {f,extraInk}=v;function draw(t){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore()}
       for(const w of displayWords(v))if(!w.hideHatch)draw(w);
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
-    }layers?.afterInk?.(c);c.restore();
+    }else paintTitle(c,titleForFace(page,i,books));
+    layers?.afterInk?.(c);c.restore();
   }
   // Motion-only impressions: expose the *same* source print slots and
   // guarded corrections, but do not solve individual font metrics, typeset
@@ -318,7 +344,7 @@
       c.setTransform(ratio,0,0,ratio,0,0);
       const g=c.createLinearGradient(0,0,W,0);for(const [s,v] of stock(i))g.addColorStop(s,v);
       c.fillStyle=g;c.fillRect(0,0,W,H);
-      if(!p)return;
+      if(!p){paintTitle(c,titleForFace(page,i,books));return;}
       const f=fit(p[1],p[2]),v=motionInk(store,i,p,f),s=ratio*f.s,ox=ratio*f.ox,oy=ratio*f.oy;
       if(root.V25MotionAtlas?.paint(c,v,i,s,ox,oy,z=>{
         // Preserve the actual printed token when a glyph is not in the
@@ -383,5 +409,5 @@
     }
     await Promise.all(jobs);invalidate();
   }
-  root.PaperPage={...old,svg,paint,paintImpression,preparePhysicalFonts,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
+  root.PaperPage={...old,svg,paint,paintImpression,titleForFace,preparePhysicalFonts,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
 })();

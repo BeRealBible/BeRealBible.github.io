@@ -27,16 +27,21 @@
   async function read(k,name){let last;for(let i=0;i<3;i++){try{const r=await fetch('./paper-pages/'+name,{cache:'force-cache'});if(!r.ok)throw Error('HTTP '+r.status);D.installPack(k,await r.json());return}catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)))}}throw last}
   async function worker(){for(;;){const i=at++;if(i>=parts.length)break;await read(...parts[i]);}}
   const local=window.PAPER_ANDROID===true;
-  const meta=D.meta,end=D.books.at(-1)?.last;
+  const meta=D.meta,end=D.books.at(-1)?.last,genesis=D.lookup('GEN','1:1');
+  // Retain the blank verso facing Genesis as the OT title; exclude only the
+  // earlier empty spreads. Never renumber an original printed face or bookmark.
+  const first=Number.isInteger(genesis)&&genesis%2===1&&
+    meta.pages.slice(0,genesis).every(p=>p.blank&&p.b<0)?genesis-1:0;
+  meta.readingFirstSpread=first;
   // Stop navigation at the last printed scripture, preserving both leaf faces
-  // and the original full paper stock for the desk renderer.
+  // and the remaining tail stock for the desk renderer.
   if(Number.isInteger(end)&&end>0&&end<=D.count&&meta.pages.slice(end+1).every(p=>p.blank&&p.b<0))meta.readingLastPage=end;
   let raw;try{raw=localStorage}catch{}
   let accountStorage;try{accountStorage=window.V25Account?.readerStorage(raw,meta.edition);}catch{/* Guest reading must not depend on the account service. */}
   const storage=window.makeV25PhysicalStorage(accountStorage||raw,meta,old);
   window.PAPER_READER_STORAGE=storage;storage.migrateHighlights();storage.migrateNoteHighlightIds();
   const hash=q.hash.slice(1),pv=q.searchParams.get('pdf'),ref=q.searchParams.get('ref'),book=q.searchParams.get('book'),ch=q.searchParams.get('ch');
-  function route(key){if(!key)return null;if(/^\d{1,4}$/.test(key)){const p=+key;return p>0&&p<=D.count?{p:Math.min(p,meta.readingLastPage??D.count)}:null}
+  function route(key){if(!key)return null;if(/^\d{1,4}$/.test(key)){const p=+key;if(p<first)return {p:genesis,code:'GEN',ref:'1:1'};return p>0&&p<=D.count?{p:Math.min(p,meta.readingLastPage??D.count)}:null}
    const a=/^([A-Z0-9]{3})\.(\d+)(?::(\d+))?$/.exec(key);if(!a)return null;
    const b=D.books.find(b=>b.code===a[1]),r=a[2]+':'+(a[3]||1),p=a[3]?D.lookup(a[1],r):b?.chapters.find(c=>c.chapter===+a[2])?.page;
    return Number.isInteger(p)?{p,code:a[1],ref:r}:null}
@@ -44,9 +49,10 @@
   if(!dest&&book){const b=D.books.find(b=>b.name===book||b.code===book);if(b)dest=route(b.code+'.'+(Number(ch)||1))}
   if(!dest&&q.searchParams.get('resume')==='paper'){try{dest=route(raw?.getItem('paper-bible:physical:reading:v1'))}catch{}}
   let saved;try{saved=JSON.parse(storage.getItem('paper-bible-position-v1'))}catch{}
-  if(!dest&&!saved)dest=route('GEN.1');
+  const savedAt=saved?.spread??saved?.page;
+  if(!dest&&(!Number.isFinite(savedAt)||savedAt<first))dest=route('GEN.1:1');
   if(dest){window.PAPER_INITIAL_PAGE=dest.p;window.PAPER_INITIAL_SPREAD=dest.p&~1;if(dest.code)window.PAPER_INITIAL_REF={bookCode:dest.code,page:dest.p,ref:dest.ref}}
-  const sp=(dest?.p??saved?.page??saved?.spread??9)&~1;
+  const sp=Math.max(first,(dest?.p??saved?.page??saved?.spread??genesis)&~1);
   window.BIBLE_DATA=meta;
   const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):Promise.all(Array.from({length:6},worker)).then(()=>D.finalize());
   await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);

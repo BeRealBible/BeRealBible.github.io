@@ -26,10 +26,10 @@
   // pointer's exact progress; only the automatic remainder is stretched.
   const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
   const leafReleaseSpeed=calmWeb ? .6 : 1,focusTravelMs=calmWeb ? 830 : 460;
-  const LAST_PAGE=D.readingLastPage??D.pages.length-1;
+  const FIRST_SPREAD=D.readingFirstSpread??0,LAST_PAGE=D.readingLastPage??D.pages.length-1;
   const TEXT_HOLD_MS=360,MOVE_SLOP=8,SWIPE_MIN=30,MAX_SCALE=3.2,PAN_PAD=18,MAX_SPREAD=Math.min(LAST_PAGE&~1,(D.pages.length-2)&~1);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  let spread=0,scale=1,fitScale=1,x=0,y=0,focus='fit',view={w:0,h:0};
+  let spread=FIRST_SPREAD,scale=1,fitScale=1,x=0,y=0,focus='fit',view={w:0,h:0};
   let fold=null,foldFrame=0,foldDragFrame=0,holdTimer=null,feedbackTimer=null,gesture=null,chapters=null,jumpState=null;
   let finder=null,searchAnchor=null,compare=null;
   let saved=null,storage,queuedTurns=[],readingSide=1,selection=null,history=null,preciseRef=null,controllerReady=false;
@@ -42,9 +42,9 @@
   let watchingShortcuts=false;
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
-  if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,0,MAX_SPREAD);
+  if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
   if(saved?.page===spread)readingSide=0;
-  if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,0,MAX_SPREAD);saved=null;readingSide=1;}
+  if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
   if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
@@ -56,7 +56,7 @@
     paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
       const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
       Page.paint(canvas,D.pages[i],i,D.books,d,layers);}});
-  const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
+  const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
   const readingPage=()=>{
     const a=D.pages[spread+1-readingSide],b=D.pages[spread+readingSide];
     return b.b>=0&&!b.blank&&b.start?b:a.b>=0&&!a.blank&&a.start?a:b;
@@ -90,7 +90,7 @@
     book.style.setProperty('--edge-right-extent',e.normalRightExtent+'px');
     return e;
   }
-  function applyMaterial(material=Material.compute(spread,D.pages.length,D.books)){
+  function applyMaterial(material=Material.compute(spread,D.pages.length,D.books,FIRST_SPREAD)){
     for(const side of ['left','right']){
       const depth=material[side+'Depth'];
       // Continuous, uncut paper edges. No repeated grooves or printed strata.
@@ -145,12 +145,12 @@
     const b=currentBook(),p=readingPage(),ref=readingLocation().ref||'1:1',last=preciseRef?.page===readingLocation().page?ref:p.end||ref;
     $('book-name').textContent=b.name;
     $('chapter-name').textContent=ref.split(':')[0]===last.split(':')[0]?`第 ${ref.split(':')[0]} 章`:`${ref.split(':')[0]}–${last.split(':')[0]} 章`;
-    const label=q=>q.blank?'空白':q.frontmatter?'卷首':String(q.displayPage??D.pages.indexOf(q));
-    $('page-label').textContent=spread+1>LAST_PAGE?label(D.pages[spread]):`${label(D.pages[spread])} — ${label(D.pages[spread+1])}`;
-    const progress=(spread+1)/(D.readingLastPage==null?D.pages.length-1:MAX_SPREAD+1);
+    const label=i=>{const q=D.pages[i];return Page.titleForFace?.(q,i,D.books)||(q.blank?'空白':q.frontmatter?'卷首':String(q.displayPage??i));};
+    $('page-label').textContent=spread+1>LAST_PAGE?label(spread):`${label(spread)} — ${label(spread+1)}`;
+    const progress=(spread+1-FIRST_SPREAD)/Math.max(1,(D.readingLastPage==null?D.pages.length-1:MAX_SPREAD+1)-FIRST_SPREAD);
     $('progress-label').textContent=`${b.short} · 全书 ${Math.round(progress*100)}%`;
     $('read-block').style.width=progress*100+'%';$('position-pin').style.left=progress*100+'%';
-    $('prev').disabled=spread===0;$('next').disabled=spread===MAX_SPREAD;
+    $('prev').disabled=spread===FIRST_SPREAD;$('next').disabled=spread===MAX_SPREAD;
     stage.dataset.spread=String(spread);stage.dataset.book=b.code;
     if(!reusePages)applyMaterial();
     updateIndex();
@@ -551,7 +551,7 @@
     columnShortcut.hidden=true;
   }
   function offerColumnShortcut({direction,from,next}){
-    if(jumpState||fold||(!next&&(direction>0?spread>=MAX_SPREAD:spread<=0)))return;
+    if(jumpState||fold||(!next&&(direction>0?spread>=MAX_SPREAD:spread<=FIRST_SPREAD)))return;
     if(!columnShortcut){
       columnShortcut=document.createElement('button');columnShortcut.type='button';
       columnShortcut.id='next-column-shortcut';columnShortcut.className='spread-start-shortcut';
@@ -581,7 +581,7 @@
   function startFold(direction,count=1,source='control',contact=null){
     if(fold||jumpState)return false;
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
-    const target=clamp(spread+direction*count*2,0,MAX_SPREAD);
+    const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
     if(target===spread){feedback(direction>0?'已经到最后一页':'已经到第一页');return false;}
     const side=direction>0?1:0;
     selection?.suspend();
@@ -610,7 +610,7 @@
     // A single leaf transfers a fraction of a pixel of stack thickness.
     // Keep the fixed edge SVGs intact while scrubbing; render() refreshes
     // them on commit, leaving the input frame budget for the moving sheet.
-    if(f.count>1)applyMaterial(Material.sampleTurn(f.from,f.direction,f.count,f.progress,D.pages.length,D.books));
+    if(f.count>1)applyMaterial(Material.sampleTurn(f.from,f.direction,f.count,f.progress,D.pages.length,D.books,FIRST_SPREAD));
   }
   function finishFold(commit){
     if(!fold)return;const f=fold;cancelAnimationFrame(foldFrame);foldFrame=0;
@@ -671,8 +671,9 @@
   }
   function jump(page,pose,entryId,requested,destinationKey=null){
     interrupt();adaptRightEdge=null;$('book-picker').close();
-    page=clamp(page,0,LAST_PAGE);
-    const target=clamp(page&~1,0,MAX_SPREAD),transaction={from:spread,target,page,pose};
+    if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
+    page=clamp(page,FIRST_SPREAD,LAST_PAGE);
+    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose};
     jumpState=transaction;
     const complete=()=>{
       if(jumpState!==transaction)return; // A cancelled/replaced animation cannot move the saved bookmark.
@@ -700,7 +701,7 @@
     // Touch and desktop use the same conserved solid on the main book.
     // The live source and its bookmark stay untouched until commit.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
-    pageJump.start({block:Material.transfer(spread,target,D.pages.length),onFinish:complete,onCancel:()=>{
+    pageJump.start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,onCancel:()=>{
       if(jumpState!==transaction)return;
       jumpState=null;render();stage.dataset.jumpState='cancelled';
     }});
@@ -1245,7 +1246,7 @@
   // exist. Future on-page annotations belong inside these same .paper faces
   // and should be hydrated by render(), never by the opening controller.
   if(!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:openingPose(),
-    block:Material.transfer(0,spread,D.pages.length),
+    block:Material.transfer(FIRST_SPREAD,spread,D.pages.length,FIRST_SPREAD),
     mobile:flatTouch,layoutZoom:flatTouch&&CSS.supports('zoom','1'),
     paintLeaf:paintPassingLeaf,
     paintFace:(canvas,side,ratio,layers)=>Page.paint(canvas,D.pages[spread+side],spread+side,D.books,ratio,layers)});
