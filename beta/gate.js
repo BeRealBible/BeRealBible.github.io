@@ -12,7 +12,7 @@
      port.onmessage=({data:d})=>{if(d?.channel!==channel||d.kind!=='snapshot')return;clearTimeout(to);ok(d);};
      parent.postMessage({channel,kind:'request',ticket},owner,[bridge.port2]);
    });
-   const [state,html]=await Promise.all([seed,fetch('./reader-template.json?r=7523d7fbc4e6',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
+   const [state,html]=await Promise.all([seed,fetch('./reader-template.json?r=17cd4ef2004b',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
    for(const [type,name] of [['local','localStorage'],['session','sessionStorage']]){
      const map=new Map(Object.entries(state[type]||{}));
      function persist(op,key='',value=''){port.postMessage({channel,kind:'storage',type,op,key,value});}
@@ -22,8 +22,16 @@
        removeItem(k){k=String(k);map.delete(k);persist('remove',k);},clear(){map.clear();persist('clear');}
      })});
    }
+   let board=state.board,shown=false;
+   // Keep the parent board in place until the real board is painted (not merely parsed).
+   function reveal(){if(shown)return;shown=true;observer?.disconnect();requestAnimationFrame(()=>tell('loaded'));}
+   let observer;
+   Object.defineProperty(window,'__betaOpeningBoard',{value:{
+     seeded:!!board,take(){const image=board;board=null;return image;},shown:reveal
+   }});
    document.open();document.write(html.replaceAll('__BETA_PUBLIC_ORIGIN__',owner));document.close();
    for(const link of document.querySelectorAll('a[href="/beta/reader.html"]'))link.href=url.href;
-   tell('loaded');
+   const settled=()=>{if(['ready','unavailable'].includes(document.documentElement.dataset.ruleLayout))reveal();};
+   if(!shown){observer=new MutationObserver(settled);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-rule-layout']});settled();}
  }catch(e){document.body.textContent='测试版未能载入，请刷新重试。';tell('failed');console.error('Beta bootstrap:',e.message);}
 })();
