@@ -23,9 +23,54 @@
    ?Promise.resolve():new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
  const start=performance.now();
  try{
-  const parts=Object.entries(D.packs);let at=0;
-  async function read(k,name){let last;for(let i=0;i<3;i++){try{const r=await fetch('./paper-pages/'+name,{cache:'force-cache'});if(!r.ok)throw Error('HTTP '+r.status);D.installPack(k,await r.json());return}catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)))}}throw last}
-  async function worker(){for(;;){const i=at++;if(i>=parts.length)break;await read(...parts[i]);}}
+  const keys=Object.keys(D.packs).map(Number),resident=new Set(),pending=new Map();
+  const printed=n=>D.pages[n]?.b>=0,keyOf=n=>Math.floor(n/32);
+  function loadKey(k,priority='high'){
+    if(resident.has(k))return Promise.resolve();if(pending.has(k))return pending.get(k);
+    const job=(async()=>{let last;for(let i=0;i<3;i++){
+      try{
+        const r=await fetch('./paper-pages/'+D.packs[k],{cache:'force-cache',priority});if(!r.ok)throw Error('HTTP '+r.status);
+        const raw=await r.json();
+        for(let n=k*32;n<(k+1)*32;n++)if(printed(n)&&!raw[n&~1]?.[n&1])throw Error('缺少印页 '+n);
+        D.installPack(k,raw);resident.add(k);return;
+      }catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)));}
+    }throw last;})();
+    pending.set(k,job);job.then(()=>pending.delete(k),()=>pending.delete(k));return job;
+  }
+  const pageKeys=nums=>[...new Set(nums.filter(printed).map(keyOf))];
+  const ready=nums=>pageKeys(nums).every(k=>resident.has(k));
+  const ensure=nums=>Promise.all(pageKeys(nums).map(k=>loadKey(k)));
+  // Quotations of split verses use the adjoining physical ink synchronously.
+  // Include only actual continuations, even across a 32-page bundle boundary.
+  const spreads=new Map();
+  function pagesFor(sp){
+    if(spreads.has(sp))return spreads.get(sp);
+    const ids=[sp,sp+1];
+    for(const [edge,step] of [[sp,-1],[sp+1,1]]){
+      if(!printed(edge))continue;
+      let groups=new Set(D.tags(edge).filter(t=>t.role==='body').map(t=>t.group));
+      for(let n=edge+step;groups.size&&D.pages[n]?.b===D.pages[edge].b;n+=step){
+        groups=new Set(D.tags(n).filter(t=>t.role==='body'&&groups.has(t.group)).map(t=>t.group));
+        if(groups.size)ids.push(n);
+      }
+    }spreads.set(sp,ids);return ids;
+  }
+  function warm(){
+    if(navigator.connection?.saveData)return;
+    const failed=new Set(),stage=document.querySelector('#stage');let timer=0,busy=false;
+    async function next(){
+      if(busy||document.hidden)return;
+      const st=document.querySelector('#stage');
+      if(st?.dataset.v25ForeedgePhase||st?.dataset.jumpState==='running'||['dragging','automatic','settling-forward','settling-back'].includes(st?.dataset.foldState)){later();return;}
+      const at=keyOf(Number(st?.dataset.spread)||0),k=keys.filter(k=>Math.abs(k-at)<=1&&!resident.has(k)&&!failed.has(k)).sort((a,b)=>Math.abs(a-at)-Math.abs(b-at))[0];
+      if(k===undefined){if(resident.size===keys.length)D.finalize();return;}
+      busy=true;try{await loadKey(k,'low');}catch{failed.add(k);}busy=false;later();
+    }
+    function later(){clearTimeout(timer);timer=setTimeout(()=>{if(window.requestIdleCallback)requestIdleCallback(next,{timeout:1800});else next();},170);}
+    if(stage)new MutationObserver(later).observe(stage,{attributes:true,attributeFilter:['data-spread']});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)later();});
+    later();
+  }
   const local=window.PAPER_ANDROID===true;
   const meta=D.meta,end=D.books.at(-1)?.last,genesis=D.lookup('GEN','1:1');
   // Retain the blank verso facing Genesis as the OT title; exclude only the
@@ -39,7 +84,7 @@
   let raw;try{raw=localStorage}catch{}
   let accountStorage;try{accountStorage=window.V25Account?.readerStorage(raw,meta.edition);}catch{/* Guest reading must not depend on the account service. */}
   const storage=window.makeV25PhysicalStorage(accountStorage||raw,meta,old);
-  window.PAPER_READER_STORAGE=storage;storage.migrateHighlights();storage.migrateNoteHighlightIds();
+  window.PAPER_READER_STORAGE=storage;
   const hash=q.hash.slice(1),pv=q.searchParams.get('pdf'),ref=q.searchParams.get('ref'),book=q.searchParams.get('book'),ch=q.searchParams.get('ch');
   function route(key){if(!key)return null;if(/^\d{1,4}$/.test(key)){const p=+key;if(p<first)return {p:genesis,code:'GEN',ref:'1:1'};return p>0&&p<=D.count?{p:Math.min(p,meta.readingLastPage??D.count)}:null}
    const a=/^([A-Z0-9]{3})\.(\d+)(?::(\d+))?$/.exec(key);if(!a)return null;
@@ -49,19 +94,28 @@
   if(!dest&&book){const b=D.books.find(b=>b.name===book||b.code===book);if(b)dest=route(b.code+'.'+(Number(ch)||1))}
   if(!dest&&q.searchParams.get('resume')==='paper'){try{dest=route(raw?.getItem('paper-bible:physical:reading:v1'))}catch{}}
   let saved;try{saved=JSON.parse(storage.getItem('paper-bible-position-v1'))}catch{}
-  const savedAt=saved?.spread??saved?.page;
+  const savedAt=Number.isFinite(saved?.spread)?saved.spread:saved?.page;
   if(!dest&&(!Number.isFinite(savedAt)||savedAt<first))dest=route('GEN.1:1');
   if(dest){window.PAPER_INITIAL_PAGE=dest.p;window.PAPER_INITIAL_SPREAD=dest.p&~1;if(dest.code)window.PAPER_INITIAL_REF={bookCode:dest.code,page:dest.p,ref:dest.ref}}
-  const sp=Math.max(first,(dest?.p??saved?.page??saved?.spread??genesis)&~1);
+  const maxSpread=Math.min((meta.readingLastPage??meta.pages.length-1)&~1,(meta.pages.length-2)&~1);
+  const sp=Math.max(first,Math.min(maxSpread,dest?.p??savedAt??genesis))&~1;
   window.BIBLE_DATA=meta;
-  const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):Promise.all(Array.from({length:6},worker)).then(()=>D.finalize());
+  // A legacy mark migration may consult ink anywhere in the old edition. Never
+  // mark it complete against missing paper. Guests without old marks need only
+  // their opening spread. Android keeps its native delivery path.
+  let legacy=false;try{if(!local&&!raw?.getItem('v25-saved-ink-migration-v2:'+meta.edition))
+    for(let i=0;i<(raw?.length||0);i++){const k=raw.key(i);if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(':'+meta.edition)){legacy=true;break;}}}catch{}
+  if(!local)window.V25PaperDelivery=Object.freeze({initialSpread:sp,pagesFor,ready,ensure});
+  const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):legacy?(async()=>{let at=0;await Promise.all(Array.from({length:6},async()=>{while(at<keys.length)await loadKey(keys[at++]);}));D.finalize();})():ensure(pagesFor(sp));
   await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);
+  storage.migrateHighlights();storage.migrateNoteHighlightIds();
   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);
   await declaredReady;
   await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=asset;script.onload=resolve;script.onerror=()=>reject(Error('V25 书桌未载入'));document.head.append(script)});
   if(!document.querySelector('#stage[data-spread] .paper svg[data-pdf]'))throw Error('V25 书桌未就绪');
   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
   root.dataset.ruleLayout='ready';root.dataset.physicalEdition=D.sha;
+  if(!local)setTimeout(warm,3600);
   try{window.V25Account?.readerReady();}catch{/* An unavailable account must not close the book. */}
  }catch(e){root.dataset.ruleLayout='unavailable';loading.setAttribute('role','alert');note.textContent='书页未能打开，请重试。';console.error('V25 原纸阅读器',e)}
 })();

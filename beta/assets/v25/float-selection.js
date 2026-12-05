@@ -28,19 +28,41 @@
       win.clearTimeout(noticeTimer);status.textContent=message;
       noticeTimer=win.setTimeout(()=>status.textContent='',delay);
     }
+    // The float has canonical text without downloading facsimiles. Its pen
+    // shares *printed* highlight IDs with the book, however. Never ask for a
+    // mark against unread ink, including the two neighbours the resolver
+    // probes to find the end of a split verse.
+    const delivery=win.V25PaperDelivery;let fetching='',penJob=0;
+    function paperIds(rows){
+      if(!delivery)return [];
+      const nums=new Set();
+      for(const row of rows)if(Number.isInteger(row?.page)){
+        const group=delivery.pagesFor(row.page&~1);group.forEach(n=>nums.add(n));
+        nums.add(Math.min(...group)-1);nums.add(Math.max(...group)+1);
+      }return [...nums];
+    }
     function render(){
-      const reader=marks()?.reader();
+      const reader=marks()?.reader(),missing=new Set();
+      function checked(row){
+        if(!row)return false;const ids=paperIds([row]);
+        if(delivery&&!delivery.ready(ids)){ids.forEach(n=>missing.add(n));return false;}
+        return reader(row);
+      }
       for(const el of verses()){
         el.toggleAttribute('data-selected-verse',picked.has(el.dataset.verseId));
         el.toggleAttribute('data-focused-verse',!picked.size&&focusId===el.dataset.verseId);
-        if(reader){const row=rowOf(el);el.toggleAttribute('data-saved-verse',!!row&&reader(row));}
+        if(reader){const row=rowOf(el);el.toggleAttribute('data-saved-verse',checked(row));}
       }
       for(const el of scroll.querySelectorAll('[data-study-chapter]')){
         el.toggleAttribute('data-selected-chapter',picked.has('chapter:'+el.dataset.studyChapter));
       }
+      if(missing.size){
+        const ids=[...missing].sort((a,b)=>a-b),key=ids.join(',');
+        if(fetching!==key){fetching=key;delivery.ensure(ids).then(()=>{if(fetching===key){fetching='';if(!panel.hidden)render();}},()=>{if(fetching===key)fetching='';});}
+      }
       if(!bar)return;
       const hasChapter=chapterObjects().length>0;
-      const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(reader);
+      const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(checked);
       pen.disabled=!reader||hasChapter;pen.setAttribute('aria-pressed',String(saved));
       for(const action of ['copy','search','float'])bar.querySelector('[data-'+action+']').disabled=hasChapter;
       if(onStudy)tools.setStudyAvailable(bar.querySelector('[data-study]'),hasStudy(locs(),chapterObjects()));
@@ -115,9 +137,14 @@
       win.addEventListener('resize',place);v?.addEventListener('resize',place);v?.addEventListener('scroll',place);
       detachQuestion=()=>{win.removeEventListener('resize',place);v?.removeEventListener('resize',place);v?.removeEventListener('scroll',place);};
     }
-    function highlight(){
+    async function highlight(){
       if(chapterObjects().length)return;
-      const saved=marks()?.toggle([...picked.values()]);
+      const rows=[...picked.values()],ids=paperIds(rows),key=rows.map(r=>r.id).join(','),version=serial,ticket=++penJob;
+      if(delivery&&!delivery.ready(ids)){
+        try{await delivery.ensure(ids);}catch{if(ticket===penJob&&serial===version&&!panel.hidden)tell('书页未能载入，请再试一次');return;}
+        if(ticket!==penJob||serial!==version||panel.hidden||key!==[...picked.values()].map(r=>r.id).join(','))return;
+      }
+      const saved=marks()?.toggle(rows);
       if(!saved)return;
       reset(true);tell((saved.remove?'已取消高亮':'已高亮')+(saved.durable?'':'（仅本次阅读）'));
     }

@@ -12,7 +12,10 @@
      port.onmessage=({data:d})=>{if(d?.channel!==channel||d.kind!=='snapshot')return;clearTimeout(to);ok(d);};
      parent.postMessage({channel,kind:'request',ticket},owner,[bridge.port2]);
    });
-   const [state,html]=await Promise.all([seed,fetch('./reader-template.json?r=17cd4ef2004b',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
+   // Carried as inert JSON in this sandbox entry. Do not run a byte of the
+   // reader before both the opaque-frame check and private host handshake.
+   const embedded=document.getElementById('beta-reader-template');
+   const [state,html]=await Promise.all([seed,embedded?JSON.parse(embedded.textContent):fetch('./reader-template.json?r=b52ff6662a59',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
    for(const [type,name] of [['local','localStorage'],['session','sessionStorage']]){
      const map=new Map(Object.entries(state[type]||{}));
      function persist(op,key='',value=''){port.postMessage({channel,kind:'storage',type,op,key,value});}

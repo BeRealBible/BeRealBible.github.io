@@ -90,11 +90,17 @@ if (out/'assets').exists():
 template=json.dumps(html,ensure_ascii=False).encode();put('reader-template.json',template)
 gate=(HERE/'gate.js').read_text(encoding='utf8').replace('__TEMPLATE_TAG__',hash(template)[:12]).encode()
 host=(HERE/'host.js').read_text(encoding='utf8').encode();put('gate.js',gate);put('host.js',host)
-frame=(HERE/'reader.html').read_text(encoding='utf8').replace('__GATE_TAG__',hash(gate)[:12]).encode()
-entry=(HERE/'index.html').read_text(encoding='utf8').replace('__HOST_TAG__',hash(host)[:12]).replace('__GRAIN_TAG__',hash(files['v25/binding-goatskin.webp'])[:12]).replace('__COVER_PAINTER__',files['v25/opening-cover.js'].decode('utf8')).replace('__DESK_BACKGROUND__',desk[1]).encode()
+# Inline only the tiny trusted bootstrap. The full reader travels as inert
+# JSON in the opaque frame (never in the privileged host). Escape HTML raw-text
+# terminators; the previous standalone assets remain valid for older shells.
+assert all(b'</script' not in js.lower() for js in [host,gate,files['v25/opening-cover.js']])
+inert=template.decode().replace('<',r'\u003c')
+assert json.loads(inert)==html
+frame=(HERE/'reader.html').read_text(encoding='utf8').replace('__GATE_CODE__',gate.decode()).replace('__INERT_TEMPLATE_JSON__',inert).encode()
+entry=(HERE/'index.html').read_text(encoding='utf8').replace('__HOST_CODE__',host.decode()).replace('__GRAIN_TAG__',hash(files['v25/binding-goatskin.webp'])[:12]).replace('__COVER_PAINTER__',files['v25/opening-cover.js'].decode('utf8')).replace('__DESK_BACKGROUND__',desk[1]).encode()
 put('reader.html',frame);put('index.html',entry)
 manifest={'channel':'beta','path':'/beta/','buildId':hash(b'\0'.join([rev.encode(),patch,template,gate,host,frame,entry]))[:16],
-          'basedOn':rev,'productionIndexSHA256':hash(source('index.html')),'experiment':'bound-paper-directory+direct-cover-opening','patchSHA256':hash(patch),
+          'basedOn':rev,'productionIndexSHA256':hash(source('index.html')),'experiment':'bound-paper-directory+target-first-cover','patchSHA256':hash(patch),
           'guestStorage':'beta-local-only','cloudWrites':False,'editionPacks':len(packs),'overrides':{n:hash(files[n]) for n in names},'assets':{n:hash(b) for n,b in sorted(files.items())}}
 put('version.json',(json.dumps(manifest,indent=2,ensure_ascii=False)+'\n').encode())
 print(rev, len(files),'runtime files;',len(packs),'edition packs;',len(names),'experiment modules.',sum(len(b) for b in files.values()),'bytes')

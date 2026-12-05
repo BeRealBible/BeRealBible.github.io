@@ -33,6 +33,171 @@
      const mirror=side==='right'?` transform="translate(${WIDTH} 0) scale(-1 1)"`:'';
      const defs=`<defs><linearGradient id="${id}-paper" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="${f(-sx)}" y2="${f(HEIGHT+sy)}"><stop stop-color="#f4f1e7"/><stop offset=".72" stop-color="#eee9dc"/><stop offset="1" stop-color="#dcd4c2"/></linearGradient><linearGradient id="${id}-leather" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#78434a"/><stop offset=".52" stop-color="#66313e"/><stop offset="1" stop-color="#502331"/></linearGradient></defs>`;
      let marks='';
+--- a/v25-original-boot.js
++++ b/v25-original-boot.js
+@@ -23,9 +23,54 @@
+    ?Promise.resolve():new Promise(ok=>document.addEventListener('DOMContentLoaded',ok,{once:true}));
+  const start=performance.now();
+  try{
+-  const parts=Object.entries(D.packs);let at=0;
+-  async function read(k,name){let last;for(let i=0;i<3;i++){try{const r=await fetch('./paper-pages/'+name,{cache:'force-cache'});if(!r.ok)throw Error('HTTP '+r.status);D.installPack(k,await r.json());return}catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)))}}throw last}
+-  async function worker(){for(;;){const i=at++;if(i>=parts.length)break;await read(...parts[i]);}}
++  const keys=Object.keys(D.packs).map(Number),resident=new Set(),pending=new Map();
++  const printed=n=>D.pages[n]?.b>=0,keyOf=n=>Math.floor(n/32);
++  function loadKey(k,priority='high'){
++    if(resident.has(k))return Promise.resolve();if(pending.has(k))return pending.get(k);
++    const job=(async()=>{let last;for(let i=0;i<3;i++){
++      try{
++        const r=await fetch('./paper-pages/'+D.packs[k],{cache:'force-cache',priority});if(!r.ok)throw Error('HTTP '+r.status);
++        const raw=await r.json();
++        for(let n=k*32;n<(k+1)*32;n++)if(printed(n)&&!raw[n&~1]?.[n&1])throw Error('缺少印页 '+n);
++        D.installPack(k,raw);resident.add(k);return;
++      }catch(e){last=e;if(i!==2)await new Promise(ok=>setTimeout(ok,450*(i+1)));}
++    }throw last;})();
++    pending.set(k,job);job.then(()=>pending.delete(k),()=>pending.delete(k));return job;
++  }
++  const pageKeys=nums=>[...new Set(nums.filter(printed).map(keyOf))];
++  const ready=nums=>pageKeys(nums).every(k=>resident.has(k));
++  const ensure=nums=>Promise.all(pageKeys(nums).map(k=>loadKey(k)));
++  // Quotations of split verses use the adjoining physical ink synchronously.
++  // Include only actual continuations, even across a 32-page bundle boundary.
++  const spreads=new Map();
++  function pagesFor(sp){
++    if(spreads.has(sp))return spreads.get(sp);
++    const ids=[sp,sp+1];
++    for(const [edge,step] of [[sp,-1],[sp+1,1]]){
++      if(!printed(edge))continue;
++      let groups=new Set(D.tags(edge).filter(t=>t.role==='body').map(t=>t.group));
++      for(let n=edge+step;groups.size&&D.pages[n]?.b===D.pages[edge].b;n+=step){
++        groups=new Set(D.tags(n).filter(t=>t.role==='body'&&groups.has(t.group)).map(t=>t.group));
++        if(groups.size)ids.push(n);
++      }
++    }spreads.set(sp,ids);return ids;
++  }
++  function warm(){
++    if(navigator.connection?.saveData)return;
++    const failed=new Set(),stage=document.querySelector('#stage');let timer=0,busy=false;
++    async function next(){
++      if(busy||document.hidden)return;
++      const st=document.querySelector('#stage');
++      if(st?.dataset.v25ForeedgePhase||st?.dataset.jumpState==='running'||['dragging','automatic','settling-forward','settling-back'].includes(st?.dataset.foldState)){later();return;}
++      const at=keyOf(Number(st?.dataset.spread)||0),k=keys.filter(k=>Math.abs(k-at)<=1&&!resident.has(k)&&!failed.has(k)).sort((a,b)=>Math.abs(a-at)-Math.abs(b-at))[0];
++      if(k===undefined){if(resident.size===keys.length)D.finalize();return;}
++      busy=true;try{await loadKey(k,'low');}catch{failed.add(k);}busy=false;later();
++    }
++    function later(){clearTimeout(timer);timer=setTimeout(()=>{if(window.requestIdleCallback)requestIdleCallback(next,{timeout:1800});else next();},170);}
++    if(stage)new MutationObserver(later).observe(stage,{attributes:true,attributeFilter:['data-spread']});
++    document.addEventListener('visibilitychange',()=>{if(!document.hidden)later();});
++    later();
++  }
+   const local=window.PAPER_ANDROID===true;
+   const meta=D.meta,end=D.books.at(-1)?.last,genesis=D.lookup('GEN','1:1');
+   // Retain the blank verso facing Genesis as the OT title; exclude only the
+@@ -39,7 +84,7 @@
+   let raw;try{raw=localStorage}catch{}
+   let accountStorage;try{accountStorage=window.V25Account?.readerStorage(raw,meta.edition);}catch{/* Guest reading must not depend on the account service. */}
+   const storage=window.makeV25PhysicalStorage(accountStorage||raw,meta,old);
+-  window.PAPER_READER_STORAGE=storage;storage.migrateHighlights();storage.migrateNoteHighlightIds();
++  window.PAPER_READER_STORAGE=storage;
+   const hash=q.hash.slice(1),pv=q.searchParams.get('pdf'),ref=q.searchParams.get('ref'),book=q.searchParams.get('book'),ch=q.searchParams.get('ch');
+   function route(key){if(!key)return null;if(/^\d{1,4}$/.test(key)){const p=+key;if(p<first)return {p:genesis,code:'GEN',ref:'1:1'};return p>0&&p<=D.count?{p:Math.min(p,meta.readingLastPage??D.count)}:null}
+    const a=/^([A-Z0-9]{3})\.(\d+)(?::(\d+))?$/.exec(key);if(!a)return null;
+@@ -49,19 +94,28 @@
+   if(!dest&&book){const b=D.books.find(b=>b.name===book||b.code===book);if(b)dest=route(b.code+'.'+(Number(ch)||1))}
+   if(!dest&&q.searchParams.get('resume')==='paper'){try{dest=route(raw?.getItem('paper-bible:physical:reading:v1'))}catch{}}
+   let saved;try{saved=JSON.parse(storage.getItem('paper-bible-position-v1'))}catch{}
+-  const savedAt=saved?.spread??saved?.page;
++  const savedAt=Number.isFinite(saved?.spread)?saved.spread:saved?.page;
+   if(!dest&&(!Number.isFinite(savedAt)||savedAt<first))dest=route('GEN.1:1');
+   if(dest){window.PAPER_INITIAL_PAGE=dest.p;window.PAPER_INITIAL_SPREAD=dest.p&~1;if(dest.code)window.PAPER_INITIAL_REF={bookCode:dest.code,page:dest.p,ref:dest.ref}}
+-  const sp=Math.max(first,(dest?.p??saved?.page??saved?.spread??genesis)&~1);
++  const maxSpread=Math.min((meta.readingLastPage??meta.pages.length-1)&~1,(meta.pages.length-2)&~1);
++  const sp=Math.max(first,Math.min(maxSpread,dest?.p??savedAt??genesis))&~1;
+   window.BIBLE_DATA=meta;
+-  const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):Promise.all(Array.from({length:6},worker)).then(()=>D.finalize());
++  // A legacy mark migration may consult ink anywhere in the old edition. Never
++  // mark it complete against missing paper. Guests without old marks need only
++  // their opening spread. Android keeps its native delivery path.
++  let legacy=false;try{if(!local&&!raw?.getItem('v25-saved-ink-migration-v2:'+meta.edition))
++    for(let i=0;i<(raw?.length||0);i++){const k=raw.key(i);if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(':'+meta.edition)){legacy=true;break;}}}catch{}
++  if(!local)window.V25PaperDelivery=Object.freeze({initialSpread:sp,pagesFor,ready,ensure});
++  const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):legacy?(async()=>{let at=0;await Promise.all(Array.from({length:6},async()=>{while(at<keys.length)await loadKey(keys[at++]);}));D.finalize();})():ensure(pagesFor(sp));
+   await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);
++  storage.migrateHighlights();storage.migrateNoteHighlightIds();
+   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);
+   await declaredReady;
+   await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=asset;script.onload=resolve;script.onerror=()=>reject(Error('V25 书桌未载入'));document.head.append(script)});
+   if(!document.querySelector('#stage[data-spread] .paper svg[data-pdf]'))throw Error('V25 书桌未就绪');
+   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
+   root.dataset.ruleLayout='ready';root.dataset.physicalEdition=D.sha;
++  if(!local)setTimeout(warm,3600);
+   try{window.V25Account?.readerReady();}catch{/* An unavailable account must not close the book. */}
+  }catch(e){root.dataset.ruleLayout='unavailable';loading.setAttribute('role','alert');note.textContent='书页未能打开，请重试。';console.error('V25 原纸阅读器',e)}
+ })();
+--- a/v25/float-selection.js
++++ b/v25/float-selection.js
+@@ -28,19 +28,41 @@
+       win.clearTimeout(noticeTimer);status.textContent=message;
+       noticeTimer=win.setTimeout(()=>status.textContent='',delay);
+     }
++    // The float has canonical text without downloading facsimiles. Its pen
++    // shares *printed* highlight IDs with the book, however. Never ask for a
++    // mark against unread ink, including the two neighbours the resolver
++    // probes to find the end of a split verse.
++    const delivery=win.V25PaperDelivery;let fetching='',penJob=0;
++    function paperIds(rows){
++      if(!delivery)return [];
++      const nums=new Set();
++      for(const row of rows)if(Number.isInteger(row?.page)){
++        const group=delivery.pagesFor(row.page&~1);group.forEach(n=>nums.add(n));
++        nums.add(Math.min(...group)-1);nums.add(Math.max(...group)+1);
++      }return [...nums];
++    }
+     function render(){
+-      const reader=marks()?.reader();
++      const reader=marks()?.reader(),missing=new Set();
++      function checked(row){
++        if(!row)return false;const ids=paperIds([row]);
++        if(delivery&&!delivery.ready(ids)){ids.forEach(n=>missing.add(n));return false;}
++        return reader(row);
++      }
+       for(const el of verses()){
+         el.toggleAttribute('data-selected-verse',picked.has(el.dataset.verseId));
+         el.toggleAttribute('data-focused-verse',!picked.size&&focusId===el.dataset.verseId);
+-        if(reader){const row=rowOf(el);el.toggleAttribute('data-saved-verse',!!row&&reader(row));}
++        if(reader){const row=rowOf(el);el.toggleAttribute('data-saved-verse',checked(row));}
+       }
+       for(const el of scroll.querySelectorAll('[data-study-chapter]')){
+         el.toggleAttribute('data-selected-chapter',picked.has('chapter:'+el.dataset.studyChapter));
+       }
++      if(missing.size){
++        const ids=[...missing].sort((a,b)=>a-b),key=ids.join(',');
++        if(fetching!==key){fetching=key;delivery.ensure(ids).then(()=>{if(fetching===key){fetching='';if(!panel.hidden)render();}},()=>{if(fetching===key)fetching='';});}
++      }
+       if(!bar)return;
+       const hasChapter=chapterObjects().length>0;
+-      const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(reader);
++      const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(checked);
+       pen.disabled=!reader||hasChapter;pen.setAttribute('aria-pressed',String(saved));
+       for(const action of ['copy','search','float'])bar.querySelector('[data-'+action+']').disabled=hasChapter;
+       if(onStudy)tools.setStudyAvailable(bar.querySelector('[data-study]'),hasStudy(locs(),chapterObjects()));
+@@ -115,9 +137,14 @@
+       win.addEventListener('resize',place);v?.addEventListener('resize',place);v?.addEventListener('scroll',place);
+       detachQuestion=()=>{win.removeEventListener('resize',place);v?.removeEventListener('resize',place);v?.removeEventListener('scroll',place);};
+     }
+-    function highlight(){
++    async function highlight(){
+       if(chapterObjects().length)return;
+-      const saved=marks()?.toggle([...picked.values()]);
++      const rows=[...picked.values()],ids=paperIds(rows),key=rows.map(r=>r.id).join(','),version=serial,ticket=++penJob;
++      if(delivery&&!delivery.ready(ids)){
++        try{await delivery.ensure(ids);}catch{if(ticket===penJob&&serial===version&&!panel.hidden)tell('书页未能载入，请再试一次');return;}
++        if(ticket!==penJob||serial!==version||panel.hidden||key!==[...picked.values()].map(r=>r.id).join(','))return;
++      }
++      const saved=marks()?.toggle(rows);
+       if(!saved)return;
+       reset(true);tell((saved.remove?'已取消高亮':'已高亮')+(saved.durable?'':'（仅本次阅读）'));
+     }
 --- a/v25/foreedge-film.js
 +++ b/v25/foreedge-film.js
 @@ -6,7 +6,7 @@
@@ -79,10 +244,11 @@
        // The back boards and the cut across the top of each page block make
        // them solids even viewed at grazing angles. Two cover plies sit OUTSIDE D.
        for(const left of [false,true]){
-@@ -242,7 +262,66 @@
+@@ -242,7 +262,80 @@
        const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
        surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl+3,-6),1));
      }
+-    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
 +    function setupFlat(){
 +      // Native target paper, frontispieces, note ink and the *actual* index
 +      // wings stay mounted, at reading resolution, through the final focus.
@@ -138,7 +304,21 @@
 +      const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
 +      surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
 +    }
-     const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
++    // On a phone a saved, close reading pose can be ten times the on-table
++    // size. Never ask the GPU to rasterise *both full leaves* at that future
++    // density, while they still occupy a few inches in the viewport.
++    const adaptiveLens=!isJump&&pose.scale>wide(target).scale*1.55&&
++      (wnd.matchMedia('(pointer:coarse)').matches||/Android/i.test(wnd.navigator.userAgent));
++    const lensStops=[];
++    if(adaptiveLens){
++      // Split the focus track into equal optical stops, not equal screen times.
++      // Only 5 compositor tracks replace one another, always on the same clock.
++      for(let i=0;i<=5;i++){
++        let lo=0,hi=1;for(let j=0;j<20;j++){const m=(lo+hi)/2;if(ease(m)<i/5)lo=m;else hi=m;}
++        lensStops.push(i===0?T.focus:i===5?T.end:T.focus+(T.end-T.focus)*(lo+hi)/2);
++      }
++    }
++    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end,...lensStops]);
 +    if(!isJump){
 +      const crest=(T.openStart+T.flat)/2;
 +      for(const d of [-.02,0,.02])samples.add(crest+d);
@@ -146,7 +326,42 @@
      for(let x=32;x<T.end;x+=32)samples.add(x);
      // Retain exact states at every book/cover handoff. The small transition
      // window is sub-frame rather than cross-dissolving ink on unequal pages.
-@@ -333,8 +412,10 @@
+@@ -259,16 +352,31 @@
+       return a;
+     }
+     let statesNow=[];
+-    function syncBook(){
+-      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing),density=Math.max(reading.scale,full.scale);
++    function syncBook(at=bookTrack?.currentTime||0){
++      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing);
++      let density=Math.max(reading.scale,full.scale),states=statesNow;
++      if(adaptiveLens){
++        // Do not even put far-future magnifications on the current native
++        // track: engines can allocate tiles based on its largest keyframe.
++        const range=lensStops.findIndex(t=>t>at+.01);
++        const end=range<0?T.end:lensStops[range],start=range<0?lensStops.at(-2):range?lensStops[range-1]:0;
++        // Small overlap means a late main-thread cue cannot produce a
++        // one-frame hold and jump at the bucket boundary under load.
++        states=statesNow.filter(g=>g.ms>=start-.01&&g.ms<=end+120);
++        const far=ease(clamp((end-T.focus)/(T.end-T.focus)));
++        density=start===0?Math.max(statesNow[0].cam.scale,full.scale):Math.max(full.scale,full.scale*Math.pow(reading.scale/full.scale,far));
++      }
+       book.style.setProperty('--v25-fe-density',density);stage.dataset.v25FeCamera='';
+-      const k=thin(statesNow.map(g=>{
++      const k=thin(states.map(g=>{
+         const ms=g.ms;
+         let p=g.cam;
+         if(isJump&&!committed&&ms<T.pull)p=cameraMix(reading,full,u(ms,0,T.pull),w,h);
+         if(committed&&ms>T.focus)p=cameraMix(full,reading,u(ms,T.focus,T.end),w,h);
+         return {offset:ms/T.end,transform:cameraTransform(p,density)};
+       }));
++      // Fill either side with that segment's endpoint, not WAAPI's implicit
++      // underlying transform. A late cue simply catches up on the same clock.
++      if(adaptiveLens){if(k[0].offset>0)k.unshift({...k[0],offset:0});if(k.at(-1).offset<1)k.push({...k.at(-1),offset:1});}
+       // Reuse a single native track while the destination is installed under
+       // the opaque closed book. Never cancel the actual source reading pose
+       // until a replacement transform is ready.
+@@ -333,10 +441,21 @@
        // Old and new wings first become identical behind the opaque, intact
        // fore-edge here. Install the already prepared destination now: the
        // whole side-view interval remains available for its native paint.
@@ -155,10 +370,22 @@
 +      if(isJump){
 +        cue(T.side,'edge',()=>{phase('edge');commit();});
 +        cue(T.splitStart,'split',()=>phase('split'));
-+      }else cue(T.flat,'flat',()=>phase('flat'));
++      }else cue(T.flat,'flat',()=>{
++        phase('flat');
++        // After contact these are ordinary stationary pages. Release the
++        // two transform layers before the camera advances to larger tiles.
++        if(adaptiveLens)for(const p of liveNodes)if(p.tag==='live-left'||p.tag==='live-right')p.track?.cancel();
++      });
        cue(T.openStart,'open',()=>{commit();phase('unfold');});
-       cue(T.focus,'focus',()=>phase('focus'));cue(T.end,'end',finish);
+-      cue(T.focus,'focus',()=>phase('focus'));cue(T.end,'end',finish);
++      cue(T.focus,'focus',()=>{if(adaptiveLens)syncBook(Math.max(T.focus,bookTrack.currentTime||0));phase('focus');});
++      if(adaptiveLens)for(const [i,t] of lensStops.entries())if(i>0&&t<T.end){
++        cue(t,'density-'+i,()=>syncBook(Math.max(t,bookTrack.currentTime||0)));
++      }
++      cue(T.end,'end',finish);
        stage.append(under,outer);phase(isJump?'withdraw':'cover');ready=true;
+       if(!isJump)o.handoff?.();
+       const launch=()=>{
 --- a/v25/opening-cover.js
 +++ b/v25/opening-cover.js
 @@ -8,6 +8,9 @@
@@ -569,7 +796,35 @@
      return {p,c,dir,depth:d,front:corners(false),back:corners(true),point,bands:bend>.018?8:1,s,share};
 --- a/v25/reader.js
 +++ b/v25/reader.js
-@@ -69,10 +69,11 @@
+@@ -43,10 +43,27 @@
+   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
+   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
+   if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
++  // Keep a saved camera; only the physical spread comes from the very same
++  // resolved/clamped location that was loaded by the progressive boot.
++  if(Number.isInteger(window.V25PaperDelivery?.initialSpread))spread=window.V25PaperDelivery.initialSpread;
+   if(saved?.page===spread)readingSide=0;
+   if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
+   if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
+   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
++  const delivery=window.V25PaperDelivery;let paperIntent=0;
++  // Older/cancelled network replies must not move the bookmark. Stay on the
++  // current, readable spread until all actual ink used by THIS action is ready.
++  function waitInk(ids,continueAction){
++    if(!delivery||delivery.ready(ids))return false;
++    const ticket=++paperIntent,from=spread;
++    const current=()=>ticket===paperIntent&&from===spread&&!document.hidden;
++    const note=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
++    delivery.ensure(ids).then(()=>{clearTimeout(note);if(current())continueAction();},
++      ()=>{clearTimeout(note);if(current())feedback('书页未能载入，请再试一次');});
++    return true;
++  }
++  window.addEventListener('pagehide',()=>{paperIntent++;});
++  document.addEventListener('visibilitychange',()=>{if(document.hidden)paperIntent++;});
+   let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
+   function warmNeighbour(){
+     if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
+@@ -69,10 +86,11 @@
      (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
    const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
    const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
@@ -583,7 +838,7 @@
    const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
    const readingPage=()=>{
      const a=D.pages[spread+1-readingSide],b=D.pages[spread+readingSide];
-@@ -101,17 +102,66 @@
+@@ -101,17 +119,66 @@
      clearTimeout(feedbackTimer);$('gesture-feedback').textContent=text;$('gesture-feedback').classList.remove('idle');
      if(delay)feedbackTimer=setTimeout(()=>$('gesture-feedback').classList.add('idle'),delay);
    }
@@ -651,7 +906,7 @@
      }
    }
    function markSearchInk(){
-@@ -179,7 +229,8 @@
+@@ -179,7 +246,8 @@
      updateIndex();
    }
    function envelope(){
@@ -661,7 +916,7 @@
      return {left:-Math.max(16,e.leftExtent),right:960+Math.max(16,e.rightExtent),bottom:724};
    }
    // The cut plate is calibrated against the *actual* grouped thumb index.
-@@ -278,7 +329,7 @@
+@@ -278,7 +346,7 @@
      // A translation moves the mounted paper, its cuts and its ink together.
      // Only scale, selection of the current book or a new spread needs the index repainted.
      if(!panOnly)updateIndex();
@@ -670,7 +925,7 @@
    }
    function measureFit(){const e=envelope(),margin=view.w<560?30:120;return Math.min((view.w-margin)/(e.right-e.left),(view.h-(view.w<560?38:120))/e.bottom);}
    function fit(){interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;constrain();transform();save();}
-@@ -352,6 +403,7 @@
+@@ -352,6 +420,7 @@
    }
    function resize(){
      if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
@@ -678,7 +933,24 @@
      if(startPanLayer||startPanKind==='directoryPan')cancelStartPan();
      const reframeOpening=!!opening?.active&&(flatTouch||stage.dataset.v25ForeedgePhase!=null),reframeDirectory=pageJump.activeForeedge;
      if(!reframeOpening)opening?.finish();
-@@ -715,7 +767,7 @@
+@@ -710,12 +779,24 @@
+     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
+     const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
+     if(target===spread){feedback(direction>0?'已经到最后一页':'已经到第一页');return false;}
++    if(delivery){
++      const ids=delivery.pagesFor(target);
++      if(!delivery.ready(ids)){
++        if(contact&&gesture){
++          gesture.inkPages=ids;
++          // A lifted or cancelled finger cannot start dragging a late sheet.
++          // Only the eventual committed release may become a normal turn.
++          delivery.ensure(ids).catch(()=>{});
++        }else waitInk(ids,()=>turn(direction,count,source));
++        return false;
++      }
++    }
+     const side=direction>0?1:0;
+     selection?.suspend();
      const grabY=contact?.grabY??628;
      const animate=!noTurnMotion&&(!flatTouch||smoothTurn)&&!reduceMotion();
      const offerStart=v25&&Math.abs(target-spread)===2;
@@ -687,7 +959,7 @@
        radius:contact?.radius??450,grabY,corner:grabY<352?'top':'bottom',vertical:0,
        progress:0,settling:false,animate,original:null};
      if(!animate){stage.dataset.foldState='dragging';return true;}
-@@ -763,7 +815,7 @@
+@@ -763,7 +844,7 @@
          const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
          adaptRightEdge={spread,w:readingFrame().w,scale,x};
        }
@@ -696,7 +968,18 @@
      }
      else{if(f.animate){if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);else papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
      stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
-@@ -805,7 +857,7 @@
+@@ -796,16 +877,18 @@
+   }
+   function turn(direction,count=1,source='control'){
+     if(jumpState||chapters?.isOpen())return;
++    paperIntent++;
+     clearHold();
+     if(fold){if(fold.settling&&queuedTurns.length<8)queuedTurns.push([direction,count,source]);return;}
+     if(startFold(direction,count,source))settleFold();
+   }
+   function interrupt(keepSelection=false){
++    paperIntent++;
+     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
      clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
      pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
      chapters?.close();
@@ -705,16 +988,26 @@
      if(turning){if(physical||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';}
      if(fold)finishFold(false);
    }
-@@ -816,7 +868,7 @@
+@@ -816,7 +899,17 @@
      interrupt();adaptRightEdge=null;$('book-picker').close();
      if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
      page=clamp(page,FIRST_SPREAD,LAST_PAGE);
 -    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump};
 +    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
++    if(delivery){
++      const ids=[...delivery.pagesFor(target)];
++      // A distant physical jump prints only the packet faces which the
++      // existing riffle model actually exposes. Keep that animation intact.
++      if(target!==spread&&!noTurnMotion&&!reduceMotion()&&!requested?.search&&!destinationKey){
++        const block=Material.transfer(spread,target,D.pages.length,FIRST_SPREAD);
++        for(const l of window.V25PaperBlock.riffle(block,0).layers)ids.push(l.frontPage,l.backPage);
++      }
++      if(waitInk(ids,()=>jump(page,pose,entryId,requested,destinationKey,indexJump)))return;
++    }
      jumpState=transaction;
      const complete=()=>{
        if(jumpState!==transaction)return; // A cancelled/replaced animation cannot move the saved bookmark.
-@@ -829,7 +881,7 @@
+@@ -829,7 +922,7 @@
        // For explicit front matter or unmatched source metadata, keep the
        // existing small-screen page fallback, rather than guessing a line.
        if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
@@ -723,7 +1016,7 @@
        searchAnchor=requested?.search?preciseRef:null;
        const location=readingLocation(),row=history?.jump(location,entryId);deskKey=destinationKey||row?.id||null;
        feedback(`${location.bookName} · ${location.ref||'卷首'}`);return openingPose();
-@@ -841,12 +893,11 @@
+@@ -841,12 +934,11 @@
        if(desk){const rank=window.PaperBookDesk.rank;desk.start(rank(destinationKey)>=rank(deskKey)?1:-1,complete);}
        else complete();return;
      }
@@ -740,7 +1033,43 @@
        onCancel:()=>{
        if(jumpState!==transaction)return;
        jumpState=null;if(indexJump||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';
-@@ -1458,5 +1509,6 @@
+@@ -1090,6 +1182,7 @@
+   window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
+   document.addEventListener('visibilitychange',resetShelfTap);
+   function pointerDown(e){
++    paperIntent++;
+     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
+     let target=e.target;
+     const exact=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):null;
+@@ -1170,12 +1263,12 @@
+     const dx=c.x-g.start.x,dy=c.y-g.start.y;
+     // A contact holds one leaf until release. Going past its origin can only
+     // flatten that leaf; it cannot silently pick up the opposite page.
+-    if(!g.direction){
++    if(!g.direction||(g.inkPages&&!fold&&delivery?.ready(g.inkPages))){
+       g.direction=g.edge;
+-      if(startFold(g.direction,1,'swipe',g.contact))stage.classList.add('curl-dragging');
+-    }
+-    if(!fold)return;
++      if(startFold(g.direction,1,'swipe',g.contact)){g.inkPages=null;stage.classList.add('curl-dragging');}
++    }
+     const out=Math.max(0,curlTravel(g,dx,dy));
++    if(!fold){if(g.inkPages)rememberStroke(g,out);return;}
+     // A mobile browser may batch a peak and a reversal into the same frame.
+     // Read all the samples for intent, but paint just the latest position.
+     for(const sample of e.getCoalescedEvents?.()||[]){
+@@ -1293,6 +1386,10 @@
+     }
+     if(g.kind==='swipe'&&fold){
+       const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';settleFold(commit);return;
++    }
++    if(g.kind==='swipe'&&g.inkPages){
++      const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';
++      if(commit)turn(g.direction,1,'swipe');return;
+     }
+     if(g.kind==='pan'){
+       stage.dataset.lastGesture='pan';
+@@ -1458,5 +1555,6 @@
    window.addEventListener('pageshow',visibleChanged);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)visibleChanged();});
    controllerReady=true;

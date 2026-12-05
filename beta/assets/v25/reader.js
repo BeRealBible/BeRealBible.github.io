@@ -43,10 +43,27 @@
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
   if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
+  // Keep a saved camera; only the physical spread comes from the very same
+  // resolved/clamped location that was loaded by the progressive boot.
+  if(Number.isInteger(window.V25PaperDelivery?.initialSpread))spread=window.V25PaperDelivery.initialSpread;
   if(saved?.page===spread)readingSide=0;
   if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
   if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
+  const delivery=window.V25PaperDelivery;let paperIntent=0;
+  // Older/cancelled network replies must not move the bookmark. Stay on the
+  // current, readable spread until all actual ink used by THIS action is ready.
+  function waitInk(ids,continueAction){
+    if(!delivery||delivery.ready(ids))return false;
+    const ticket=++paperIntent,from=spread;
+    const current=()=>ticket===paperIntent&&from===spread&&!document.hidden;
+    const note=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
+    delivery.ensure(ids).then(()=>{clearTimeout(note);if(current())continueAction();},
+      ()=>{clearTimeout(note);if(current())feedback('书页未能载入，请再试一次');});
+    return true;
+  }
+  window.addEventListener('pagehide',()=>{paperIntent++;});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)paperIntent++;});
   let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
   function warmNeighbour(){
     if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
@@ -762,6 +779,18 @@
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
     const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
     if(target===spread){feedback(direction>0?'已经到最后一页':'已经到第一页');return false;}
+    if(delivery){
+      const ids=delivery.pagesFor(target);
+      if(!delivery.ready(ids)){
+        if(contact&&gesture){
+          gesture.inkPages=ids;
+          // A lifted or cancelled finger cannot start dragging a late sheet.
+          // Only the eventual committed release may become a normal turn.
+          delivery.ensure(ids).catch(()=>{});
+        }else waitInk(ids,()=>turn(direction,count,source));
+        return false;
+      }
+    }
     const side=direction>0?1:0;
     selection?.suspend();
     const grabY=contact?.grabY??628;
@@ -848,11 +877,13 @@
   }
   function turn(direction,count=1,source='control'){
     if(jumpState||chapters?.isOpen())return;
+    paperIntent++;
     clearHold();
     if(fold){if(fold.settling&&queuedTurns.length<8)queuedTurns.push([direction,count,source]);return;}
     if(startFold(direction,count,source))settleFold();
   }
   function interrupt(keepSelection=false){
+    paperIntent++;
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
@@ -869,6 +900,16 @@
     if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
     page=clamp(page,FIRST_SPREAD,LAST_PAGE);
     const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
+    if(delivery){
+      const ids=[...delivery.pagesFor(target)];
+      // A distant physical jump prints only the packet faces which the
+      // existing riffle model actually exposes. Keep that animation intact.
+      if(target!==spread&&!noTurnMotion&&!reduceMotion()&&!requested?.search&&!destinationKey){
+        const block=Material.transfer(spread,target,D.pages.length,FIRST_SPREAD);
+        for(const l of window.V25PaperBlock.riffle(block,0).layers)ids.push(l.frontPage,l.backPage);
+      }
+      if(waitInk(ids,()=>jump(page,pose,entryId,requested,destinationKey,indexJump)))return;
+    }
     jumpState=transaction;
     const complete=()=>{
       if(jumpState!==transaction)return; // A cancelled/replaced animation cannot move the saved bookmark.
@@ -1141,6 +1182,7 @@
   window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
   document.addEventListener('visibilitychange',resetShelfTap);
   function pointerDown(e){
+    paperIntent++;
     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
     const exact=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):null;
@@ -1221,12 +1263,12 @@
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
     // A contact holds one leaf until release. Going past its origin can only
     // flatten that leaf; it cannot silently pick up the opposite page.
-    if(!g.direction){
+    if(!g.direction||(g.inkPages&&!fold&&delivery?.ready(g.inkPages))){
       g.direction=g.edge;
-      if(startFold(g.direction,1,'swipe',g.contact))stage.classList.add('curl-dragging');
+      if(startFold(g.direction,1,'swipe',g.contact)){g.inkPages=null;stage.classList.add('curl-dragging');}
     }
-    if(!fold)return;
     const out=Math.max(0,curlTravel(g,dx,dy));
+    if(!fold){if(g.inkPages)rememberStroke(g,out);return;}
     // A mobile browser may batch a peak and a reversal into the same frame.
     // Read all the samples for intent, but paint just the latest position.
     for(const sample of e.getCoalescedEvents?.()||[]){
@@ -1344,6 +1386,10 @@
     }
     if(g.kind==='swipe'&&fold){
       const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';settleFold(commit);return;
+    }
+    if(g.kind==='swipe'&&g.inkPages){
+      const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';
+      if(commit)turn(g.direction,1,'swipe');return;
     }
     if(g.kind==='pan'){
       stage.dataset.lastGesture='pan';

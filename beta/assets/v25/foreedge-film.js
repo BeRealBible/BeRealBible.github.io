@@ -317,7 +317,21 @@
       const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
       surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
     }
-    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
+    // On a phone a saved, close reading pose can be ten times the on-table
+    // size. Never ask the GPU to rasterise *both full leaves* at that future
+    // density, while they still occupy a few inches in the viewport.
+    const adaptiveLens=!isJump&&pose.scale>wide(target).scale*1.55&&
+      (wnd.matchMedia('(pointer:coarse)').matches||/Android/i.test(wnd.navigator.userAgent));
+    const lensStops=[];
+    if(adaptiveLens){
+      // Split the focus track into equal optical stops, not equal screen times.
+      // Only 5 compositor tracks replace one another, always on the same clock.
+      for(let i=0;i<=5;i++){
+        let lo=0,hi=1;for(let j=0;j<20;j++){const m=(lo+hi)/2;if(ease(m)<i/5)lo=m;else hi=m;}
+        lensStops.push(i===0?T.focus:i===5?T.end:T.focus+(T.end-T.focus)*(lo+hi)/2);
+      }
+    }
+    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end,...lensStops]);
     if(!isJump){
       const crest=(T.openStart+T.flat)/2;
       for(const d of [-.02,0,.02])samples.add(crest+d);
@@ -338,16 +352,31 @@
       return a;
     }
     let statesNow=[];
-    function syncBook(){
-      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing),density=Math.max(reading.scale,full.scale);
+    function syncBook(at=bookTrack?.currentTime||0){
+      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing);
+      let density=Math.max(reading.scale,full.scale),states=statesNow;
+      if(adaptiveLens){
+        // Do not even put far-future magnifications on the current native
+        // track: engines can allocate tiles based on its largest keyframe.
+        const range=lensStops.findIndex(t=>t>at+.01);
+        const end=range<0?T.end:lensStops[range],start=range<0?lensStops.at(-2):range?lensStops[range-1]:0;
+        // Small overlap means a late main-thread cue cannot produce a
+        // one-frame hold and jump at the bucket boundary under load.
+        states=statesNow.filter(g=>g.ms>=start-.01&&g.ms<=end+120);
+        const far=ease(clamp((end-T.focus)/(T.end-T.focus)));
+        density=start===0?Math.max(statesNow[0].cam.scale,full.scale):Math.max(full.scale,full.scale*Math.pow(reading.scale/full.scale,far));
+      }
       book.style.setProperty('--v25-fe-density',density);stage.dataset.v25FeCamera='';
-      const k=thin(statesNow.map(g=>{
+      const k=thin(states.map(g=>{
         const ms=g.ms;
         let p=g.cam;
         if(isJump&&!committed&&ms<T.pull)p=cameraMix(reading,full,u(ms,0,T.pull),w,h);
         if(committed&&ms>T.focus)p=cameraMix(full,reading,u(ms,T.focus,T.end),w,h);
         return {offset:ms/T.end,transform:cameraTransform(p,density)};
       }));
+      // Fill either side with that segment's endpoint, not WAAPI's implicit
+      // underlying transform. A late cue simply catches up on the same clock.
+      if(adaptiveLens){if(k[0].offset>0)k.unshift({...k[0],offset:0});if(k.at(-1).offset<1)k.push({...k.at(-1),offset:1});}
       // Reuse a single native track while the destination is installed under
       // the opaque closed book. Never cancel the actual source reading pose
       // until a replacement transform is ready.
@@ -415,9 +444,18 @@
       if(isJump){
         cue(T.side,'edge',()=>{phase('edge');commit();});
         cue(T.splitStart,'split',()=>phase('split'));
-      }else cue(T.flat,'flat',()=>phase('flat'));
+      }else cue(T.flat,'flat',()=>{
+        phase('flat');
+        // After contact these are ordinary stationary pages. Release the
+        // two transform layers before the camera advances to larger tiles.
+        if(adaptiveLens)for(const p of liveNodes)if(p.tag==='live-left'||p.tag==='live-right')p.track?.cancel();
+      });
       cue(T.openStart,'open',()=>{commit();phase('unfold');});
-      cue(T.focus,'focus',()=>phase('focus'));cue(T.end,'end',finish);
+      cue(T.focus,'focus',()=>{if(adaptiveLens)syncBook(Math.max(T.focus,bookTrack.currentTime||0));phase('focus');});
+      if(adaptiveLens)for(const [i,t] of lensStops.entries())if(i>0&&t<T.end){
+        cue(t,'density-'+i,()=>syncBook(Math.max(t,bookTrack.currentTime||0)));
+      }
+      cue(T.end,'end',finish);
       stage.append(under,outer);phase(isJump?'withdraw':'cover');ready=true;
       if(!isJump)o.handoff?.();
       const launch=()=>{
