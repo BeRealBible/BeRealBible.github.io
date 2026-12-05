@@ -1,0 +1,578 @@
+--- a/edge-index.js
++++ b/edge-index.js
+@@ -200,5 +200,5 @@
+     return {update,getBounds:()=>({...geometry.bounds}),getNormalBounds:()=>({leftExtent:geometry.bounds.normalLeftExtent,rightExtent:geometry.bounds.normalRightExtent}),
+       cutForBook,destroy,element:root};
+   }
+-  return {constants,GROUPS,carrierSheet,sideOf,rectanglesOverlap,layout,create};
++  return {constants,GROUPS,carrierSheet,sideOf,rectanglesOverlap,layout,create,paintFace};
+ });
+--- a/paper-edges.js
++++ b/paper-edges.js
+@@ -12,10 +12,10 @@
+   const finite=n=>Number.isFinite(Number(n))?Number(n):0;
+   const f=n=>Number(n.toFixed(4)).toString();
+   const noise=i=>Math.sin(i*12.9898+4.1414)*.5+Math.sin(i*7.133)*.3;
+-  function geometry(side,depth){
++  function geometry(side,depth,vertical=.85){
+     if(side!=='left'&&side!=='right')throw new TypeError('Paper edge side must be left or right');
+     depth=Math.max(0,Math.min(MAX_DEPTH,finite(depth)));
+-    const sideExtent=depth*.55,bottomExtent=depth*.85;
++    const sideExtent=depth*.55,bottomExtent=depth*vertical;
+     return {side,depth,width:WIDTH,height:HEIGHT,sideExtent,bottomExtent,
+       // These are visible groups of leaves, not a fictional exact leaf count.
+       lineCount:depth?Math.max(1,Math.ceil(depth*1.12)):0,
+@@ -32,8 +32,8 @@
+   function band(sx,sy){
+     return `${contour(sx,sy)} L${WIDTH} ${HEIGHT} C315 ${HEIGHT} 115 ${HEIGHT} 5 ${HEIGHT} Q0 ${HEIGHT} 0 ${HEIGHT-7} L0 0 Z`;
+   }
+-  function render(side,depth){
+-    const g=geometry(side,depth),sx=g.sideExtent,sy=g.bottomExtent,id='pe-'+side;
++  function render(side,depth,vertical=.85){
++    const g=geometry(side,depth,vertical),sx=g.sideExtent,sy=g.bottomExtent,id='pe-'+side;
+     const mirror=side==='right'?` transform="translate(${WIDTH} 0) scale(-1 1)"`:'';
+     const defs=`<defs><linearGradient id="${id}-paper" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="${f(-sx)}" y2="${f(HEIGHT+sy)}"><stop stop-color="#f4f1e7"/><stop offset=".72" stop-color="#eee9dc"/><stop offset="1" stop-color="#dcd4c2"/></linearGradient><linearGradient id="${id}-leather" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#78434a"/><stop offset=".52" stop-color="#66313e"/><stop offset="1" stop-color="#502331"/></linearGradient></defs>`;
+     let marks='';
+--- a/v25/opening.css
++++ b/v25/opening.css
+@@ -1,3 +1,24 @@
++/* D, desk at rest. Use the book's own mounted leather, not a painted frame in the
++   turn bitmap. Its paper-coordinate origin may change; its desk rect does not.
++   The separate closed/hinged binding remains untouched during the intro. */
++.paper-immersive #stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover{
++  display:block;visibility:visible;left:var(--desk-cover-left);width:var(--desk-cover-width);right:auto;top:-6px;bottom:-10px;
++  border:1px solid #30241c;border-radius:8px;box-sizing:border-box;
++}
++#stage[data-fixed-binding]:not([data-v25-opening]) .v25-front-binding{display:none}
++#stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover::before{
++  content:"";position:absolute;inset:4px;border-radius:4px;background:linear-gradient(160deg,#e1d4bc,#d9c8ad);
++}
++.paper-immersive #stage[data-fixed-binding]:not([data-v25-opening]) #desk-surface>#reference-cover.d-desk-case{
++  left:0;top:0;bottom:auto;right:auto;width:var(--case-width);height:720px;
++  transform-origin:0 0;transform:var(--case-transform);pointer-events:none;
++}
++#stage[data-fixed-binding]:not([data-v25-opening]) #book{
++  clip-path:inset(-2px calc(964px - var(--desk-cover-width) - var(--desk-cover-left)) -6px calc(4px + var(--desk-cover-left)) round 3px);
++}
++#stage.v25-fixed-turn #book :is(.left-half,.right-half,.gutter,#edge-index-host){visibility:hidden}
++#stage.v25-fixed-turn .v25-cut-shot{background:none!important}
++#stage.v25-fixed-turn .v25-cut-world .d-foot{position:absolute;top:0;z-index:0;clip-path:inset(703px 0 -7px 0)}
+ /* These two leather faces belong to the real book and remain when it is open. */
+ .paper-immersive #reference-cover{
+   left:480px;border-left:0;border-radius:0 9px 9px 0;
+--- a/v25/packet-jump.js
++++ b/v25/packet-jump.js
+@@ -202,5 +202,303 @@
+     }
+     return {start,cancel:()=>stop?.(),get activeForeedge(){return !!physical?.active;},reframe:p=>physical?.reframe(p),fixedTouch};
+   }
+-  return {create};
++  // Bound-book directory renderer, isolated from the cold opening scene.
++  const createBound=(()=>{
++  'use strict';
++  const ease=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
++  const mix=(a,b,t)=>a+(b-a)*t;
++  function camera(a,b,t,w,h){
++    const scale=Math.exp(mix(Math.log(a.scale),Math.log(b.scale),t));
++    return {scale,x:w/2-scale*mix((w/2-a.x)/a.scale,(w/2-b.x)/b.scale,t),
++      y:h/2-scale*mix((h/2-a.y)/a.scale,(h/2-b.y)/b.scale,t)};
++  }
++  function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0}){
++    const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
++    let stop=null,landImmediately=null;
++    function start({block,onFinish,onCancel}){
++      stop?.();const {from,to,direction:dir}=block;
++      if(!dir){onFinish();return;}
++      const a=pose(),doc=stage.ownerDocument,view=doc.createElement('canvas'),textures=new Map();
++      // A directory turn transfers real packets between the open boards. The
++      // cold opening and the navigation policy remain the production reader's.
++      const {w,h}=a,E=win.PaperEdgeIndex,D=win.BIBLE_DATA,depth=stage.dataset.edgeProfile==='slim'?.7:1;
++      const touch=win.matchMedia('(pointer:coarse)').matches||w<600;
++      const registered=spread=>E.layout(D.books,D.pages.length,spread,depth,firstSpread),layoutAt=spread=>registered(spread).bounds;
++      const initial=registered(from),final=registered(to);
++      const first=initial.bounds,last=final.bounds,board=a.board;
++      const layers=B.riffle(block,0).layers,home=dir>0?'right':'left',away=dir>0?'left':'right';
++      // Each sample is the location of the inner reading surface in the SAME
++      // physical case. Its gutter can slide as stock transfers; the case cannot.
++      const leftOf=b=>b.leftExtent+7+(board.width-974-b.leftExtent-b.rightExtent)/2;
++      const samples=board?Array.from({length:33},(_,i)=>leftOf(layoutAt(mix(from,to,i/32)))):null;
++      const datum=b=>(b.leftExtent-b.rightExtent)*.5;
++      const startDatum=datum(first),endDatum=datum(last);
++      function spine(p){
++        if(!samples)return mix(startDatum,endDatum,p);
++        const k=Math.min(32,Math.max(0,32*p)),i=Math.min(31,Math.floor(k));
++        return startDatum+(mix(samples[i],samples[i+1],k-i)-samples[0]);
++      }
++      // Coordinates in one binding, independent of the (moving) fold.
++      // Extrema with no printed notch use the actual start/end margins;
++      // their small real displacement is a single traverse, never a bounce.
++      const firstArrival=Math.min(...layers.map(l=>l.arrival)),lastDeparture=Math.max(...layers.map(l=>l.departure));
++      // The empty-edge surplus is a small real difference between two
++      // openings. Finish the receiving adjustment BEFORE anything lands,
++      // and don't adjust the source until its last transfer has departed.
++      // Thus an arriving or an about-to-depart carrier never recoils.
++      const bedPhase=(side,p)=>side===home?ease((p-lastDeparture)/(1-lastDeparture)):ease(p/firstArrival);
++      const outerL=p=>mix(startDatum-first.leftExtent,endDatum-last.leftExtent,bedPhase('left',p));
++      const outerR=p=>mix(startDatum+960+first.rightExtent,endDatum+960+last.rightExtent,bedPhase('right',p));
++      const contacts=new Map();
++      for(const [i,end,offset] of [[initial,'start',startDatum],[final,'end',endDatum]])
++        for(const item of i.groups){
++          const key=item.side+':'+item.groupIndex,r=contacts.get(key)||{};r[end]=offset+item.x;contacts.set(key,r);
++        }
++      function cutAnchor(side,group,p){
++        const r=contacts.get(side+':'+group);
++        return mix(r.start??r.end,r.end??r.start,bedPhase(side,p));
++      }
++      const gutter=12,testWidth=b=>960+b.leftExtent+b.rightExtent;
++      const frameScale=Math.min(a.scale,(w-gutter*2)/Math.max(testWidth(first),testWidth(last)),(h-gutter*2)/744);
++      const needsRoom=touch&&(a.x-first.leftExtent*a.scale<gutter||a.x+(960+first.rightExtent)*a.scale>w-gutter||
++        a.x-last.leftExtent*a.scale<gutter||a.x+(960+last.rightExtent)*a.scale>w-gutter);
++      const shot=spread=>{
++        if(board){
++          const k=Math.max(0,Math.min(32,32*(spread-from)/(to-from))),i=Math.min(31,Math.floor(k));
++          return {...a,x:board.ox+mix(samples[i],samples[i+1],k-i)*a.scale};
++        }
++        if(!needsRoom)return a;
++        const offset=(spread-from)/(to-from),l=mix(first.leftExtent,last.leftExtent,offset),r=mix(first.rightExtent,last.rightExtent,offset);
++        return {x:w/2-(960+r-l)*frameScale/2,y:h/2-352*frameScale,scale:frameScale};
++      };
++      const shell=doc.createElement('div'),world=doc.createElement('div');
++      shell.className='v25-cut-shot';shell.setAttribute('aria-hidden','true');shell.inert=true;
++      shell.style.cssText='position:absolute;inset:0;z-index:29;overflow:hidden;pointer-events:none;background:#e8e1d4';
++      world.className='v25-cut-world';world.style.cssText='position:absolute;left:0;top:0;width:960px;height:704px;transform-origin:0 0;pointer-events:none;will-change:transform';
++      shell.append(world,view);
++      function clipToCase(b){
++        // Geometry lives inside the lip, on the desk side of the perimeter.
++        // In particular a tilted paper corner may not repaint black leather.
++        const lip=4*b.scale,L=b.ox+lip,T=b.oy+lip,R=b.ox+b.width*b.scale-lip,H=b.oy+(b.bottom-b.top)*b.scale-lip;
++        shell.style.clipPath='inset('+T+'px '+(w-R)+'px '+(h-H)+'px '+L+'px round '+(3*b.scale)+'px)';
++      }
++      if(board)clipToCase(board);
++      // Use the actual edge-index controller/markup. Left and right refer to
++      // different split points while sheets are airborne; one global "current
++      // spread" would duplicate those sheets (and their printed index).
++      const holders={},models={},lastSheets={},bedBounds={},feet={},shoulders={},compound={};
++      const cutsByLayer=new Map();
++      const stamps=new Map();
++      // These are portions of one photographed group. If the turning range cuts
++      // through e.g. 来/雅, never print the entire name on BOTH flying packets.
++      function stamp(group,ids,side){
++        const key=[group.index,side,ids.join(',')].join(':');
++        if(stamps.has(key))return stamps.get(key);
++        const w=E.constants.GROUP_WIDTH,h=E.constants.GROUP_HEIGHT,k=3;
++        const n=doc.createElement('canvas');n.width=w*k;n.height=h*k;
++        n.dataset.carrierGroup=group.index;n.dataset.carrierMembers=ids.join(',');
++        const ctx=n.getContext('2d');ctx.scale(k,k);ctx.save();
++        if(side==='right'){ctx.translate(w,0);ctx.scale(-1,1);}
++        ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(w*.58,0,w,h*.22,w,h/2);
++        ctx.bezierCurveTo(w,h*.78,w*.58,h,0,h);ctx.closePath();ctx.fillStyle=group.nt?'#933932':'#322b29';ctx.fill();ctx.restore();ctx.clip();
++        const temp=doc.createElement('button'),face=temp.appendChild(doc.createElement('span'));
++        E.paintFace(temp,{groupIndex:group.index,bookIndices:ids,label:ids.length===group.members.length?group.label:ids.map(i=>D.books[i].short).join('')});
++        const parts=[...face.children],cx=w/2+(side==='right'?1.5:-1.5),left=side==='left';
++        ctx.fillStyle='#ffedbd';ctx.textAlign='center';ctx.textBaseline='middle';
++        const rule=(x,y)=>{ctx.fillStyle='#d9b978';ctx.fillRect(x,y-.4,w-x,.8);ctx.fillStyle='#ffedbd';};
++        const paint=(t,x,y,size,max)=>{ctx.font='600 '+size+'px "Songti SC","STSong","SimSun","Noto Serif SC",serif';ctx.fillText(t,x,y,max);};
++        if(face.dataset.face==='shared'){
++          const vals=parts.map(s=>s.textContent);paint(vals[0],left?4.2:5.4,h/2,left?7.3:8,7);
++          paint(vals[1],left?10.9:12.4,left?12:11,left?7:7.6,7);paint(vals[2],left?10.9:12.4,left?24:25,left?7:7.6,7);
++          rule(w*(left?.51:.59),h/2);
++        }else if(face.dataset.face==='john-jude'||face.dataset.face==='stack'){
++          const weights=parts.map(s=>s.dataset.part==='letters'?2:1),sum=weights.reduce((a,b)=>a+b,0);let y=4;
++          parts.forEach((s,i)=>{
++            const n=weights[i]/sum*(h-8),sz=s.dataset.part==='letters'?7.5:parts.length>=3?8:9,lines=s.textContent.split('\n');
++            if(i)rule(0,y);
++            lines.forEach((line,j)=>paint(line,cx,y+n/2+(j-(lines.length-1)/2)*sz,sz,w-3));
++            y+=n;
++          });
++        }else{
++          const chars=face.textContent.split('\n'),size=10.5;
++          chars.forEach((t,i)=>paint(t,cx,h/2+(i-(chars.length-1)*.5)*size,size,w-3));
++        }
++        stamps.set(key,n);return n;
++      }
++      for(const l of layers){
++        const u=dir>0?(l.frontPage-1)/2:l.frontPage/2,v=dir>0?l.backPage/2:(l.backPage-1)/2;
++        const low=Math.min(u,v),hi=Math.max(u,v);
++        const marks=[];
++        function contact(side,t,after){
++          const st=B.riffle(block,Math.max(0,Math.min(1,t+(after?1:-1)*1e-7)));
++          const lay=registered(firstSpread+2*(side==='left'?st.leftSheets:block.totalSheets-st.rightSheets));
++          return lay.groups.filter(x=>x.side===side);
++        }
++        // First/last groups seldom leave or land at global progress 0/1.
++        // Read the actual ink position right at EACH group's hand-off, not
++        // the old/new scene's coordinates. This includes legitimate changes
++        // of the empty-edge margin and the partial names on a compound cut.
++        const take=contact(home,l.departure,false),put=contact(away,l.arrival,true);
++        for(const source of take){
++          const ids=source.bookIndices.filter(i=>{const n=E.carrierSheet(D.books[i]);return n>low&&n<=hi;});
++          if(!ids.length)continue;
++          const dest=put.find(x=>x.groupIndex===source.groupIndex);
++          if(!dest)continue;
++          const group=E.GROUPS[source.groupIndex],w=source.width;
++          marks.push({x0:cutAnchor(home,source.groupIndex,l.departure),x1:cutAnchor(away,source.groupIndex,l.arrival),y:source.y,w,h:source.height,
++            home:stamp(group,ids,home),away:stamp(group,ids,away)});
++        }
++        if(marks.length)cutsByLayer.set(l.index,{marks,
++          low0:Math.min(...marks.map(m=>m.x0)),low1:Math.min(...marks.map(m=>m.x1)),
++          high0:Math.max(...marks.map(m=>m.x0+m.w)),high1:Math.max(...marks.map(m=>m.x1+m.w))});
++      }
++      function movingCut(g,l,axis){
++        const cut=cutsByLayer.get(l.index);if(!cut)return;
++        const q=(1-g.c)*.5,lo=mix(cut.low0,cut.low1,q),hi=mix(cut.high0,cut.high1,q),mid=(lo+hi)*.5;
++        // The face-on imprint has the SAME coordinates/width as the mounted
++        // cut at each end. Foreshorten this physical strip only while airborne.
++        // Interpolate by angle rather than linear time (zero speed at contact).
++        const k=Math.abs(g.c)+(1-Math.abs(g.c))*Math.min(1,l.depth/(hi-lo));
++        const x=v=>mid-axis+(v-mid)*k,X=x(lo),Z=x(hi);
++        const side=dir*g.c>=0?1:-1,attach=side>0?Math.min(g.front[1][0],g.back[1][0]):Math.max(g.front[1][0],g.back[1][0]);
++        const edgeA=g.front[1],edgeB=g.back[1],Y=(edgeA[1]+edgeB[1])*.5;
++        const outer=side>0?Math.max(attach,Z):Math.min(attach,X);
++        if(outer===attach)return; // Hidden behind the opaque printed face.
++        c.save();c.beginPath();c.rect(Math.min(outer,attach),Y,Math.abs(outer-attach),B.H);c.clip();
++        const grad=c.createLinearGradient(attach,0,outer,0);grad.addColorStop(0,'#d8cbb5');grad.addColorStop(.35,'#eee3cd');grad.addColorStop(1,'#cebea4');
++        c.fillStyle=grad;c.fillRect(Math.min(attach,outer),Y,Math.abs(outer-attach),B.H);
++        for(const m of cut.marks){
++          const width=m.w*k;if(width*view.width/w*a.scale<.25)continue;
++          c.drawImage(q<.5?m.home:m.away,x(mix(m.x0,m.x1,q)),Y+m.y,width,m.h);
++        }
++        c.restore();
++      }
++      for(const side of ['left','right']){
++        const shoulder=shoulders[side]=doc.createElement('div');shoulder.className='v25-bed-shoulder';
++        shoulder.style.cssText='position:absolute;top:0;height:704px;pointer-events:none;background:repeating-linear-gradient(90deg,#ad947621 0 .7px,transparent .8px 3px),linear-gradient(90deg,#e4d8c1,#f2e9d7);';
++        world.append(shoulder);
++        if(board){
++          const foot=feet[side]=doc.createElement('div');
++          foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
++        }
++        const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
++        const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread});
++        compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
++        model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
++      }
++      function updateBeds(state,p,axis){
++        for(const side of ['left','right']){
++          const sheets=state[side+'Sheets'];
++          if(lastSheets[side]!==sheets){
++            lastSheets[side]=sheets;holders[side].hidden=!sheets;
++            if(board)feet[side].innerHTML=win.PaperEdges.render(side,sheets*block.sheetDepth,.16);
++            bedBounds[side]=models[side].update({spread:firstSpread+2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
++          }
++          // A stationary leaf is fixed to its own pile, NOT to the approximate
++          // spine of the flying surfaces. Move the paper band and ink together.
++          const bb=bedBounds[side],dx=(side==='left'?outerL(p)+bb.leftExtent:outerR(p)-960-bb.rightExtent)-axis;
++          holders[side].style.transform='translateX('+dx+'px)';
++          // The still-visible half of a shared cut must not jump to the next
++          // member's different calibrated X as other members change hands.
++          for(const b of compound[side]){
++            const item=b._edgeItem;if(!item)continue;
++            const d=cutAnchor(side,item.groupIndex,p)-(axis+dx+item.x),v=Math.abs(d)<.002?'':'translateX('+d.toFixed(3)+'px)';
++            if(b._carrierTransform!==v){b.style.transform=v;b._carrierTransform=v;}
++          }
++          // The exposed top of the bed does not float free of its thumb cut.
++          // Fill only the uncovered inner shoulder; the moving page occludes
++          // this unprinted material naturally. No extra ink or paper carriers.
++          const span=side==='left'?Math.max(0,-dx):Math.max(0,dx);
++          shoulders[side].style.left=(side==='left'?-span:960)+'px';
++          shoulders[side].style.width=span+'px';shoulders[side].hidden=!sheets||span<.01;
++        }
++      }
++      const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
++      const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
++      const pull=!board&&needsRoom?170:0,land=pull+stockTurn,settle=board?.whole?0:230,
++        dpr=board?Math.min(win.devicePixelRatio||1,2,Math.max(1,Math.sqrt(5000000/(w*h)))):Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
++      view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
++      view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
++      let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera;
++      const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
++      function release(){
++        if(ended)return;ended=true;if(stop===cancel){stop=null;landImmediately=null;}
++        win.cancelAnimationFrame(frame);if(board)stage.classList.remove('v25-fixed-turn');shell.remove();for(const m of Object.values(models))m.destroy();view.remove();view.width=view.height=0;
++        for(const image of textures.values())B.releaseTexture(image);textures.clear();
++        motion.removeEventListener?.('change',skip);view.removeEventListener('contextlost',skip);
++        doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('pagehide',cancel);
++        win.removeEventListener('keydown',input,true);win.removeEventListener('pointerdown',input,true);
++      }
++      function cancel(){if(!ended){release();if(!committed)onCancel();}}
++      function visibility(){if(doc.hidden)cancel();}
++      function skip(){if(ended)return;release();if(!committed){committed=true;onFinish();}}
++      function input(e){
++        if(e.type==='keydown'?e.key!=='Escape':!stage.contains(e.target))return;
++        e.preventDefault();e.stopImmediatePropagation();if(e.type==='keydown')cancel();else skip();
++      }
++      function image(c,i,x=0){c.drawImage(textures.get(i),x,0,B.W,B.H);}
++      const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
++      function prepare(i,detail){
++        if(textures.has(i))return;
++        const d=detail?Math.min(board?3:1.4,Math.max(1,a.scale*dpr)):.48;
++        textures.set(i,B.texture(doc,d,(c,d)=>(detail?paint:paintLeaf)(c,i,d)));
++      }
++      function draw(cam,p){
++        const state=B.riffle(block,p);
++        const axis=spine(p);
++        updateBeds(state,p,axis);
++        world.style.transform='matrix('+cam.scale+',0,0,'+cam.scale+','+cam.x+','+cam.y+')';
++        c.setTransform(view.width/w,0,0,view.height/h,0,0);c.clearRect(0,0,w,h);
++        c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
++        if(!board){c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);}
++        image(c,faces[0]);image(c,faces[1],B.W);
++        const print=(ctx,back,l,lo,hi)=>{
++          const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
++        };
++        // Ink on a moving cut is drawn as part of its paper, not as an overlay
++        // over every sheet. Later, nearer paper can therefore occlude it.
++        B.drawRiffle(c,block,board?{...state,leftDepth:0,rightDepth:0,layers:[]}:{...state,layers:[]},print);
++        const flight=state.layers.filter(l=>l.p>0&&l.p<1).sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
++        for(const l of flight){
++          const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p,!!board);
++          B.turn(c,g,(ctx,back,lo,hi)=>print(ctx,back,l,lo,hi));movingCut(g,l,axis);
++        }
++        shell.style.opacity=board?"1":String(Math.min(1,t/75,Math.max(0,(land+settle-t)/100)));
++      }
++      function step(now){
++        if(ended)return;
++        try{
++          if(next<faces.length){
++            prepare(faces[next++],true);
++          }else{
++            if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
++            if(pending.length)prepare(pending.shift(),false);
++            if(!view.isConnected){if(board)stage.classList.add('v25-fixed-turn');stage.appendChild(shell);}
++            if(t>=land&&!committed){
++              // Position the vector reader underneath the still-opaque wide
++              // shot. Its actual final camera, not an estimated anchor, is
++              // the endpoint. No later frame may write history or a bookmark.
++              committed=true;onFinish();if(ended)return;lastCamera=pose();if(board&&!board.whole&&lastCamera.board)clipToCase(lastCamera.board);
++            }
++            if(t>=land+settle){release();return;}
++            const p=ease((t-pull)/stockTurn),wide=shot(mix(from,to,p));
++            const cam=committed?camera(wide,lastCamera,ease((t-land)/settle),w,h):pull?camera(a,wide,ease(t/pull),w,h):wide;
++            draw(cam,p);
++          }
++          frame=win.requestAnimationFrame(step);
++        }catch{skip();}
++      }
++      stop=cancel;landImmediately=skip;
++      try{
++        c=view.getContext('2d',{alpha:true});if(!c||w<=0||h<=0){skip();return;}
++        motion.addEventListener?.('change',skip);view.addEventListener('contextlost',skip);
++        doc.addEventListener('visibilitychange',visibility);win.addEventListener('pagehide',cancel);
++        win.addEventListener('keydown',input,true);win.addEventListener('pointerdown',input,{capture:true,passive:false});
++        frame=win.requestAnimationFrame(step);
++      }catch{skip();}
++    }
++    return {start,cancel:()=>stop?.(),finish:()=>landImmediately?.()};
++  }
++  return create;})();
++  return {create,createBound};
+ });
+--- a/v25/paper-block.js
++++ b/v25/paper-block.js
+@@ -47,7 +47,7 @@
+     const layers=bands.map((band,i)=>{
+       const duration=n<=1?1:n===2?.68:.44,start=n<=1?0:(1-duration)*i/(n-1);
+       const u=progress<=start?0:progress>=start+duration||progress===1?1:(progress-start)/duration;
+-      const p=u*u*(3-2*u),layer={...band,p};
++      const p=u*u*(3-2*u),layer={...band,p,departure:start,arrival:start+duration};
+       if(p===0||p===1){
+         if(p===0){if(!waiting)waiting=layer;}else landed=layer;
+         if((p===1)===(plan.direction>0))leftSheets+=band.sheets;else rightSheets+=band.sheets;
+@@ -57,7 +57,7 @@
+     return {progress,layers,waiting,landed,leftSheets,rightSheets,
+       leftDepth:leftSheets*plan.sheetDepth,rightDepth:rightSheets*plan.sheetDepth};
+   }
+-  function geometry(plan,t){
++  function geometry(plan,t,topDown=false){
+     const p=clamp(t),s=p===1?0:Math.sin(Math.PI*p),c=Math.cos(Math.PI*p),d=plan.movingDepth,dir=plan.direction||1;
+     const k=(1-c)/2;
+     // Two distinct faces of the block. At 90 degrees their fore-edges are
+@@ -70,7 +70,7 @@
+     function point(u,v,back){
+       const layer=(back?1:0)-k;
+       const a=bend*u,len=W*u*(a>.00001?Math.sin(a)/a:1),angle=theta-bend+a;
+-      return [W+dir*len*Math.cos(angle)+u*layer*dx, v*H-.14*len*Math.sin(angle)+u*layer*dy];
++      return [W+dir*len*Math.cos(angle)+u*layer*dx, v*H-(topDown?0:.14)*len*Math.sin(angle)+(topDown?.16/.85:1)*u*layer*dy];
+     }
+     const corners=back=>[point(0,0,back),point(1,0,back),point(1,1,back),point(0,1,back)];
+     return {p,c,dir,depth:d,front:corners(false),back:corners(true),point,bands:bend>.018?8:1,s,share};
+--- a/v25/reader.js
++++ b/v25/reader.js
+@@ -69,10 +69,11 @@
+     (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
+   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
+   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
+-  const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),paintLeaf:paintPassingLeaf,
++  const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
+     paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
+       const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
+-      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}});
++      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}};
++  const pageJump=window.V25PacketJump.create(stage,jumpPaint),boundJump=window.V25PacketJump.createBound(stage,jumpPaint);
+   const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
+   const readingPage=()=>{
+     const a=D.pages[spread+1-readingSide],b=D.pages[spread+readingSide];
+@@ -101,17 +102,66 @@
+     clearTimeout(feedbackTimer);$('gesture-feedback').textContent=text;$('gesture-feedback').classList.remove('idle');
+     if(delay)feedbackTimer=setTimeout(()=>$('gesture-feedback').classList.add('idle'),delay);
+   }
++  // A book has one case. The presence/absence of a printed thumb notch
++  // at either extreme changes the exposed paper, not the size of its boards.
++  let fullCutWidth=null;
++  function boardLayout(bounds=index.getBounds()){
++    // Convertible PCs can report a coarse primary pointer. A wide desk with
++    // its entire case in shot follows the desk rule, not the phone/pointer rule.
++    const desktopOS=/Windows|Macintosh|CrOS|Linux (x86_64|i[36]86)/i.test(navigator.userAgent);
++    if(view.w<600||(flatTouch&&!(desktopOS&&view.w>=720)&&!(view.w>=960&&view.w>view.h)))return null;
++    if(fullCutWidth===null){
++      const b=window.PaperEdgeIndex.layout(D.books,D.pages.length,(D.pages.length/2)&~1,smoothProfile ? .7 : 1,FIRST_SPREAD).bounds;
++      fullCutWidth=b.leftExtent+b.rightExtent;
++    }
++    const width=960+fullCutWidth+14;
++    const left=bounds.leftExtent+7+(fullCutWidth-bounds.leftExtent-bounds.rightExtent)/2;
++    return {left,width,top:-6,bottom:714};
++  }
++  function boardPose(){
++    const b=boardLayout();if(!b)return null;
++    const ox=x-b.left*scale,oy=y+b.top*scale;
++    return {...b,ox,oy,scale,whole:ox>=-1&&ox+b.width*scale<=view.w+1&&oy>=-1&&y+b.bottom*scale<=view.h+1};
++  }
++  // Keep the original piece of leather in desk coordinates throughout the entire
++  // opened scene. Re-rasterizing a textured child of a page that is sliding
++  // underneath can change corner pixels even when its computed rect is unchanged.
++  const caseNode=$('reference-cover'),caseVolume=$('book-volume'),caseDesk=$('desk-surface');
++  let caseKey='';
++  function syncCase(){
++    if(!controllerReady)return;
++    const b=boardPose();
++    if(!b||stage.hasAttribute('data-v25-opening')){
++      if(caseNode.parentNode!==caseVolume){caseVolume.prepend(caseNode);caseNode.classList.remove('d-desk-case');caseNode.style.removeProperty('--case-transform');caseNode.style.removeProperty('--case-width');caseKey='';}
++      return;
++    }
++    if(caseNode.parentNode!==caseDesk){caseDesk.insertBefore(caseNode,book);caseNode.classList.add('d-desk-case');}
++    // Quantize only rigid case coordinates to device pixels. Paper/ink continues
++    // to move at full precision inside the case.
++    const d=devicePixelRatio||1,q=v=>Math.round(v*d)/d;
++    const key=[q(b.ox),q(b.oy),b.width,b.scale].join(',');
++    if(caseKey===key)return;caseKey=key;
++    caseNode.style.setProperty('--case-width',b.width+'px');
++    caseNode.style.setProperty('--case-transform','translate('+q(b.ox)+'px,'+q(b.oy)+'px) scale('+b.scale+')');
++  }
++  function restoreBoard(prev){
++    const b=prev?.whole&&boardLayout();if(!b)return;
++    scale=prev.scale;x=prev.ox+b.left*scale;y=prev.oy-b.top*scale;
++  }
+   function updateIndex(){
+     const e=index.update({spread,scale,currentBook:currentBook(),turning:!!fold||!!jumpState});
+     book.style.setProperty('--edge-left-extent',e.normalLeftExtent+'px');
+     book.style.setProperty('--edge-right-extent',e.normalRightExtent+'px');
++    const b=boardLayout(e);
++    stage.toggleAttribute('data-fixed-binding',!!b);
++    if(b){book.style.setProperty('--desk-cover-left',-b.left+'px');book.style.setProperty('--desk-cover-width',b.width+'px');}
+     return e;
+   }
+   function applyMaterial(material=Material.compute(spread,D.pages.length,D.books,FIRST_SPREAD)){
+     for(const side of ['left','right']){
+       const depth=material[side+'Depth'];
+       // Continuous, uncut paper edges. No repeated grooves or printed strata.
+-      $(side+'-paper-edges').innerHTML=window.PaperEdges.render(side,depth);
++      $(side+'-paper-edges').innerHTML=window.PaperEdges.render(side,depth,boardLayout() ? .16 : .85);
+     }
+   }
+   function markSearchInk(){
+@@ -179,7 +229,8 @@
+     updateIndex();
+   }
+   function envelope(){
+-    const e=index.getBounds();
++    const e=index.getBounds(),b=boardLayout(e);
++    if(b)return {left:-b.left,right:b.width-b.left,bottom:724};
+     return {left:-Math.max(16,e.leftExtent),right:960+Math.max(16,e.rightExtent),bottom:724};
+   }
+   // The cut plate is calibrated against the *actual* grouped thumb index.
+@@ -278,7 +329,7 @@
+     // A translation moves the mounted paper, its cuts and its ink together.
+     // Only scale, selection of the current book or a new spread needs the index repainted.
+     if(!panOnly)updateIndex();
+-    positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
++    syncCase();positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
+   }
+   function measureFit(){const e=envelope(),margin=view.w<560?30:120;return Math.min((view.w-margin)/(e.right-e.left),(view.h-(view.w<560?38:120))/e.bottom);}
+   function fit(){interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;constrain();transform();save();}
+@@ -352,6 +403,7 @@
+   }
+   function resize(){
+     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
++    boundJump.finish(); // A changed viewport invalidates the captured shot; commit its target before reframing.
+     if(startPanLayer||startPanKind==='directoryPan')cancelStartPan();
+     const reframeOpening=!!opening?.active&&(flatTouch||stage.dataset.v25ForeedgePhase!=null),reframeDirectory=pageJump.activeForeedge;
+     if(!reframeOpening)opening?.finish();
+@@ -715,7 +767,7 @@
+     const grabY=contact?.grabY??628;
+     const animate=!noTurnMotion&&(!flatTouch||smoothTurn)&&!reduceMotion();
+     const offerStart=v25&&Math.abs(target-spread)===2;
+-    fold={from:spread,target,direction,side,count:Math.abs(target-spread)/2,source,offerStart,
++    fold={board:boardPose(),from:spread,target,direction,side,count:Math.abs(target-spread)/2,source,offerStart,
+       radius:contact?.radius??450,grabY,corner:grabY<352?'top':'bottom',vertical:0,
+       progress:0,settling:false,animate,original:null};
+     if(!animate){stage.dataset.foldState='dragging';return true;}
+@@ -763,7 +815,7 @@
+         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
+         adaptRightEdge={spread,w:readingFrame().w,scale,x};
+       }
+-      constrain();if(landed)preferReadingColumn(landed.id);transform();save();advanceHistory();
++      constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);transform();save();advanceHistory();
+     }
+     else{if(f.animate){if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);else papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
+     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
+@@ -805,7 +857,7 @@
+     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
+     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
+     chapters?.close();
+-    const turning=!!jumpState,physical=!!jumpState?.indexJump;jumpState=null;pageJump.cancel();
++    const turning=!!jumpState,physical=!!jumpState?.indexJump;jumpState=null;pageJump.cancel();boundJump.cancel();
+     if(turning){if(physical||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';}
+     if(fold)finishFold(false);
+   }
+@@ -816,7 +868,7 @@
+     interrupt();adaptRightEdge=null;$('book-picker').close();
+     if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
+     page=clamp(page,FIRST_SPREAD,LAST_PAGE);
+-    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump};
++    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
+     jumpState=transaction;
+     const complete=()=>{
+       if(jumpState!==transaction)return; // A cancelled/replaced animation cannot move the saved bookmark.
+@@ -829,7 +881,7 @@
+       // For explicit front matter or unmatched source metadata, keep the
+       // existing small-screen page fallback, rather than guessing a line.
+       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
+-      constrain();preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
++      constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
+       searchAnchor=requested?.search?preciseRef:null;
+       const location=readingLocation(),row=history?.jump(location,entryId);deskKey=destinationKey||row?.id||null;
+       feedback(`${location.bookName} · ${location.ref||'卷首'}`);return openingPose();
+@@ -841,12 +893,11 @@
+       if(desk){const rank=window.PaperBookDesk.rank;desk.start(rank(destinationKey)>=rank(deskKey)?1:-1,complete);}
+       else complete();return;
+     }
+-    if(target===spread&&!indexJump){complete();return;}
+-    // Source/history remain unchanged while the closed book turns. Commit
+-    // the chosen location once, behind the completely opaque edge-on book.
++    if(target===spread){complete();return;}
++    // Switch the main-book position once, when the bound paper lands.
++    // The floating reader, search, history and cold opening keep their own paths.
+     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
+-    pageJump.start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
+-      foreedge:indexJump?()=>{const scene=foreedgeOptions(transaction.from,target,'jump');transaction.prepared=scene.to.pages;return scene;}:null,
++    (indexJump?boundJump:pageJump).start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
+       onCancel:()=>{
+       if(jumpState!==transaction)return;
+       jumpState=null;if(indexJump||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';
+@@ -1458,5 +1509,6 @@
+   window.addEventListener('pageshow',visibleChanged);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)visibleChanged();});
+   controllerReady=true;
++  new MutationObserver(syncCase).observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});syncCase();
+   if(!window.V25Account?.usingProfile)save();
+ })();
