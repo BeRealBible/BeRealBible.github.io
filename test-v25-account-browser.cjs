@@ -202,7 +202,7 @@ async function reopenedLogin(browser){
     assert.equal(await record(page,mark),'0');
     await changeProfile(page,'logout');assert.equal(await record(page,mark),'1');assert.equal(await record(page,positions),guestPos);
     await panel(page);await login(page,users.bob[1]);
-    assert.equal(await page.evaluate(()=>V25Preferences.get('engine')),'google','Alice settings cannot leak into Bob');
+    assert.equal(await page.evaluate(()=>V25Preferences.get('engine')),'metaso','Alice settings cannot leak into Bob');
     await control(page,'import').check();await changeProfile(page,'enable');
     const bob=calls.find(c=>c.method===syncRPC&&c.user==='bob');
     assert.equal(bob.payload.guest_import[mark+':'+first.payload.edition_key],'1');

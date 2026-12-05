@@ -89,7 +89,7 @@ async function run(browser,mobile,enabled=true,signed=false){
     async function noHistory(){for(const role of ['button','tab','tabpanel','link','menuitem'])assert.equal(await pg.getByRole(role,{name:/提问历史|提问记录|搜索问题记录|查看已提交的问题/}).count(),0);
       assert.equal(await pg.locator('[data-chapter-count=history],[data-question-id],.study-questions__list').count(),0);}
     await open();await field.fill(draft);
-    assert.equal(await action.count(),1);assert.equal(await action.innerText(),'Google 搜索');
+    assert.equal(await action.count(),1);assert.equal(await action.innerText(),'秘塔 AI 搜索');
     assert.equal(await form.locator('.paper-search-actions button').count(),3,'one action, cancel and an engine menu');
     const uniqueCaution=async()=>{
       assert.equal((await form.locator('label').innerText()).trim(),'想问这段经文什么？','the input label must have no extra caption');
@@ -101,13 +101,13 @@ async function run(browser,mobile,enabled=true,signed=false){
     await uniqueCaution();
     assert.equal((await form.getAttribute('data-question-inbox'))!==null,enabled);
     if(!enabled){
-      await openResult(()=>action.click(),draft,'www.google.com');
+      await openResult(()=>action.click(),draft,'metaso.cn');
       assert.equal(posts.length,0);assert.deepEqual(unsafe,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);return;
     }
     assert.equal(await field.inputValue(),draft);
     if(signed){
       assert.equal(await pg.evaluate(()=>V25Account.notesScope),new URL(api).hostname+':'+person.id,'the simulated reader must really be signed into the account');
-      await openResult(()=>action.click(),draft,'www.google.com');await eventually(()=>rows.size===1,'missing signed-reader submission');
+      await openResult(()=>action.click(),draft,'metaso.cn');await eventually(()=>rows.size===1,'missing signed-reader submission');
       assert.equal(posts.length,1);const p=posts[0];assert.deepEqual(Object.keys(p.body).sort(),['question_text','submission_id']);
       assert.equal(p.body.question_text,draft);assert.match(p.body.submission_id,uuid);
       assert.ok(!p.headers.referer&&!p.headers.cookie&&!p.headers.authorization);

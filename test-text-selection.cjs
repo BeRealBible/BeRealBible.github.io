@@ -181,14 +181,14 @@ test('mixed saved/unsaved selection fills remaining marks; unavailable store kee
   assert.equal(s.marks().length,2);assert.match(s.messages.at(-1),/仅本次阅读/);
 });
 
-test('Google provider round-trips complete selected content and question; bad inputs never navigate',()=>{
+test('Default Metaso provider round-trips complete selected content and question; bad inputs never navigate',()=>{
   const quote='In the beginning & light?\n( 创世记 1:1 )',question='“光”指什么？ #引文 + context';
   const url=new URL(S.buildSearchURL(quote,question));
-  assert.equal(url.origin,'https://www.google.com');assert.equal(url.pathname,'/search');assert.equal(url.searchParams.get('q'),quote+'\n\n'+question);
+  assert.equal(url.origin,'https://metaso.cn');assert.equal(url.pathname,'/');assert.equal(url.searchParams.get('q'),quote+'\n\n'+question);
   assert.equal(S.buildSearchURL(quote,'   '),null);
   assert.equal(S.buildSearchURL(quote,question,'constructor'),null);
 });
-test('Google uses a desktop popup sized to the screen and ordinary mobile navigation with the same privacy flags',()=>{
+test('External search uses a desktop popup sized to the screen and ordinary mobile navigation with the same privacy flags',()=>{
   assert.equal(S.searchWindowFeatures({screen:{availWidth:1920,availHeight:1040}}),'noopener,noreferrer,popup=yes,width=860,height=740');
   assert.equal(S.searchWindowFeatures({screen:{availWidth:720,availHeight:680}}),'noopener,noreferrer,popup=yes,width=672,height=608');
   assert.equal(S.searchWindowFeatures({navigator:{userAgentData:{mobile:true}}}),'noopener,noreferrer');

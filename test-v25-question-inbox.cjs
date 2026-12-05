@@ -21,7 +21,7 @@ function fixture(){
   function form(valid=()=>true){
     win.V25QuestionInbox=create(win);const {form,field}=makeSearchForm(doc,win,'合成引用：绝不提交本站',{valid,cancel:()=>{}});
     const flat=n=>[n,...n.children.flatMap(flat)],all=flat(form),byText=t=>all.find(x=>x.textContent===t);
-    return {form,field,button:byText('Google 搜索'),actions:all.filter(x=>x.type==='submit'),
+    return {form,field,button:byText('秘塔 AI 搜索'),actions:all.filter(x=>x.type==='submit'),
       cancel:byText('取消'),byText,status:all.find(x=>x.className==='paper-inbox-status'),hints:all.filter(x=>x.tag==='small'&&!x.hidden).map(x=>x.textContent)};
   }
   return {win,doc,script,requests,opened,order,form};
@@ -50,7 +50,7 @@ test('one authentic search sends only UUID + the unmodified question, and opens 
   const [url,options]=x.requests[0];assert.equal(url,api+'/rest/v1/rpc/paper_v25_submit_question');
   assert.deepEqual(JSON.parse(options.body),{submission_id:'00000000-0000-4000-8000-000000000001',question_text:original});
   assert.deepEqual(options.headers,{apikey:key,'Content-Type':'application/json'});assert.deepEqual([options.method,options.credentials,options.redirect,options.referrerPolicy,options.cache],['POST','omit','error','no-referrer','no-store']);
-  assert.ok(options.signal instanceof AbortSignal);assert.equal(new URL(x.opened[0][0]).searchParams.get('q'),'合成引用：绝不提交本站\n\n'+original.trim());
+  assert.ok(options.signal instanceof AbortSignal);assert.equal(new URL(x.opened[0][0]).hostname,'metaso.cn');assert.equal(new URL(x.opened[0][0]).searchParams.get('q'),'合成引用：绝不提交本站\n\n'+original.trim());
   await click(f.button);assert.equal(x.opened.length,2);assert.equal(x.requests.length,1,'an accepted question is not stored twice');
   for(const [i,key] of ['ctrlKey','metaKey'].entries()){f.field.value=original+i;f.field.emit('input');await shortcut(f,key);}
   assert.equal(x.opened.length,4);assert.equal(x.requests.length,3);

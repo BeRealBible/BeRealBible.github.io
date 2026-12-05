@@ -99,11 +99,11 @@ async function run(browser,entry,width,kind){
       else assert.equal(inbox.length,0);
       if(first&&evidence)await page.screenshot({path:path.join(evidence,width+'-'+kind+'-return.png')});return q;
     }
-    const a=await submit('Google 搜索','www.google.com',true);await picker.click();const menu=page.getByRole('menu',{name:'提问引擎'});
-    assert.equal(await menu.getByRole('menuitemradio').count(),4);await menu.getByRole('menuitemradio',{name:'秘塔 AI 搜索'}).click();
-    await uniqueCaution();assert.deepEqual(calls,['www.google.com']);assert.equal(await submit('秘塔 AI 搜索','metaso.cn',false),a);
+    const a=await submit('秘塔 AI 搜索','metaso.cn',true);await picker.click();const menu=page.getByRole('menu',{name:'提问引擎'});
+    assert.equal(await menu.getByRole('menuitemradio').count(),4);await menu.getByRole('menuitemradio',{name:'Google'}).click();
+    await uniqueCaution();assert.deepEqual(calls,['metaso.cn']);assert.equal(await submit('Google 搜索','www.google.com',false),a);
     await form.getByRole('button',{name:'取消',exact:true}).click();await form.waitFor({state:'detached'});
-    await away();assert.equal(await form.count(),0);assert.equal(ctx.pages().length,1);assert.deepEqual(calls,['www.google.com','metaso.cn']);assert.deepEqual(errors,[]);
+    await away();assert.equal(await form.count(),0);assert.equal(ctx.pages().length,1);assert.deepEqual(calls,['metaso.cn','www.google.com']);assert.deepEqual(errors,[]);
     await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
     assert.equal(inbox.length,inboxMode?1:0,'changing engine with the unchanged question must not duplicate the submission');
     assert.deepEqual(unsafeSiteRequests,[],'the public site must receive only safe, read-only asset requests');

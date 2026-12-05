@@ -12,6 +12,7 @@
     yuanbao:['腾讯元宝','https://so.qq.com/iaimode/search','query']
   });
   const fields={engine:Object.keys(providers),marks:['1','0'],opening:['page','float']};
+  const defaults={engine:'metaso',marks:'1',opening:'page'};
   const meta=k=>'paper_v25_pref_'+k,allowed=(k,v)=>Object.hasOwn(fields,k)&&fields[k].includes(v);
   function create({storage,legacy=()=>null,change=()=>{},soon=()=>{},nonce=()=>globalThis.crypto.randomUUID()}){
     const base='paper:v25:preferences:1:',ram=new Map();
@@ -29,7 +30,7 @@
       const k=key(s),str=JSON.stringify(record);try{if(!storage)throw Error();storage.setItem(k,str);ram.delete(k);}catch{ram.set(k,str);}
     }
     function guest(k){const v=load('').data[k]??legacy(k);return allowed(k,v)?v:undefined;}
-    function get(k){return load().data[k]??guest(k)??fields[k]?.[0];}
+    function get(k){return load().data[k]??guest(k)??(Object.hasOwn(defaults,k)?defaults[k]:undefined);}
     function set(k,v){
       if(!allowed(k,v))return false;
       const r=load();if(r.data[k]===v)return true;
@@ -67,7 +68,7 @@
       })();
       flight=work;try{return await work;}finally{if(flight===work)flight=null;}
     }
-    return {providers,get,set,bind,sync,isOwnKey:k=>k===key()||(!scope&&k===null)};
+    return {providers,defaultEngine:defaults.engine,get,set,bind,sync,isOwnKey:k=>k===key()||(!scope&&k===null)};
   }
   function mount(win){
     let storage,timer;try{storage=win.localStorage;}catch{}
@@ -86,5 +87,5 @@
     }});
     return api;
   }
-  return {create,mount,providers};
+  return {create,mount,providers,defaultEngine:defaults.engine};
 });

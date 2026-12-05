@@ -1,11 +1,11 @@
 {
   "channel": "beta",
   "path": "/beta/",
-  "buildId": "8e422f39f5dc6780",
+  "buildId": "0f22a55a42ca60a1",
   "basedOn": "409c1170449f8391c22fddd788c2bca06d8bdcaf",
   "productionIndexSHA256": "2f7923f64ed94892a20cb96977b3f52a3a15013e8a09ccfacb3066e5f40d8e6f",
   "experiment": "bound-paper-directory+target-first-cover",
-  "patchSHA256": "6d953248d4c3eb3695865f475d02b66eb339cfa7f1f11da2fc77a12e687d43ce",
+  "patchSHA256": "43b4628c12f9e05ed9350968d9291e337bed2678b3b4e16aa299142ac0c5a0ef",
   "guestStorage": "beta-local-only",
   "cloudWrites": false,
   "editionPacks": 39,
@@ -19,7 +19,9 @@
     "v25/opening.css": "f47f57b4299569923c64bdd716fdcd812a283cfd55b18d568f6c66b27e625f5d",
     "v25/packet-jump.js": "efc8e60b8750002e154a23fa0579fe4783ddb997a96f3243b4fa744bdd027ac5",
     "v25/paper-block.js": "48a98be0581c0602596356c5527cebfcf08a1341fdb0720a9709ed5aaaf167a5",
-    "v25/reader.js": "a230fbac86f4272fa984d302c7d1d8cdd48d470999e5cba32c9e9d216bcfbdc7"
+    "v25/reader.js": "a230fbac86f4272fa984d302c7d1d8cdd48d470999e5cba32c9e9d216bcfbdc7",
+    "text-selection.js": "a98fa03f509879275bd486e8ee21dc582716aefde3d47d47360a109745701df2",
+    "v25/preferences.js": "d2b77a2cb565c4d90843ae2fa0342899566d6b032eb6ab39da5a04606d3709a3"
   },
   "assets": {
     "app-icon-180.png": "9a8341b90a3e0b485d95dc61d42ee4d38b7e00b6f01ee5db2321d13e2aac6070",
@@ -114,7 +116,7 @@
     "reading-history.css": "6eb0016000123088e52ffb642694e8bcb39798f70055c3b80ae0fbd5481dfc60",
     "style.css": "f555e6e7c996709064146a827cc1d4fda890577742c97e3bcec4ed9ba056c743",
     "text-selection.css": "5eb9d3fc9f1357835af1921fe96357b7f59cb943a281a393664230ff8fb452a6",
-    "text-selection.js": "d49680e971cae51d97807fa44f7795cf75246db20c821bd81f1c96120831f465",
+    "text-selection.js": "a98fa03f509879275bd486e8ee21dc582716aefde3d47d47360a109745701df2",
     "v25-footnote-targets.css": "1e2b818c4b1ae6b95fe857fca3eeb41832b327d528ef1ba4fe01c8f0a6455463",
     "v25-heading-frames.js": "927a765c20e4a778e7d2d568e20d6a5052724e4b82a30d4480d966dde1285148",
     "v25-live-rows.js": "08cce96dbba165a799a3e5a8882d67c683ec8423839bec290b850418429f93c4",
@@ -153,7 +155,7 @@
     "v25/paper-block.js": "48a98be0581c0602596356c5527cebfcf08a1341fdb0720a9709ed5aaaf167a5",
     "v25/paper-dock.js": "20d8c9d66f77ca8850a641c093b273769b2be912c2315ac297511a312746a2ec",
     "v25/parallels.js": "f101052e2bcd294b189524ebf800fd9d40dfe9639a25957531b6838ac63ea0b3",
-    "v25/preferences.js": "e24a314f16eeefe9fe29223febfa028e5a1456982e1c268c99734c51205614d9",
+    "v25/preferences.js": "d2b77a2cb565c4d90843ae2fa0342899566d6b032eb6ab39da5a04606d3709a3",
     "v25/reader.js": "a230fbac86f4272fa984d302c7d1d8cdd48d470999e5cba32c9e9d216bcfbdc7",
     "v25/scripture.js": "9c6d4235b401e51abe883630c1d0fc2181486e9c6e45b4b418855ba97d832822",
     "v25/search.css": "9ec841f0adb1b8f7f81fe50cda2fd4c736a7041a847f2afcc147da485c983815",

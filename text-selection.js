@@ -1,8 +1,8 @@
-/* Select the ink on one physical face. The original SVG remains the only text layer. */
+/* Select the ink on the physical paper. The original SVG remains the only text layer. */
 (function(root,factory){
-  if(typeof module==='object'&&module.exports)module.exports=factory(require('./v25/preferences.js').providers);
-  else root.PaperTextSelection=factory(root.V25Preferences?.providers);
-})(typeof window!=='undefined'?window:globalThis,function(catalog){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./v25/preferences.js'));
+  else root.PaperTextSelection=factory(root.V25Preferences);
+})(typeof window!=='undefined'?window:globalThis,function(preferences){
   'use strict';
   const SVG='http://www.w3.org/2000/svg';
   const EMPHASIS='data-paper-emphasis';
@@ -212,8 +212,9 @@
     return blocks.filter(Boolean).join('\n');
   }
   // Each provider owns only query construction. No network work until submit.
-  const searchProviders=catalog||{google:['Google','https://www.google.com/search','q']};
-  function buildSearchURL(quote,question,provider='google'){
+  const defaultEngine=preferences?.defaultEngine??'metaso';
+  const searchProviders=preferences?.providers||{metaso:['秘塔 AI 搜索','https://metaso.cn/','q']};
+  function buildSearchURL(quote,question,provider=defaultEngine){
     if(!quote?.trim()||!question?.trim()||!Object.hasOwn(searchProviders,provider))return null;
     const [,base,key]=searchProviders[provider],url=new URL(base);
     url.searchParams.set(key,quote.trim()+'\n\n'+question.trim());return url.href;
@@ -222,7 +223,7 @@
   function makeEnginePicker(doc,win,{compact=false,change=()=>{}}={}){
     const prefs=win.V25Preferences,trigger=doc.createElement('button');
     let menu=null,unregister,options=[],listening=false;
-    const keys=Object.keys(searchProviders),current=()=>prefs?.get('engine')||'google';
+    const keys=Object.keys(searchProviders),current=()=>prefs?.get('engine')??defaultEngine;
     trigger.type='button';trigger.className='paper-engine-trigger';trigger.setAttribute('aria-haspopup','menu');
     trigger.setAttribute('aria-expanded','false');
     function update(){
@@ -428,10 +429,10 @@
     }),...mergeRects(unknown)];
   }
   function create({stage,papers,getPage,commands,storage,feedback=()=>{},crossPage=false,onFloat,onBegin,onMarksChange,scripture,onStudy,hasStudy,onWriteNote}){
-    const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map();
+    const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map(),focusMarks=new Set();
     const inkNodes={focus:new Set(),selected:new Set()};
     let detachBar=null;
-    let active=null,bar=null,searchForm=null,focus=null,focusMark=null,serial=0,observer=null,refreshFrame=null,suspended=false;
+    let active=null,bar=null,searchForm=null,focus=null,serial=0,observer=null,refreshFrame=null,suspended=false;
     const recordKey=(page,index,book)=>['paper-bible-highlights-v1',book?.code||page.frontmatter||'cover',index,page.start||'',page.end||''].join(':');
     // The old format is a page-wide array. Keep it as a read-only baseline;
     // independent per-passage overrides prevent two tabs from overwriting
@@ -583,6 +584,13 @@
         }
       });
     }
+    function paintFocus(entry){
+      // The same canonical identity used by selection covers both faces,
+      // even though the printed fragments have different unit IDs.
+      const units=focus.ref?entry.units.filter(unit=>verseKey(entry.index,unit)===focus.ref):
+        [entry.chapters.get(focus.unitId)??entry.units.find(unit=>unit.id===focus.unitId)];
+      for(const unit of units)if(unit)focusMarks.add(draw({entry,unit},'focus'));
+    }
     function refresh(){
       clearPaint();
       clearFocusPaint();
@@ -593,20 +601,17 @@
         for(const kind of ['saved','focus','selected'])for(const g of svg.querySelectorAll('.paper-ink-mark--'+kind))g.remove();
         for(const el of svg.querySelectorAll('text['+EMPHASIS+']'))el.removeAttribute(EMPHASIS);
         const {page,index,books}=getPage(side),key=recordKey(page,index,books[page.b]),saved=pageMarks(key);
-        const focused=focus?.key===key;
+        const focused=focus&&(focus.ref||focus.key===key);
         if(!saved.possible&&!focused)return;
         const entry=model(side,svg);if(!entry)return;
         if(saved.possible)for(const unit of entry.units)if(saved.has(unit.id))draw({entry,unit},'saved');
-        if(focused){
-          const unit=entry.units.find(candidate=>candidate.id===focus.unitId);
-          if(unit)focusMark=draw({entry,unit},'focus');
-        }
+        if(focused)paintFocus(entry);
       });
       paintSelection();
       suspended=false;if(bar){bar.hidden=false;anchorBar();}
     }
     function clearFocusPaint(){
-      focusMark?.remove();focusMark=null;
+      for(const mark of focusMarks)mark.remove();focusMarks.clear();
       clearEmphasis('focus');
     }
     function clearFocus(){clearFocusPaint();focus=null;}
@@ -903,7 +908,15 @@
       if(!isCurrent(t))return false;
       if(searchForm&&crossPage)reset();
       if(active){if(!searchForm&&sameFace(t))toggle(t);return true;}
-      clearFocus();focus={key:t.entry.key,unitId:t.unit.id};focusMark=draw(t,'focus');return true;
+      clearFocus();
+      const ref=scripture&&crossPage&&!t.chapter?verseKey(t.entry.index,t.unit):'';
+      focus={key:t.entry.key,unitId:t.unit.id,ref};
+      if(!ref)focusMarks.add(draw(t,'focus'));
+      else papers.forEach((paper,side)=>{
+        const svg=paper.querySelector('svg'),entry=svg&&model(side,svg);
+        if(entry)paintFocus(entry);
+      });
+      return true;
     }
     function hold(t){
       if(!isCurrent(t))return false;
