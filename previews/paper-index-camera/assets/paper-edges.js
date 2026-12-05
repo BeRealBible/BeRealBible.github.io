@@ -12,10 +12,10 @@
   const finite=n=>Number.isFinite(Number(n))?Number(n):0;
   const f=n=>Number(n.toFixed(4)).toString();
   const noise=i=>Math.sin(i*12.9898+4.1414)*.5+Math.sin(i*7.133)*.3;
-  function geometry(side,depth){
+  function geometry(side,depth,vertical=.85){
     if(side!=='left'&&side!=='right')throw new TypeError('Paper edge side must be left or right');
     depth=Math.max(0,Math.min(MAX_DEPTH,finite(depth)));
-    const sideExtent=depth*.55,bottomExtent=depth*.85;
+    const sideExtent=depth*.55,bottomExtent=depth*vertical;
     return {side,depth,width:WIDTH,height:HEIGHT,sideExtent,bottomExtent,
       // These are visible groups of leaves, not a fictional exact leaf count.
       lineCount:depth?Math.max(1,Math.ceil(depth*1.12)):0,
@@ -32,8 +32,8 @@
   function band(sx,sy){
     return `${contour(sx,sy)} L${WIDTH} ${HEIGHT} C315 ${HEIGHT} 115 ${HEIGHT} 5 ${HEIGHT} Q0 ${HEIGHT} 0 ${HEIGHT-7} L0 0 Z`;
   }
-  function render(side,depth){
-    const g=geometry(side,depth),sx=g.sideExtent,sy=g.bottomExtent,id='pe-'+side;
+  function render(side,depth,vertical=.85){
+    const g=geometry(side,depth,vertical),sx=g.sideExtent,sy=g.bottomExtent,id='pe-'+side;
     const mirror=side==='right'?` transform="translate(${WIDTH} 0) scale(-1 1)"`:'';
     const defs=`<defs><linearGradient id="${id}-paper" gradientUnits="userSpaceOnUse" x1="0" y1="400" x2="${f(-sx)}" y2="${f(HEIGHT+sy)}"><stop stop-color="#f4f1e7"/><stop offset=".72" stop-color="#eee9dc"/><stop offset="1" stop-color="#dcd4c2"/></linearGradient><linearGradient id="${id}-leather" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#78434a"/><stop offset=".52" stop-color="#66313e"/><stop offset="1" stop-color="#502331"/></linearGradient></defs>`;
     let marks='';

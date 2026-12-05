@@ -94,12 +94,20 @@
       const {w,h}=a,E=win.PaperEdgeIndex,D=win.BIBLE_DATA,depth=stage.dataset.edgeProfile==='slim'?.7:1;
       const touch=win.matchMedia('(pointer:coarse)').matches||w<600;
       const layoutAt=spread=>E.layout(D.books,D.pages.length,spread,depth).bounds;
-      const first=layoutAt(from),last=layoutAt(to);
+      const first=layoutAt(from),last=layoutAt(to),board=a.board;
+      // Each sample is the location of the inner reading surface in the SAME
+      // physical case. Its gutter can slide as stock transfers; the case cannot.
+      const leftOf=b=>b.leftExtent+7+(board.width-974-b.leftExtent-b.rightExtent)/2;
+      const samples=board?Array.from({length:33},(_,i)=>leftOf(layoutAt(mix(from,to,i/32)))):null;
       const gutter=12,testWidth=b=>960+b.leftExtent+b.rightExtent;
       const frameScale=Math.min(a.scale,(w-gutter*2)/Math.max(testWidth(first),testWidth(last)),(h-gutter*2)/744);
       const needsRoom=touch&&(a.x-first.leftExtent*a.scale<gutter||a.x+(960+first.rightExtent)*a.scale>w-gutter||
         a.x-last.leftExtent*a.scale<gutter||a.x+(960+last.rightExtent)*a.scale>w-gutter);
       const shot=spread=>{
+        if(board){
+          const k=Math.max(0,Math.min(32,32*(spread-from)/(to-from))),i=Math.min(31,Math.floor(k));
+          return {...a,x:board.ox+mix(samples[i],samples[i+1],k-i)*a.scale};
+        }
         if(!needsRoom)return a;
         const offset=(spread-from)/(to-from),l=mix(first.leftExtent,last.leftExtent,offset),r=mix(first.rightExtent,last.rightExtent,offset);
         return {x:w/2-(960+r-l)*frameScale/2,y:h/2-352*frameScale,scale:frameScale};
@@ -109,10 +117,17 @@
       shell.style.cssText='position:absolute;inset:0;z-index:29;overflow:hidden;pointer-events:none;background:#e8e1d4';
       world.className='v25-cut-world';world.style.cssText='position:absolute;left:0;top:0;width:960px;height:704px;transform-origin:0 0;pointer-events:none;will-change:transform';
       shell.append(world,view);
+      function clipToCase(b){
+        // Geometry lives inside the lip, on the desk side of the perimeter.
+        // In particular a tilted paper corner may not repaint black leather.
+        const lip=4*b.scale,L=b.ox+lip,T=b.oy+lip,R=b.ox+b.width*b.scale-lip,H=b.oy+(b.bottom-b.top)*b.scale-lip;
+        shell.style.clipPath='inset('+T+'px '+(w-R)+'px '+(h-H)+'px '+L+'px round '+(3*b.scale)+'px)';
+      }
+      if(board)clipToCase(board);
       // Use the actual edge-index controller/markup. Left and right refer to
       // different split points while sheets are airborne; one global "current
       // spread" would duplicate those sheets (and their printed index).
-      const holders={},models={},lastSheets={};
+      const holders={},models={},lastSheets={},feet={};
       const ink=win.V25ForeedgeIndex?.prepare(doc,D.books,D.pages.length,0);
       const cutsByLayer=new Map();
       if(ink)for(const l of B.riffle(block,0).layers){
@@ -138,6 +153,10 @@
         }
       }
       for(const side of ['left','right']){
+        if(board){
+          const foot=feet[side]=doc.createElement('div');
+          foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
+        }
         const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
         const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true});
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
@@ -147,19 +166,21 @@
           const sheets=state[side+'Sheets'];
           if(lastSheets[side]===sheets)continue;lastSheets[side]=sheets;
           holders[side].hidden=!sheets;
+          if(board)feet[side].innerHTML=win.PaperEdges.render(side,sheets*block.sheetDepth,.16);
           models[side].update({spread:2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
         }
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
       const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
-      const pull=needsRoom?170:0,land=pull+stockTurn,settle=230,dpr=Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
+      const pull=!board&&needsRoom?170:0,land=pull+stockTurn,settle=board?.whole?0:230,
+        dpr=board?Math.min(win.devicePixelRatio||1,2,Math.max(1,Math.sqrt(5000000/(w*h)))):Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
       view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
       let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera;
       const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
       function release(){
         if(ended)return;ended=true;if(stop===cancel)stop=null;
-        win.cancelAnimationFrame(frame);shell.remove();for(const m of Object.values(models))m.destroy();view.remove();view.width=view.height=0;
+        win.cancelAnimationFrame(frame);if(board)stage.classList.remove('v25-fixed-turn');shell.remove();for(const m of Object.values(models))m.destroy();view.remove();view.width=view.height=0;
         for(const image of textures.values())B.releaseTexture(image);textures.clear();
         motion.removeEventListener?.('change',skip);view.removeEventListener('contextlost',skip);
         doc.removeEventListener('visibilitychange',visibility);win.removeEventListener('pagehide',cancel);
@@ -176,7 +197,7 @@
       const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
       function prepare(i,detail){
         if(textures.has(i))return;
-        const d=detail?Math.min(1.4,Math.max(1,a.scale*dpr)):.48;
+        const d=detail?Math.min(board?3:1.4,Math.max(1,a.scale*dpr)):.48;
         textures.set(i,B.texture(doc,d,(c,d)=>(detail?paint:paintLeaf)(c,i,d)));
       }
       function draw(cam,p){
@@ -185,20 +206,20 @@
         world.style.transform='matrix('+cam.scale+',0,0,'+cam.scale+','+cam.x+','+cam.y+')';
         c.setTransform(view.width/w,0,0,view.height/h,0,0);c.clearRect(0,0,w,h);
         c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
-        c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);
+        if(!board){c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);}
         image(c,faces[0]);image(c,faces[1],B.W);
         const print=(ctx,back,l,lo,hi)=>{
           const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
         };
         // Ink on a moving cut is drawn as part of its paper, not as an overlay
         // over every sheet. Later, nearer paper can therefore occlude it.
-        B.drawRiffle(c,block,{...state,layers:[]},print);
+        B.drawRiffle(c,block,board?{...state,leftDepth:0,rightDepth:0,layers:[]}:{...state,layers:[]},print);
         const flight=state.layers.filter(l=>l.p>0&&l.p<1).sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
         for(const l of flight){
-          const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p);
+          const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p,!!board);
           B.turn(c,g,(ctx,back,lo,hi)=>print(ctx,back,l,lo,hi));movingCut(g,l);
         }
-        shell.style.opacity=String(Math.min(1,t/75,Math.max(0,(land+settle-t)/100)));
+        shell.style.opacity=board?"1":String(Math.min(1,t/75,Math.max(0,(land+settle-t)/100)));
       }
       function step(now){
         if(ended)return;
@@ -208,12 +229,12 @@
           }else{
             if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
             if(pending.length)prepare(pending.shift(),false);
-            if(!view.isConnected)stage.appendChild(shell);
+            if(!view.isConnected){if(board)stage.classList.add('v25-fixed-turn');stage.appendChild(shell);}
             if(t>=land&&!committed){
               // Position the vector reader underneath the still-opaque wide
               // shot. Its actual final camera, not an estimated anchor, is
               // the endpoint. No later frame may write history or a bookmark.
-              committed=true;onFinish();if(ended)return;lastCamera=pose();
+              committed=true;onFinish();if(ended)return;lastCamera=pose();if(board&&!board.whole&&lastCamera.board)clipToCase(lastCamera.board);
             }
             if(t>=land+settle){release();return;}
             const p=ease((t-pull)/stockTurn),wide=shot(mix(from,to,p));

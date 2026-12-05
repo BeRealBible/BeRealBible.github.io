@@ -57,7 +57,7 @@
     return {progress,layers,waiting,landed,leftSheets,rightSheets,
       leftDepth:leftSheets*plan.sheetDepth,rightDepth:rightSheets*plan.sheetDepth};
   }
-  function geometry(plan,t){
+  function geometry(plan,t,topDown=false){
     const p=clamp(t),s=p===1?0:Math.sin(Math.PI*p),c=Math.cos(Math.PI*p),d=plan.movingDepth,dir=plan.direction||1;
     const k=(1-c)/2;
     // Two distinct faces of the block. At 90 degrees their fore-edges are
@@ -70,7 +70,7 @@
     function point(u,v,back){
       const layer=(back?1:0)-k;
       const a=bend*u,len=W*u*(a>.00001?Math.sin(a)/a:1),angle=theta-bend+a;
-      return [W+dir*len*Math.cos(angle)+u*layer*dx, v*H-.14*len*Math.sin(angle)+u*layer*dy];
+      return [W+dir*len*Math.cos(angle)+u*layer*dx, v*H-(topDown?0:.14)*len*Math.sin(angle)+(topDown?.16/.85:1)*u*layer*dy];
     }
     const corners=back=>[point(0,0,back),point(1,0,back),point(1,1,back),point(0,1,back)];
     return {p,c,dir,depth:d,front:corners(false),back:corners(true),point,bands:bend>.018?8:1,s,share};

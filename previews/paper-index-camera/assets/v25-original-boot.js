@@ -33,7 +33,7 @@
    const a=/^([A-Z0-9]{3})\.(\d+)(?::(\d+))?$/.exec(key);if(!a)return null;
    const b=D.books.find(b=>b.code===a[1]),r=a[2]+':'+(a[3]||1),p=a[3]?D.lookup(a[1],r):b?.chapters.find(c=>c.chapter===+a[2])?.page;
    return Number.isInteger(p)?{p,code:a[1],ref:r}:null}
-  let dest=route(hash)||route(ref)||route(pv);
+  let dest=(root.dataset.coverExample==='num32'?route('NUM.32:1'):null)||route(hash)||route(ref)||route(pv);
   if(!dest&&book){const b=D.books.find(b=>b.name===book||b.code===book);if(b)dest=route(b.code+'.'+(Number(ch)||1))}
   if(!dest&&q.searchParams.get('resume')==='paper'){try{dest=route(raw?.getItem('paper-bible:physical:reading:v1'))}catch{}}
   let saved;try{saved=JSON.parse(storage.getItem('paper-bible-position-v1'))}catch{}

@@ -12,6 +12,14 @@
     const msg=e.data;if(e.source!==parent||!msg||msg.paperDemo!==1||!ready||busy)return;
     const s=$('#stage'),here=s.dataset.book;
     try{
+      if(msg.action==='single'){
+        const next=$('#next');if(next?.disabled)return;
+        $('#book-picker')?.close();busy=true;notify('busy');next.click();
+        let ticks=0;clearInterval(turnTimer);turnTimer=setInterval(()=>{
+          if(++ticks>3&&(!s.querySelector('.v25-packet-view')&&!s.hasAttribute('data-fold-progress')&&!/^(dragging|automatic|settling)/.test(s.dataset.foldState||'')||ticks>160)){
+            clearInterval(turnTimer);busy=false;notify('ready');}
+        },50);return;
+      }
       if(msg.action==='directory'){$('#location-button').click();return;}
       if(!['far','near'].includes(msg.action))return;
       const code=msg.action==='far'?(here==='REV'?'GEN':'REV'):here;
