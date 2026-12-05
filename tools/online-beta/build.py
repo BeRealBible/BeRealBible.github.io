@@ -63,6 +63,14 @@ def stamp(m):
     if u.scheme or u.path not in files:raise ValueError('Unexpected runtime asset '+a[1])
     return tag.replace('"'+a[1]+'"','"'+u.path+'?v=index-25&amp;h='+hash(files[u.path])[:12]+'"')
 html=re.sub(tag_exp,stamp,html,flags=re.I)
+# This sandbox installs a second document in the frame. Its PerformanceNavigationTiming
+# still refers to the gate; the production boot must not mistake that first DOMContentLoaded
+# for this document having finished its parser-deferred modules. Preserve the actual
+# production JS and enforce its dependencies by the browser's native defer ordering.
+boot=re.search(r'<script\b[^>]*\bsrc="v25-original-boot\.js\?[^"]*"[^>]*>\s*</script>',html)
+assert boot and re.search(r'\bdefer\b',boot[0])
+html=html[:boot.start()]+html[boot.end():]
+html=html.replace('</body>',boot[0]+'\n</body>',1)
 csp=("default-src 'none'; script-src __BETA_PUBLIC_ORIGIN__/beta/assets/; style-src 'unsafe-inline' __BETA_PUBLIC_ORIGIN__/beta/assets/; "
      "img-src __BETA_PUBLIC_ORIGIN__/beta/assets/ data: blob:; font-src __BETA_PUBLIC_ORIGIN__/beta/assets/ data:; connect-src __BETA_PUBLIC_ORIGIN__/beta/assets/; "
      "form-action 'none'; frame-src 'none'; object-src 'none'; base-uri __BETA_PUBLIC_ORIGIN__/beta/assets/;")
@@ -78,9 +86,11 @@ if (out/'assets').exists():
 template=json.dumps(html,ensure_ascii=False).encode();put('reader-template.json',template)
 gate=(HERE/'gate.js').read_text(encoding='utf8').replace('__TEMPLATE_TAG__',hash(template)[:12]).encode()
 host=(HERE/'host.js').read_text(encoding='utf8').encode();put('gate.js',gate);put('host.js',host)
-put('reader.html',(HERE/'reader.html').read_text(encoding='utf8').replace('__GATE_TAG__',hash(gate)[:12]).encode())
-put('index.html',(HERE/'index.html').read_text(encoding='utf8').replace('__HOST_TAG__',hash(host)[:12]).encode())
-manifest={'channel':'beta','path':'/beta/','basedOn':rev,'productionIndexSHA256':hash(source('index.html')),'experiment':'bound-paper-directory','patchSHA256':hash(patch),
+frame=(HERE/'reader.html').read_text(encoding='utf8').replace('__GATE_TAG__',hash(gate)[:12]).encode()
+entry=(HERE/'index.html').read_text(encoding='utf8').replace('__HOST_TAG__',hash(host)[:12]).encode()
+put('reader.html',frame);put('index.html',entry)
+manifest={'channel':'beta','path':'/beta/','buildId':hash(b'\0'.join([rev.encode(),patch,template,gate,host,frame,entry]))[:16],
+          'basedOn':rev,'productionIndexSHA256':hash(source('index.html')),'experiment':'bound-paper-directory','patchSHA256':hash(patch),
           'guestStorage':'beta-local-only','cloudWrites':False,'editionPacks':len(packs),'overrides':{n:hash(files[n]) for n in names},'assets':{n:hash(b) for n,b in sorted(files.items())}}
 put('version.json',(json.dumps(manifest,indent=2,ensure_ascii=False)+'\n').encode())
 print(rev, len(files),'runtime files;',len(packs),'edition packs;',len(names),'experiment modules.',sum(len(b) for b in files.values()),'bytes')

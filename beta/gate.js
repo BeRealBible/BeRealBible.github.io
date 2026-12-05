@@ -12,7 +12,7 @@
      port.onmessage=({data:d})=>{if(d?.channel!==channel||d.kind!=='snapshot')return;clearTimeout(to);ok(d);};
      parent.postMessage({channel,kind:'request',ticket},owner,[bridge.port2]);
    });
-   const [state,html]=await Promise.all([seed,fetch('./reader-template.json?r=11eb5d3bae83',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
+   const [state,html]=await Promise.all([seed,fetch('./reader-template.json?r=7523d7fbc4e6',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Template missing');return r.json();})]);
    for(const [type,name] of [['local','localStorage'],['session','sessionStorage']]){
      const map=new Map(Object.entries(state[type]||{}));
      function persist(op,key='',value=''){port.postMessage({channel,kind:'storage',type,op,key,value});}

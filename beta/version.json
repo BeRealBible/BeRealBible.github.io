@@ -1,6 +1,7 @@
 {
   "channel": "beta",
   "path": "/beta/",
+  "buildId": "a3f281a5d67e8c19",
   "basedOn": "409c1170449f8391c22fddd788c2bca06d8bdcaf",
   "productionIndexSHA256": "2f7923f64ed94892a20cb96977b3f52a3a15013e8a09ccfacb3066e5f40d8e6f",
   "experiment": "bound-paper-directory",

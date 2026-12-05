@@ -14,6 +14,7 @@ async function main(){
    const req=route.request(),u=new URL(req.url());if(!['http:','https:'].includes(u.protocol))return route.continue();
    if(u.origin!==origin){stats.external.push([req.method(),u.origin+u.pathname]);return route.abort();}
    if(!['GET','HEAD'].includes(req.method())){stats.writes.push([req.method(),u.pathname]);return route.abort();}
+   if(args.includes('--slow-module')&&u.pathname.endsWith('/v25/citation-links.js'))await new Promise(ok=>setTimeout(ok,6500));
    return route.continue();
   });
   await ctx.addInitScript(()=>{if(window===top){
