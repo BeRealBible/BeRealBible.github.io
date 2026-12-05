@@ -1,0 +1,89 @@
+.edge-index { position:absolute;left:0;top:0;width:960px;height:704px;overflow:visible;pointer-events:none;isolation:isolate; }
+.edge-index [hidden] { display:none!important; }
+.edge-index button { appearance:none;-webkit-appearance:none;box-sizing:border-box;margin:0;min-width:0;min-height:0;max-width:none;max-height:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none; }
+html[data-reader-build="index-25"] #stage .edge-index button { touch-action:none; }
+.edge-index__band {
+  position:absolute;z-index:2;padding:0;border:0;border-radius:0;cursor:default;pointer-events:auto;user-select:none;
+  background:repeating-linear-gradient(90deg,#6e5a3c29 0 1px,transparent 1px 3px),linear-gradient(90deg,#d6ccb6,#f1eadb);
+  box-shadow:inset 0 0 0 1px #79664b20;
+}
+.edge-index__band[data-side="right"] { background:repeating-linear-gradient(90deg,#6e5a3c29 0 1px,transparent 1px 3px),linear-gradient(270deg,#d6ccb6,#f1eadb); }
+.edge-index__group {
+  position:absolute;display:flex;align-items:center;justify-content:center;padding:0;border:0;
+  z-index:3;border-radius:6px;color:#fff9ec;cursor:pointer;pointer-events:auto;text-align:center;white-space:nowrap;
+  box-shadow:0 0 0 1px #6e583747,inset 0 1px 1px #ffffff2e;
+  font-family:"Songti SC","STSong","SimSun","Noto Serif SC",serif;font-weight:600;line-height:1;
+  text-shadow:none;
+}
+.edge-index__face,.edge-index__face > span {
+  white-space:pre;writing-mode:horizontal-tb;line-height:1;text-align:center;pointer-events:none;
+}
+.edge-index__face {
+  position:absolute;inset:0;overflow:hidden;border-radius:inherit;
+  display:flex;flex-direction:column;align-items:stretch;justify-content:center;
+  direction:ltr;font-size:10.5px;--cut-rule:#d9b978;
+}
+.edge-index__face[data-face="single"] { padding-inline:var(--ink-left) var(--ink-right); }
+.edge-index__face[data-face="shared"] {
+  display:grid;grid-template-columns:49% 51%;grid-template-rows:1fr 1fr;
+  align-items:center;justify-items:center;padding:4px .5px 4px 2px;
+}
+.edge-index__face [data-part="root"] { grid-column:1;grid-row:1/3;font-size:8px; }
+.edge-index__face [data-part="top"],.edge-index__face [data-part="bottom"] { grid-column:2;font-size:7.6px; }
+.edge-index__face [data-part="top"] { grid-row:1; }
+.edge-index__face [data-part="bottom"] { grid-row:2; }
+/* On the left stack the curved rim is on the qualifier side. Typeset the
+   same left-to-right name inside that curve, rather than mirroring or clipping it. */
+.edge-index__group[data-side="left"] .edge-index__face[data-face="shared"] { padding:6px 2.8px 6px .9px; }
+.edge-index__group[data-side="left"] .edge-index__face [data-part="root"] { font-size:7.3px; }
+.edge-index__group[data-side="left"] .edge-index__face :is([data-part="top"],[data-part="bottom"]) { font-size:7px; }
+/* The short gold stroke separates the two qualifiers, not the common root. */
+.edge-index__face[data-face="shared"]::after {
+  content:"";position:absolute;top:50%;left:51%;right:0;border-top:.8px solid var(--cut-rule);transform:translateY(-50%);
+}
+.edge-index__group[data-side="right"] .edge-index__face[data-face="shared"]::after { left:59%; }
+.edge-index__face[data-face="stack"],.edge-index__face[data-face="john-jude"] { padding-block:4px; }
+.edge-index__face [data-part="row"],.edge-index__face [data-part="letters"],.edge-index__face [data-part="jude"] {
+  position:relative;display:grid;place-items:center;flex:1 1 0;min-height:0;
+  padding-inline:var(--ink-left) var(--ink-right);font-size:9px;
+}
+.edge-index__face:has(> [data-part="row"]:nth-child(3)) [data-part="row"] { font-size:8px; }
+.edge-index__face [data-part="letters"] { flex-grow:2;font-size:7.5px; }
+.edge-index__face [data-part="row"] + [data-part="row"]::before,.edge-index__face [data-part="jude"]::before {
+  content:"";position:absolute;top:0;left:0;right:0;border-top:.8px solid var(--cut-rule);transform:translateY(-50%);
+}
+.edge-index__ot { background:#2b2433; }
+.edge-index__nt { background:#8e2323; }
+.edge-index__group { color:#ffedbd; }
+.edge-index__group.edge-index__ot { background:#322b29; }
+.edge-index__group.edge-index__nt { background:#933932; }
+/* As in the open book: the straight edge faces the outside cover. */
+.edge-index__group[data-side="left"] { --ink-left:0px;--ink-right:3px;border-radius:0 100% 100% 0 / 0 50% 50% 0; }
+.edge-index__group[data-side="right"] { --ink-left:3px;--ink-right:0px;border-radius:100% 0 0 100% / 50% 0 0 50%; }
+.edge-index [aria-current="page"] { box-shadow:0 0 0 2px #d6b56b,0 0 7px #d6b56b70; }
+.edge-index button:focus-visible { outline:2px solid #e9c96e;outline-offset:3px; }
+.edge-index button:disabled { cursor:default;pointer-events:none; }
+@media (hover:hover) {
+  .edge-index__group:hover:not(:disabled) { box-shadow:0 0 0 2px #e7c46a,inset 0 0 0 20px #ffffff17; }
+}
+@media (forced-colors:active) {
+  .edge-index .edge-index__group { border:1px solid ButtonText;color:ButtonText;background:ButtonFace; }
+  .edge-index [aria-current="page"] { color:HighlightText;background:Highlight; }
+}
+
+
+/* Slim preview: preserve the tab faces and their targets. Light falls from the
+   open pages onto the rounded stack; the exposed outer edge sits in shade. */
+.stage[data-edge-profile="slim"] .edge-index__band{
+  --edge-light:to right;
+  background:linear-gradient(var(--edge-light),#83715647,#fff5da26 20%,transparent 54%,#a28f6338 86%,#66563c4a),
+    repeating-linear-gradient(89deg,#876a4326 0 .65px,#fffaf423 .65px 1.5px,transparent 1.5px 3.9px),
+    #e8dec5;
+  border-radius:3px 0 0 4px;
+  box-shadow:inset 0 1px #fff6dfaa,inset 0 -1px #715f4b55;
+}
+.stage[data-edge-profile="slim"] .edge-index__band[data-side="right"]{--edge-light:to left;border-radius:0 3px 4px 0}
+
+/* A turn locks chapter actions, not their print color. Keep the stable
+   fore-edge above even the moving sheet's shadow; only the leaf is shaded. */
+.stage[data-edge-profile="slim"] .edge-index__group:disabled{opacity:1}
