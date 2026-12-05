@@ -47,7 +47,7 @@
     const layers=bands.map((band,i)=>{
       const duration=n<=1?1:n===2?.68:.44,start=n<=1?0:(1-duration)*i/(n-1);
       const u=progress<=start?0:progress>=start+duration||progress===1?1:(progress-start)/duration;
-      const p=u*u*(3-2*u),layer={...band,p};
+      const p=u*u*(3-2*u),layer={...band,p,departure:start,arrival:start+duration};
       if(p===0||p===1){
         if(p===0){if(!waiting)waiting=layer;}else landed=layer;
         if((p===1)===(plan.direction>0))leftSheets+=band.sheets;else rightSheets+=band.sheets;

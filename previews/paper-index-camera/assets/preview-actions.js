@@ -22,9 +22,12 @@
       }
       if(msg.action==='directory'){$('#location-button').click();return;}
       if(!['far','near'].includes(msg.action))return;
-      const code=msg.action==='far'?(here==='REV'?'GEN':'REV'):here;
+      const sample=document.documentElement.dataset.coverExample;
+      const pair=sample==='heb11'?[['HEB',11],['GEN',1]]:sample==='rev15'?[['REV',15],['EXO',39]]:null;
+      const dest=pair?pair[here===pair[0][0]?1:0]:[here==='REV'?'GEN':'REV',1];
+      const code=msg.action==='far'?dest[0]:here;
       const b=BIBLE_DATA.books.find(b=>b.code===code);
-      const chapter=msg.action==='far'?1:((+s.dataset.spread >= (b.chapters[Math.min(3,b.chapters.length-1)].page&~1))?1:Math.min(code==='REV'?22:5,b.chapters.length));
+      const chapter=msg.action==='far'?dest[1]:((+s.dataset.spread >= (b.chapters[Math.min(3,b.chapters.length-1)].page&~1))?1:Math.min(code==='REV'?22:5,b.chapters.length));
       if(!$('#book-picker')?.open&&!$('#book-picker')?.classList.contains('open'))$('#location-button').click();
       $('#book-picker-opening [data-opening="page"]').click();
       $('#book-picker-books').children[BIBLE_DATA.books.findIndex(b=>b.code===code)].click();

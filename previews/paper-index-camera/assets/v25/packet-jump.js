@@ -1,72 +1,3 @@
-/* The photographed fore-edge index, printed once in physical sheet coordinates.
-   Geometry can turn or split this one impression, but may not re-order its ink. */
-((root,factory)=>{const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.V25ForeedgeIndex=api;})(typeof window==='undefined'?globalThis:window,()=>{
- 'use strict';
- const paperWidth=148,height=704,cache=new WeakMap(),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
- function positions(index,books,total,firstSpread){
-   return index.GROUPS.filter(g=>books[g.members[0]]).map(g=>{
-     // carrierSheet names the right boundary of a leaf (<= split is left).
-     // Place the ink at the centre of that very leaf, not on its successor.
-     const bookIndices=g.members.filter(i=>books[i]),carrier=clamp(index.carrierSheet(books[bookIndices[0]])-firstSpread/2-1,0,total-1);
-     return {groupIndex:g.index,label:g.label,nt:g.nt,face:g.face,track:g.track,bookIndices,carrier,percent:g.percent,
-       x:paperWidth*(carrier+.5)/total,y:height*g.percent/100};
-   });
- }
- function prepare(doc,books,pageCount,firstSpread=0){
-   const totalSheets=Math.ceil((pageCount-firstSpread)/2),index=doc.defaultView?.PaperEdgeIndex;
-   if(!index||!books?.length||!(totalSheets>0))return null;
-   const hit=cache.get(doc);if(hit&&hit.books===books&&hit.firstSpread===firstSpread&&hit.totalSheets===totalSheets)return hit.value;
-   const canvas=doc.createElement('canvas');canvas.dataset.v25ForeedgeAtlas='';canvas.width=444;canvas.height=1408;
-   const surface=()=>{const n=doc.createElement('canvas');n.width=canvas.width;n.height=canvas.height;return n;};
-   const paper=surface(),cuts=surface(),combined=canvas.getContext('2d');let c=paper.getContext('2d');
-   if(!c||!combined)return null;
-   const marks=positions(index,books,totalSheets,firstSpread);
-   c.scale(canvas.width/paperWidth,canvas.height/height);
-   const ground=c.createLinearGradient(0,0,paperWidth,0);
-   for(const [n,col] of [[0,'#d7c6a4'],[.05,'#ede0c5'],[.44,'#f3e8d0'],[.85,'#e7d8ba'],[1,'#cdb893']])ground.addColorStop(n,col);
-   c.fillStyle=ground;c.fillRect(0,0,paperWidth,height);
-   for(let i=0;i<totalSheets;i++){
-     const grain=((Math.imul(i+11,162564379)>>>9)%99)/99;
-     const x=paperWidth*(i+.5)/totalSheets;c.fillStyle='rgba(97,66,36,'+(.07+.21*grain)+')';c.fillRect(x,0,.09+.10*grain,height);
-   }
-   // One consistent set of ink and scoop shapes. The moving parts can
-   // crop individual cuts without ghosting a differently registered atlas.
-   c=cuts.getContext('2d');if(!c)return null;cuts.dataset.v25ForeedgeAtlas='';
-   c.scale(canvas.width/paperWidth,canvas.height/height);
-   const pocket=(x,y,w,h)=>{c.beginPath();c.moveTo(x+w,y);c.bezierCurveTo(x-w*.25,y,x-w*.25,y+h,x+w,y+h);c.closePath();};
-   for(const g of marks){
-     // Shared first/last carriers stay on the edge. The scoop extends into the
-     // block; never wrap Revelation's label back onto the first folio.
-     const near=marks.filter(k=>k!==g&&Math.abs(k.y-g.y)<26);
-     const dx=near.reduce((n,k)=>Math.min(n,Math.abs(k.x-g.x)),Infinity);
-     const w=clamp(dx*.85,5.2,10.6),h=g.face==='stack'&&g.bookIndices.length>2?40:35;
-     const x=clamp(g.x-w*.53,.4,paperWidth-w-.45),y=g.y-h/2;
-     const x0=Math.max(0,x-1.1),x1=Math.min(paperWidth,x+w+1);
-     g.rect={x:x0,y:y-1.8,w:x1-x0,h:h+3.6};
-     c.save();pocket(x-.7,y-1.35,w+1.1,h+2.7);c.fillStyle='#b6a584';c.fill();pocket(x-.45,y,w+.9,h);c.fillStyle='#fff5da';c.fill();
-     pocket(x+1.2,y+1.3,w-1.2,h-2.6);c.fillStyle=g.nt?'#903c35':'#38322e';c.fill();c.clip();
-     c.fillStyle='#ffedbd';c.textAlign='center';c.textBaseline='middle';
-     const chars=Array.from(g.label),cx=x+w*.65;
-     const ink=(str,xx,yy,size,width)=>{c.font='600 '+size+'px "PaperHeading","Songti SC",serif';c.fillText(str,xx,yy,width);};
-     if(g.face==='shared'){
-       // As on the interactive cut: one shared stem and its two suffixes,
-       // not three generic labels or the name of a different book.
-       ink(chars[0],x+w*.47,g.y,9.4,w*.43);
-       ink(chars[1],x+w*.80,g.y-5,8.4,w*.37);ink(chars[2],x+w*.80,g.y+5,8.4,w*.37);
-     }else if(g.face==='john-jude'){
-       ink('约',cx,g.y-8,8.9,w*.74);ink('123',cx,g.y,6.4,w*.76);ink('犹',cx,g.y+9,8.9,w*.74);
-     }else{
-       const step=Math.min(11,(h-4)/chars.length);
-       for(let i=0;i<chars.length;i++)ink(chars[i],cx,g.y+(i-(chars.length-1)/2)*step,Math.min(11,step+.3),w*.77);
-     }
-     c.restore();
-   }
-   combined.drawImage(paper,0,0);combined.drawImage(cuts,0,0);
-   const value={canvas,paper,cuts,totalSheets,paperWidth,height,marks};cache.set(doc,{books,firstSpread,totalSheets,value});return value;
- }
- return {positions,prepare,paperWidth,height};
-});
-
 /* Main-book directory turns (not floating readers or the desk's separate
    history volumes). Keep the endpoint faces sharp; the few intermediate
    impressions are small and drawn once. Storage belongs to reader.jump. */
@@ -93,12 +24,41 @@
       // paper remain B's: replace only its directory shot, never its cold opening.
       const {w,h}=a,E=win.PaperEdgeIndex,D=win.BIBLE_DATA,depth=stage.dataset.edgeProfile==='slim'?.7:1;
       const touch=win.matchMedia('(pointer:coarse)').matches||w<600;
-      const layoutAt=spread=>E.layout(D.books,D.pages.length,spread,depth).bounds;
-      const first=layoutAt(from),last=layoutAt(to),board=a.board;
+      const registered=spread=>E.layout(D.books,D.pages.length,spread,depth),layoutAt=spread=>registered(spread).bounds;
+      const initial=registered(from),final=registered(to);
+      const first=initial.bounds,last=final.bounds,board=a.board;
+      const layers=B.riffle(block,0).layers,home=dir>0?'right':'left',away=dir>0?'left':'right';
       // Each sample is the location of the inner reading surface in the SAME
       // physical case. Its gutter can slide as stock transfers; the case cannot.
       const leftOf=b=>b.leftExtent+7+(board.width-974-b.leftExtent-b.rightExtent)/2;
       const samples=board?Array.from({length:33},(_,i)=>leftOf(layoutAt(mix(from,to,i/32)))):null;
+      const datum=b=>(b.leftExtent-b.rightExtent)*.5;
+      const startDatum=datum(first),endDatum=datum(last);
+      function spine(p){
+        if(!samples)return mix(startDatum,endDatum,p);
+        const k=Math.min(32,Math.max(0,32*p)),i=Math.min(31,Math.floor(k));
+        return startDatum+(mix(samples[i],samples[i+1],k-i)-samples[0]);
+      }
+      // Coordinates in one binding, independent of the (moving) fold.
+      // Extrema with no printed notch use the actual start/end margins;
+      // their small real displacement is a single traverse, never a bounce.
+      const firstArrival=Math.min(...layers.map(l=>l.arrival)),lastDeparture=Math.max(...layers.map(l=>l.departure));
+      // The empty-edge surplus is a small real difference between two
+      // openings. Finish the receiving adjustment BEFORE anything lands,
+      // and don't adjust the source until its last transfer has departed.
+      // Thus an arriving or an about-to-depart carrier never recoils.
+      const bedPhase=(side,p)=>side===home?ease((p-lastDeparture)/(1-lastDeparture)):ease(p/firstArrival);
+      const outerL=p=>mix(startDatum-first.leftExtent,endDatum-last.leftExtent,bedPhase('left',p));
+      const outerR=p=>mix(startDatum+960+first.rightExtent,endDatum+960+last.rightExtent,bedPhase('right',p));
+      const contacts=new Map();
+      for(const [i,end,offset] of [[initial,'start',startDatum],[final,'end',endDatum]])
+        for(const item of i.groups){
+          const key=item.side+':'+item.groupIndex,r=contacts.get(key)||{};r[end]=offset+item.x;contacts.set(key,r);
+        }
+      function cutAnchor(side,group,p){
+        const r=contacts.get(side+':'+group);
+        return mix(r.start??r.end,r.end??r.start,bedPhase(side,p));
+      }
       const gutter=12,testWidth=b=>960+b.leftExtent+b.rightExtent;
       const frameScale=Math.min(a.scale,(w-gutter*2)/Math.max(testWidth(first),testWidth(last)),(h-gutter*2)/744);
       const needsRoom=touch&&(a.x-first.leftExtent*a.scale<gutter||a.x+(960+first.rightExtent)*a.scale>w-gutter||
@@ -127,47 +87,131 @@
       // Use the actual edge-index controller/markup. Left and right refer to
       // different split points while sheets are airborne; one global "current
       // spread" would duplicate those sheets (and their printed index).
-      const holders={},models={},lastSheets={},feet={};
-      const ink=win.V25ForeedgeIndex?.prepare(doc,D.books,D.pages.length,0);
+      const holders={},models={},lastSheets={},bedBounds={},feet={},shoulders={},compound={};
       const cutsByLayer=new Map();
-      if(ink)for(const l of B.riffle(block,0).layers){
+      const stamps=new Map();
+      // These are portions of one photographed group. If the turning range cuts
+      // through e.g. 来/雅, never print the entire name on BOTH flying packets.
+      function stamp(group,ids,side){
+        const key=[group.index,side,ids.join(',')].join(':');
+        if(stamps.has(key))return stamps.get(key);
+        const w=E.constants.GROUP_WIDTH,h=E.constants.GROUP_HEIGHT,k=3;
+        const n=doc.createElement('canvas');n.width=w*k;n.height=h*k;
+        n.dataset.carrierGroup=group.index;n.dataset.carrierMembers=ids.join(',');
+        const ctx=n.getContext('2d');ctx.scale(k,k);ctx.save();
+        if(side==='right'){ctx.translate(w,0);ctx.scale(-1,1);}
+        ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(w*.58,0,w,h*.22,w,h/2);
+        ctx.bezierCurveTo(w,h*.78,w*.58,h,0,h);ctx.closePath();ctx.fillStyle=group.nt?'#933932':'#322b29';ctx.fill();ctx.restore();ctx.clip();
+        const temp=doc.createElement('button'),face=temp.appendChild(doc.createElement('span'));
+        E.paintFace(temp,{groupIndex:group.index,bookIndices:ids,label:ids.length===group.members.length?group.label:ids.map(i=>D.books[i].short).join('')});
+        const parts=[...face.children],cx=w/2+(side==='right'?1.5:-1.5),left=side==='left';
+        ctx.fillStyle='#ffedbd';ctx.textAlign='center';ctx.textBaseline='middle';
+        const rule=(x,y)=>{ctx.fillStyle='#d9b978';ctx.fillRect(x,y-.4,w-x,.8);ctx.fillStyle='#ffedbd';};
+        const paint=(t,x,y,size,max)=>{ctx.font='600 '+size+'px "Songti SC","STSong","SimSun","Noto Serif SC",serif';ctx.fillText(t,x,y,max);};
+        if(face.dataset.face==='shared'){
+          const vals=parts.map(s=>s.textContent);paint(vals[0],left?4.2:5.4,h/2,left?7.3:8,7);
+          paint(vals[1],left?10.9:12.4,left?12:11,left?7:7.6,7);paint(vals[2],left?10.9:12.4,left?24:25,left?7:7.6,7);
+          rule(w*(left?.51:.59),h/2);
+        }else if(face.dataset.face==='john-jude'||face.dataset.face==='stack'){
+          const weights=parts.map(s=>s.dataset.part==='letters'?2:1),sum=weights.reduce((a,b)=>a+b,0);let y=4;
+          parts.forEach((s,i)=>{
+            const n=weights[i]/sum*(h-8),sz=s.dataset.part==='letters'?7.5:parts.length>=3?8:9,lines=s.textContent.split('\n');
+            if(i)rule(0,y);
+            lines.forEach((line,j)=>paint(line,cx,y+n/2+(j-(lines.length-1)/2)*sz,sz,w-3));
+            y+=n;
+          });
+        }else{
+          const chars=face.textContent.split('\n'),size=10.5;
+          chars.forEach((t,i)=>paint(t,cx,h/2+(i-(chars.length-1)*.5)*size,size,w-3));
+        }
+        stamps.set(key,n);return n;
+      }
+      for(const l of layers){
         const u=dir>0?(l.frontPage-1)/2:l.frontPage/2,v=dir>0?l.backPage/2:(l.backPage-1)/2;
         const low=Math.min(u,v),hi=Math.max(u,v);
-        // Only the carriers that have left BOTH beds may travel with a packet.
-        // The boundary printed on a shared cut is not also stamped on a flying leaf.
-        const marks=ink.marks.filter(m=>m.bookIndices.every(i=>{const n=E.carrierSheet(D.books[i]);return n>low&&n<=hi;}));
-        cutsByLayer.set(l.index,{u,v,marks});
-      }
-      function movingCut(g,l){
-        const flight=cutsByLayer.get(l.index);if(!flight?.marks.length)return;
-        const src=ink.cuts,px=src.width/ink.paperWidth,py=src.height/ink.height;
-        const [ax,ay]=g.front[1],[bx,by]=g.back[1],dx=bx-ax,dy=by-ay;
-        if(Math.abs(dx)<.45)return; // Less than an actual projected cut; no invented printable width.
-        for(const m of flight.marks){
-          const f=Math.max(0,Math.min(1,(m.carrier+.5-flight.u)/(flight.v-flight.u))),r=m.rect;
-          const width=Math.min(Math.abs(dx),Math.abs(dx)*r.w*ink.totalSheets/(ink.paperWidth*Math.abs(flight.v-flight.u))),x=ax+f*dx;
-          const left=Math.min(ax,bx)+Math.max(0,Math.min(Math.abs(dx)-width,x-Math.min(ax,bx)-width/2));
-          c.save();c.translate(left,ay+(left-ax)*dy/dx+r.y);
-          c.transform(1,dy/dx,0,1,0,0);
-          c.drawImage(src,r.x*px,r.y*py,r.w*px,r.h*py,0,0,width,r.h);c.restore();
+        const marks=[];
+        function contact(side,t,after){
+          const st=B.riffle(block,Math.max(0,Math.min(1,t+(after?1:-1)*1e-7)));
+          const lay=registered(2*(side==='left'?st.leftSheets:block.totalSheets-st.rightSheets));
+          return lay.groups.filter(x=>x.side===side);
         }
+        // First/last groups seldom leave or land at global progress 0/1.
+        // Read the actual ink position right at EACH group's hand-off, not
+        // the old/new scene's coordinates. This includes legitimate changes
+        // of the empty-edge margin and the partial names on a compound cut.
+        const take=contact(home,l.departure,false),put=contact(away,l.arrival,true);
+        for(const source of take){
+          const ids=source.bookIndices.filter(i=>{const n=E.carrierSheet(D.books[i]);return n>low&&n<=hi;});
+          if(!ids.length)continue;
+          const dest=put.find(x=>x.groupIndex===source.groupIndex);
+          if(!dest)continue;
+          const group=E.GROUPS[source.groupIndex],w=source.width;
+          marks.push({x0:cutAnchor(home,source.groupIndex,l.departure),x1:cutAnchor(away,source.groupIndex,l.arrival),y:source.y,w,h:source.height,
+            home:stamp(group,ids,home),away:stamp(group,ids,away)});
+        }
+        if(marks.length)cutsByLayer.set(l.index,{marks,
+          low0:Math.min(...marks.map(m=>m.x0)),low1:Math.min(...marks.map(m=>m.x1)),
+          high0:Math.max(...marks.map(m=>m.x0+m.w)),high1:Math.max(...marks.map(m=>m.x1+m.w))});
+      }
+      function movingCut(g,l,axis){
+        const cut=cutsByLayer.get(l.index);if(!cut)return;
+        const q=(1-g.c)*.5,lo=mix(cut.low0,cut.low1,q),hi=mix(cut.high0,cut.high1,q),mid=(lo+hi)*.5;
+        // The face-on imprint has the SAME coordinates/width as the mounted
+        // cut at each end. Foreshorten this physical strip only while airborne.
+        // Interpolate by angle rather than linear time (zero speed at contact).
+        const k=Math.abs(g.c)+(1-Math.abs(g.c))*Math.min(1,l.depth/(hi-lo));
+        const x=v=>mid-axis+(v-mid)*k,X=x(lo),Z=x(hi);
+        const side=dir*g.c>=0?1:-1,attach=side>0?Math.min(g.front[1][0],g.back[1][0]):Math.max(g.front[1][0],g.back[1][0]);
+        const edgeA=g.front[1],edgeB=g.back[1],Y=(edgeA[1]+edgeB[1])*.5;
+        const outer=side>0?Math.max(attach,Z):Math.min(attach,X);
+        if(outer===attach)return; // Hidden behind the opaque printed face.
+        c.save();c.beginPath();c.rect(Math.min(outer,attach),Y,Math.abs(outer-attach),B.H);c.clip();
+        const grad=c.createLinearGradient(attach,0,outer,0);grad.addColorStop(0,'#d8cbb5');grad.addColorStop(.35,'#eee3cd');grad.addColorStop(1,'#cebea4');
+        c.fillStyle=grad;c.fillRect(Math.min(attach,outer),Y,Math.abs(outer-attach),B.H);
+        for(const m of cut.marks){
+          const width=m.w*k;if(width*view.width/w*a.scale<.25)continue;
+          c.drawImage(q<.5?m.home:m.away,x(mix(m.x0,m.x1,q)),Y+m.y,width,m.h);
+        }
+        c.restore();
       }
       for(const side of ['left','right']){
+        const shoulder=shoulders[side]=doc.createElement('div');shoulder.className='v25-bed-shoulder';
+        shoulder.style.cssText='position:absolute;top:0;height:704px;pointer-events:none;background:repeating-linear-gradient(90deg,#ad947621 0 .7px,transparent .8px 3px),linear-gradient(90deg,#e4d8c1,#f2e9d7);';
+        world.append(shoulder);
         if(board){
           const foot=feet[side]=doc.createElement('div');
           foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
         }
         const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
         const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true});
+        compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
       }
-      function updateBeds(state){
+      function updateBeds(state,p,axis){
         for(const side of ['left','right']){
           const sheets=state[side+'Sheets'];
-          if(lastSheets[side]===sheets)continue;lastSheets[side]=sheets;
-          holders[side].hidden=!sheets;
-          if(board)feet[side].innerHTML=win.PaperEdges.render(side,sheets*block.sheetDepth,.16);
-          models[side].update({spread:2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
+          if(lastSheets[side]!==sheets){
+            lastSheets[side]=sheets;holders[side].hidden=!sheets;
+            if(board)feet[side].innerHTML=win.PaperEdges.render(side,sheets*block.sheetDepth,.16);
+            bedBounds[side]=models[side].update({spread:2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
+          }
+          // A stationary leaf is fixed to its own pile, NOT to the approximate
+          // spine of the flying surfaces. Move the paper band and ink together.
+          const bb=bedBounds[side],dx=(side==='left'?outerL(p)+bb.leftExtent:outerR(p)-960-bb.rightExtent)-axis;
+          holders[side].style.transform='translateX('+dx+'px)';
+          // The still-visible half of a shared cut must not jump to the next
+          // member's different calibrated X as other members change hands.
+          for(const b of compound[side]){
+            const item=b._edgeItem;if(!item)continue;
+            const d=cutAnchor(side,item.groupIndex,p)-(axis+dx+item.x),v=Math.abs(d)<.002?'':'translateX('+d.toFixed(3)+'px)';
+            if(b._carrierTransform!==v){b.style.transform=v;b._carrierTransform=v;}
+          }
+          // The exposed top of the bed does not float free of its thumb cut.
+          // Fill only the uncovered inner shoulder; the moving page occludes
+          // this unprinted material naturally. No extra ink or paper carriers.
+          const span=side==='left'?Math.max(0,-dx):Math.max(0,dx);
+          shoulders[side].style.left=(side==='left'?-span:960)+'px';
+          shoulders[side].style.width=span+'px';shoulders[side].hidden=!sheets||span<.01;
         }
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
@@ -202,7 +246,8 @@
       }
       function draw(cam,p){
         const state=B.riffle(block,p);
-        updateBeds(state);
+        const axis=spine(p);
+        updateBeds(state,p,axis);
         world.style.transform='matrix('+cam.scale+',0,0,'+cam.scale+','+cam.x+','+cam.y+')';
         c.setTransform(view.width/w,0,0,view.height/h,0,0);c.clearRect(0,0,w,h);
         c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
@@ -217,7 +262,7 @@
         const flight=state.layers.filter(l=>l.p>0&&l.p<1).sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
         for(const l of flight){
           const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p,!!board);
-          B.turn(c,g,(ctx,back,lo,hi)=>print(ctx,back,l,lo,hi));movingCut(g,l);
+          B.turn(c,g,(ctx,back,lo,hi)=>print(ctx,back,l,lo,hi));movingCut(g,l,axis);
         }
         shell.style.opacity=board?"1":String(Math.min(1,t/75,Math.max(0,(land+settle-t)/100)));
       }
