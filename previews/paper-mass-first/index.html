@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self'; img-src 'self'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="color-scheme" content="light">
+  <title>旧版翻页对照 · 纸质圣经</title>
+  <style>
+    *{box-sizing:border-box}
+    html{background:#f6f2e9;color:#2c2922;font:16px/1.55 system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+    body{margin:0}
+    main{max-width:850px;margin:auto;padding:clamp(16px,4vw,38px)}
+    header{border-bottom:1px solid #c9bfaa;padding-bottom:12px}
+    .eyebrow{margin:0;color:#71624d;font-size:.76rem;letter-spacing:.16em}
+    h1{margin:.15em 0 0;font:600 clamp(25px,5vw,35px)/1.3 Georgia,"Songti SC","SimSun",serif;letter-spacing:.045em}
+    #versions,.chips,.rates{display:flex;flex-wrap:wrap;gap:.45rem}
+    #versions{padding:14px 0}
+    button{font:inherit;font-size:.92rem;font-weight:550;min-height:44px;border:1px solid #b5ab98;background:#fbf8f1;color:#39342b;border-radius:7px;padding:5px 12px;cursor:pointer;touch-action:manipulation}
+    button[aria-pressed=true]{background:#443e32;border-color:#443e32;color:#fff}
+    button:focus-visible,a:focus-visible,video:focus-visible{outline:3px solid #2e6c9e;outline-offset:3px}
+    .player{display:grid;grid-template-columns:minmax(210px, .8fr) minmax(270px,1fr);gap:clamp(18px,5vw,42px);align-items:start}
+    .screen{background:#e7e1d5;border:1px solid #b9af9e;border-radius:8px;display:grid;place-items:center;min-width:0;overflow:hidden}
+    video{width:100%;height:clamp(320px,65vh,680px);display:block;object-fit:contain}
+    .date,.tag{font-size:.78rem;letter-spacing:.1em;color:#6c5e49;margin:1.3em 0 .5em}
+    .date{margin:.15em 0}
+    h2{margin:.15em 0 .3em;font-size:1.3rem;font-family:Georgia,"Songti SC","SimSun",serif}
+    .summary{margin:0;color:#504a40;font-size:.95rem}
+    .chips button{padding-inline:10px}.rates button{min-width:62px}
+    .hint,footer{font-size:.8rem;color:#675f51}
+    .hint{margin:.6em 0}
+    footer{margin:1.2rem 0 0;border-top:1px solid #c9bfaa;padding:12px 0 max(8px,env(safe-area-inset-bottom))}
+    a{color:#384f57;text-underline-offset:2px} .hidden{display:none!important}
+    @media(max-width:620px){
+      main{padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
+      header{padding-bottom:8px}h1{font-size:26px}
+      #versions{padding:9px 0} #versions button{flex:1;padding-inline:5px}
+      .player{display:flex;flex-direction:column;gap:9px}.screen,.panel{width:100%}
+      video{height:47vh;height:47svh;min-height:210px;max-height:600px}
+      .tag{margin:.7em 0 .3em}
+    }
+  </style>
+</head>
+<body><main>
+  <header><p class="eyebrow">纸质圣经 · 历史对照</p><h1>翻书时，纸是怎么过去的？</h1></header>
+  <div id="versions" role="group" aria-label="选择历史版本">
+    <button type="button" data-version="a" aria-pressed="true">A · 守恒第一版</button>
+    <button type="button" data-version="b" aria-pressed="false">B · 错页翻动版</button>
+  </div>
+  <div class="player">
+    <div class="screen"><video controls playsinline preload="metadata" aria-label="旧版翻页画面"></video></div>
+    <section class="panel" aria-labelledby="name">
+      <p id="date" class="date"></p><h2 id="name"></h2><p id="summary" class="summary"></p>
+      <p class="tag">从这里播放</p><div class="chips" id="scenes" role="group" aria-label="选择片段"></div>
+      <p class="tag">播放速度</p><div class="rates" role="group" aria-label="播放速度">
+        <button type="button" data-rate="1" aria-pressed="true">原速</button>
+        <button type="button" data-rate="0.5" aria-pressed="false">半速</button>
+      </div>
+      <p class="hint">可暂停、拖动进度条或全屏查看。<a id="direct" href="a.mp4">直接打开录像</a></p>
+      <span id="error" class="hint" role="status"></span>
+    </section>
+  </div>
+  <noscript><p>直接观看：<a href="a.mp4">A · 守恒第一版</a> ／ <a href="b.mp4">B · 错页翻动版</a></p></noscript>
+  <footer>这里只播放历史画面，不会打开当前阅读器或改变你的读经位置。</footer>
+</main>
+<script>
+  'use strict';
+  const versions={
+    a:{date:'12 月 3 日 · 25.1.18 测试版',title:'从摊开的书直接翻过去',summary:'初版按距离决定翻动多少张，但这些纸会作为一整叠经过书脊。录像按原动画时间轴重放，片段首尾稍作停留，方便比较。',chapters:[['opening',0,'开书'],['far',3.6,'远跳 · 610 张'],['near',6.4,'近跳 · 7 张']]},
+    b:{date:'12 月 4 日 · 当时的正式网页版',title:'几层纸错开经过书脊',summary:'这是当时正式站保存的手机视口录像：从创世记切到启示录，再翻回来。留意最先起翻的纸和稍后才落下的纸。',chapters:[['return',0,'跨卷往返']]}
+  };
+  const $=s=>document.querySelector(s), v=$('video'), error=$('#error');
+  let version,rate=1,pending=null,shouldPlay=false;
+  function seekAndPlay(){
+    if(!pending||!v.readyState)return;
+    const t=pending[1];pending=null;
+    v.currentTime=t;v.playbackRate=rate;
+    if(shouldPlay){shouldPlay=false;v.play().catch(()=>{});}
+  }
+  function pick(key,scene,play=false){
+    const d=versions[key], chapter=d.chapters.find(c=>c[0]===scene)||d.chapters[0],changed=version!==key;
+    if(changed){v.pause();version=key;error.textContent='';
+      $('#date').textContent=d.date;$('#name').textContent=d.title;$('#summary').textContent=d.summary;
+      for(const b of document.querySelectorAll('[data-version]'))b.setAttribute('aria-pressed',String(b.dataset.version===key));
+      const controls=d.chapters.map(([id,t,label])=>{const b=document.createElement('button');b.type='button';b.textContent=label;
+        b.dataset.scene=id;b.onclick=()=>{setHash(key,id);pick(key,id,true)};return b});
+      $('#scenes').replaceChildren(...controls);$('#direct').href=key+'.mp4';v.poster=key+'.jpg';v.src=key+'.mp4';v.load();
+    }
+    pending=chapter;shouldPlay=play;
+    for(const b of document.querySelectorAll('[data-scene]'))b.setAttribute('aria-pressed',String(b.dataset.scene===chapter[0]));
+    if(v.readyState>=1){seekAndPlay();}else if(play){v.play().catch(()=>{});}
+  }
+  function setHash(key,scene){try{history.replaceState(null,'','#'+key+'-'+scene);}catch{}}
+  function fromHash(){const [key,scene]=location.hash.slice(1).split('-');return key==='b'?['b',scene||'return']:['a',scene||'far'];}
+  for(const b of document.querySelectorAll('[data-version]'))b.onclick=()=>{const key=b.dataset.version,scene=key==='a'?'far':'return';setHash(key,scene);pick(key,scene,true)};
+  for(const b of document.querySelectorAll('[data-rate]'))b.onclick=()=>{rate=Number(b.dataset.rate);v.defaultPlaybackRate=rate;v.playbackRate=rate;markRate()};
+  function markRate(){for(const b of document.querySelectorAll('[data-rate]'))b.setAttribute('aria-pressed',String(Number(b.dataset.rate)===v.playbackRate))}
+  v.addEventListener('ratechange',()=>{rate=v.playbackRate;markRate()});
+  v.addEventListener('loadedmetadata',seekAndPlay);
+  v.addEventListener('timeupdate',()=>{if(!pending&&v.readyState&&versions[version]){const list=versions[version].chapters;let active=list[0][0];for(const [id,t] of list){if(v.currentTime+.01>=t)active=id}
+    for(const b of document.querySelectorAll('[data-scene]'))b.setAttribute('aria-pressed',String(b.dataset.scene===active));}});
+  v.addEventListener('error',()=>{error.textContent='未能加载录像，可尝试直接打开上方录像链接。';});
+  window.addEventListener('hashchange',()=>pick(...fromHash()));
+  pick(...fromHash());
+</script>
+</body></html>
