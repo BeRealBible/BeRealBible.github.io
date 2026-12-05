@@ -169,7 +169,14 @@ async function reopenedLogin(browser){
     assert.equal(calls.filter(c=>c.method===syncRPC).length,0,'syncing preferences and notes is not consent to merge guest reading history');
     failPrefs=true;await syncButton(page,{bad:true});failPrefs=false;
     await control(page,'open').click();
+    const migrationKeys=await page.evaluate(()=>{
+      const d=V25OriginalData,k=['v25-saved-ink-migration-v2:'+d.edition,'v25-notes:'+d.edition+':'+d.sha];
+      const saved=k.map(name=>[name,localStorage.getItem(name)]);for(const key of k)localStorage.removeItem(key);return saved;
+    });
     await changeProfile(page,'enable');
+    assert.deepEqual(await page.evaluate(saved=>saved.map(([k])=>localStorage.getItem(k)),migrationKeys),[null,null],
+      'starting the independent account reading profile must not complete either guest mark migration');
+    await page.evaluate(saved=>{for(const [k,v] of saved)if(v!==null)localStorage.setItem(k,v);},migrationKeys);
     const first=calls.find(c=>c.method===syncRPC);
     assert.deepEqual(first.payload.guest_import,{});assert.deepEqual(first.payload.changes,{});
     assert.equal(await record(page,mark),null,'Guest marks must not leak to Alice');

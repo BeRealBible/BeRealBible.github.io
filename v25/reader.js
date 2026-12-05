@@ -43,10 +43,27 @@
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
   if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
+  // Keep a saved camera; only the physical spread comes from the very same
+  // resolved/clamped location that was loaded by the progressive boot.
+  if(Number.isInteger(window.V25PaperDelivery?.initialSpread))spread=window.V25PaperDelivery.initialSpread;
   if(saved?.page===spread)readingSide=0;
   if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
   if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
+  const delivery=window.V25PaperDelivery;let paperIntent=0;
+  // Older/cancelled network replies must not move the bookmark. Stay on the
+  // current, readable spread until all actual ink used by THIS action is ready.
+  function waitInk(ids,continueAction){
+    if(!delivery||delivery.ready(ids))return false;
+    const ticket=++paperIntent,from=spread;
+    const current=()=>ticket===paperIntent&&from===spread&&!document.hidden;
+    const note=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
+    delivery.ensure(ids).then(()=>{clearTimeout(note);if(current())continueAction();},
+      ()=>{clearTimeout(note);if(current())feedback('书页未能载入，请再试一次');});
+    return true;
+  }
+  window.addEventListener('pagehide',()=>{paperIntent++;});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)paperIntent++;});
   let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
   function warmNeighbour(){
     if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
@@ -69,10 +86,11 @@
     (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
-  const pageJump=window.V25PacketJump.create(stage,{pose:()=>({x,y,scale,...view}),paintLeaf:paintPassingLeaf,
+  const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
     paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
       const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
-      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}});
+      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}};
+  const pageJump=window.V25PacketJump.create(stage,jumpPaint),boundJump=window.V25PacketJump.createBound(stage,jumpPaint);
   const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
   const readingPage=()=>{
     const a=D.pages[spread+1-readingSide],b=D.pages[spread+readingSide];
@@ -101,17 +119,66 @@
     clearTimeout(feedbackTimer);$('gesture-feedback').textContent=text;$('gesture-feedback').classList.remove('idle');
     if(delay)feedbackTimer=setTimeout(()=>$('gesture-feedback').classList.add('idle'),delay);
   }
+  // A book has one case. The presence/absence of a printed thumb notch
+  // at either extreme changes the exposed paper, not the size of its boards.
+  let fullCutWidth=null;
+  function boardLayout(bounds=index.getBounds()){
+    // Convertible PCs can report a coarse primary pointer. A wide desk with
+    // its entire case in shot follows the desk rule, not the phone/pointer rule.
+    const desktopOS=/Windows|Macintosh|CrOS|Linux (x86_64|i[36]86)/i.test(navigator.userAgent);
+    if(view.w<600||(flatTouch&&!(desktopOS&&view.w>=720)&&!(view.w>=960&&view.w>view.h)))return null;
+    if(fullCutWidth===null){
+      const b=window.PaperEdgeIndex.layout(D.books,D.pages.length,(D.pages.length/2)&~1,smoothProfile ? .7 : 1,FIRST_SPREAD).bounds;
+      fullCutWidth=b.leftExtent+b.rightExtent;
+    }
+    const width=960+fullCutWidth+14;
+    const left=bounds.leftExtent+7+(fullCutWidth-bounds.leftExtent-bounds.rightExtent)/2;
+    return {left,width,top:-6,bottom:714};
+  }
+  function boardPose(){
+    const b=boardLayout();if(!b)return null;
+    const ox=x-b.left*scale,oy=y+b.top*scale;
+    return {...b,ox,oy,scale,whole:ox>=-1&&ox+b.width*scale<=view.w+1&&oy>=-1&&y+b.bottom*scale<=view.h+1};
+  }
+  // Keep the original piece of leather in desk coordinates throughout the entire
+  // opened scene. Re-rasterizing a textured child of a page that is sliding
+  // underneath can change corner pixels even when its computed rect is unchanged.
+  const caseNode=$('reference-cover'),caseVolume=$('book-volume'),caseDesk=$('desk-surface');
+  let caseKey='';
+  function syncCase(){
+    if(!controllerReady)return;
+    const b=boardPose();
+    if(!b||stage.hasAttribute('data-v25-opening')){
+      if(caseNode.parentNode!==caseVolume){caseVolume.prepend(caseNode);caseNode.classList.remove('d-desk-case');caseNode.style.removeProperty('--case-transform');caseNode.style.removeProperty('--case-width');caseKey='';}
+      return;
+    }
+    if(caseNode.parentNode!==caseDesk){caseDesk.insertBefore(caseNode,book);caseNode.classList.add('d-desk-case');}
+    // Quantize only rigid case coordinates to device pixels. Paper/ink continues
+    // to move at full precision inside the case.
+    const d=devicePixelRatio||1,q=v=>Math.round(v*d)/d;
+    const key=[q(b.ox),q(b.oy),b.width,b.scale].join(',');
+    if(caseKey===key)return;caseKey=key;
+    caseNode.style.setProperty('--case-width',b.width+'px');
+    caseNode.style.setProperty('--case-transform','translate('+q(b.ox)+'px,'+q(b.oy)+'px) scale('+b.scale+')');
+  }
+  function restoreBoard(prev){
+    const b=prev?.whole&&boardLayout();if(!b)return;
+    scale=prev.scale;x=prev.ox+b.left*scale;y=prev.oy-b.top*scale;
+  }
   function updateIndex(){
     const e=index.update({spread,scale,currentBook:currentBook(),turning:!!fold||!!jumpState});
     book.style.setProperty('--edge-left-extent',e.normalLeftExtent+'px');
     book.style.setProperty('--edge-right-extent',e.normalRightExtent+'px');
+    const b=boardLayout(e);
+    stage.toggleAttribute('data-fixed-binding',!!b);
+    if(b){book.style.setProperty('--desk-cover-left',-b.left+'px');book.style.setProperty('--desk-cover-width',b.width+'px');}
     return e;
   }
   function applyMaterial(material=Material.compute(spread,D.pages.length,D.books,FIRST_SPREAD)){
     for(const side of ['left','right']){
       const depth=material[side+'Depth'];
       // Continuous, uncut paper edges. No repeated grooves or printed strata.
-      $(side+'-paper-edges').innerHTML=window.PaperEdges.render(side,depth);
+      $(side+'-paper-edges').innerHTML=window.PaperEdges.render(side,depth,boardLayout() ? .16 : .85);
     }
   }
   function markSearchInk(){
@@ -179,7 +246,8 @@
     updateIndex();
   }
   function envelope(){
-    const e=index.getBounds();
+    const e=index.getBounds(),b=boardLayout(e);
+    if(b)return {left:-b.left,right:b.width-b.left,bottom:724};
     return {left:-Math.max(16,e.leftExtent),right:960+Math.max(16,e.rightExtent),bottom:724};
   }
   // The cut plate is calibrated against the *actual* grouped thumb index.
@@ -278,7 +346,7 @@
     // A translation moves the mounted paper, its cuts and its ink together.
     // Only scale, selection of the current book or a new spread needs the index repainted.
     if(!panOnly)updateIndex();
-    positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
+    syncCase();positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
   }
   function measureFit(){const e=envelope(),margin=view.w<560?30:120;return Math.min((view.w-margin)/(e.right-e.left),(view.h-(view.w<560?38:120))/e.bottom);}
   function fit(){interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;constrain();transform();save();}
@@ -352,6 +420,7 @@
   }
   function resize(){
     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
+    boundJump.finish(); // A changed viewport invalidates the captured shot; commit its target before reframing.
     if(startPanLayer||startPanKind==='directoryPan')cancelStartPan();
     const reframeOpening=!!opening?.active&&(flatTouch||stage.dataset.v25ForeedgePhase!=null),reframeDirectory=pageJump.activeForeedge;
     if(!reframeOpening)opening?.finish();
@@ -710,12 +779,24 @@
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
     const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
     if(target===spread){feedback(direction>0?'已经到最后一页':'已经到第一页');return false;}
+    if(delivery){
+      const ids=delivery.pagesFor(target);
+      if(!delivery.ready(ids)){
+        if(contact&&gesture){
+          gesture.inkPages=ids;
+          // A lifted or cancelled finger cannot start dragging a late sheet.
+          // Only the eventual committed release may become a normal turn.
+          delivery.ensure(ids).catch(()=>{});
+        }else waitInk(ids,()=>turn(direction,count,source));
+        return false;
+      }
+    }
     const side=direction>0?1:0;
     selection?.suspend();
     const grabY=contact?.grabY??628;
     const animate=!noTurnMotion&&(!flatTouch||smoothTurn)&&!reduceMotion();
     const offerStart=v25&&Math.abs(target-spread)===2;
-    fold={from:spread,target,direction,side,count:Math.abs(target-spread)/2,source,offerStart,
+    fold={board:boardPose(),from:spread,target,direction,side,count:Math.abs(target-spread)/2,source,offerStart,
       radius:contact?.radius??450,grabY,corner:grabY<352?'top':'bottom',vertical:0,
       progress:0,settling:false,animate,original:null};
     if(!animate){stage.dataset.foldState='dragging';return true;}
@@ -763,7 +844,7 @@
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
         adaptRightEdge={spread,w:readingFrame().w,scale,x};
       }
-      constrain();if(landed)preferReadingColumn(landed.id);transform();save();advanceHistory();
+      constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);transform();save();advanceHistory();
     }
     else{if(f.animate){if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);else papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
@@ -796,16 +877,18 @@
   }
   function turn(direction,count=1,source='control'){
     if(jumpState||chapters?.isOpen())return;
+    paperIntent++;
     clearHold();
     if(fold){if(fold.settling&&queuedTurns.length<8)queuedTurns.push([direction,count,source]);return;}
     if(startFold(direction,count,source))settleFold();
   }
   function interrupt(keepSelection=false){
+    paperIntent++;
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
     chapters?.close();
-    const turning=!!jumpState,physical=!!jumpState?.indexJump;jumpState=null;pageJump.cancel();
+    const turning=!!jumpState,physical=!!jumpState?.indexJump;jumpState=null;pageJump.cancel();boundJump.cancel();
     if(turning){if(physical||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';}
     if(fold)finishFold(false);
   }
@@ -816,7 +899,17 @@
     interrupt();adaptRightEdge=null;$('book-picker').close();
     if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
     page=clamp(page,FIRST_SPREAD,LAST_PAGE);
-    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump};
+    const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
+    if(delivery){
+      const ids=[...delivery.pagesFor(target)];
+      // A distant physical jump prints only the packet faces which the
+      // existing riffle model actually exposes. Keep that animation intact.
+      if(target!==spread&&!noTurnMotion&&!reduceMotion()&&!requested?.search&&!destinationKey){
+        const block=Material.transfer(spread,target,D.pages.length,FIRST_SPREAD);
+        for(const l of window.V25PaperBlock.riffle(block,0).layers)ids.push(l.frontPage,l.backPage);
+      }
+      if(waitInk(ids,()=>jump(page,pose,entryId,requested,destinationKey,indexJump)))return;
+    }
     jumpState=transaction;
     const complete=()=>{
       if(jumpState!==transaction)return; // A cancelled/replaced animation cannot move the saved bookmark.
@@ -829,7 +922,7 @@
       // For explicit front matter or unmatched source metadata, keep the
       // existing small-screen page fallback, rather than guessing a line.
       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
-      constrain();preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
+      constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
       searchAnchor=requested?.search?preciseRef:null;
       const location=readingLocation(),row=history?.jump(location,entryId);deskKey=destinationKey||row?.id||null;
       feedback(`${location.bookName} · ${location.ref||'卷首'}`);return openingPose();
@@ -841,12 +934,11 @@
       if(desk){const rank=window.PaperBookDesk.rank;desk.start(rank(destinationKey)>=rank(deskKey)?1:-1,complete);}
       else complete();return;
     }
-    if(target===spread&&!indexJump){complete();return;}
-    // Source/history remain unchanged while the closed book turns. Commit
-    // the chosen location once, behind the completely opaque edge-on book.
+    if(target===spread){complete();return;}
+    // Switch the main-book position once, when the bound paper lands.
+    // The floating reader, search, history and cold opening keep their own paths.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
-    pageJump.start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
-      foreedge:indexJump?()=>{const scene=foreedgeOptions(transaction.from,target,'jump');transaction.prepared=scene.to.pages;return scene;}:null,
+    (indexJump?boundJump:pageJump).start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
       onCancel:()=>{
       if(jumpState!==transaction)return;
       jumpState=null;if(indexJump||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';
@@ -1090,6 +1182,7 @@
   window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
   document.addEventListener('visibilitychange',resetShelfTap);
   function pointerDown(e){
+    paperIntent++;
     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
     const exact=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):null;
@@ -1170,12 +1263,12 @@
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
     // A contact holds one leaf until release. Going past its origin can only
     // flatten that leaf; it cannot silently pick up the opposite page.
-    if(!g.direction){
+    if(!g.direction||(g.inkPages&&!fold&&delivery?.ready(g.inkPages))){
       g.direction=g.edge;
-      if(startFold(g.direction,1,'swipe',g.contact))stage.classList.add('curl-dragging');
+      if(startFold(g.direction,1,'swipe',g.contact)){g.inkPages=null;stage.classList.add('curl-dragging');}
     }
-    if(!fold)return;
     const out=Math.max(0,curlTravel(g,dx,dy));
+    if(!fold){if(g.inkPages)rememberStroke(g,out);return;}
     // A mobile browser may batch a peak and a reversal into the same frame.
     // Read all the samples for intent, but paint just the latest position.
     for(const sample of e.getCoalescedEvents?.()||[]){
@@ -1293,6 +1386,10 @@
     }
     if(g.kind==='swipe'&&fold){
       const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';settleFold(commit);return;
+    }
+    if(g.kind==='swipe'&&g.inkPages){
+      const commit=releaseCurl(g,end);stage.dataset.lastGesture=commit?'swipe-turn':'swipe-return';
+      if(commit)turn(g.direction,1,'swipe');return;
     }
     if(g.kind==='pan'){
       stage.dataset.lastGesture='pan';
@@ -1458,5 +1555,6 @@
   window.addEventListener('pageshow',visibleChanged);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)visibleChanged();});
   controllerReady=true;
+  new MutationObserver(syncCase).observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});syncCase();
   if(!window.V25Account?.usingProfile)save();
 })();

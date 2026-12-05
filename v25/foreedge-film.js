@@ -6,7 +6,7 @@
   const W=480,H=704,PI=Math.PI,clamp=x=>Math.max(0,Math.min(1,x)),mix=(a,b,t)=>a+(b-a)*t;
   const ease=t=>(t=clamp(t),t*t*(3-2*t)), u=(t,a,b)=>ease((t-a)/(b-a));
   const times=k=>k==='jump'?{pull:680,oldFlat:760,side:1830,splitStart:1880,splitEnd:2470,openStart:2530,flat:3720,focus:3810,end:5010}
-    :{pull:0,oldFlat:0,side:1180,splitStart:1180,splitEnd:1470,openStart:1490,flat:2760,focus:2850,end:4050};
+    :{pull:0,oldFlat:0,side:0,splitStart:0,splitEnd:0,openStart:100,flat:1730,focus:1900,end:3030};
   const n=v=>+v.toFixed(6), translate=(x,y)=>'translate('+n(x)+'px,'+n(y)+'px)';
   // Matching transform functions interpolate directly. A decomposed matrix
   // turning edge-on can otherwise grow a paper-sized spike near det=0.
@@ -50,7 +50,26 @@
         scale=Math.min((pose.w-2*g)/(2*W+le+re+18),(pose.h-2*g)/(H+36),1);
       return {x:pose.w/2-(W+(re-le)/2)*scale,y:pose.h/2-(H/2+1)*scale,scale};
     }
+    // Cold opening is not a book jump. The back board and the right-hand
+    // page stay on the table; only the front board and the block fastened to
+    // it rotate, in one sweep. The selected page is the parting plane.
+    function flatModel(ms){
+      const q=u(ms,T.openStart,T.flat),l=q*PI,c=Math.cos(l),s=Math.sin(l);
+      const dl=D*target.leftSheets/total,dr=D-dl,le=target.index.bands.left.width,re=target.index.bands.right.width;
+      // Before the crest we see the cut of this actual number of sheets.
+      // Beyond the crest it settles to the real, fanned reading-edge width.
+      // Do not add the two projections: that overshoots and recoils.
+      const lw=q<=.5?dl*s:mix(dl,le,-c),rw=re*ease(clamp(q/.68));
+      const A={a:c,b:-.056*s,d:dl>0?-lw/dl:-s,e:0},B={a:1,b:0,d:dr>0?-rw/dr:0,e:0};
+      const pt=(m,x,z,y=0)=>[W+m.a*x+m.d*z,y+m.b*x+m.e*z];
+      const end=wide(target),r=cold||{x:pose.w/2-93,y:pose.h/2-135,w:186,h:270},z=r.w/(W+16);
+      // Exactly the cold front face, including its seven-pixel case lip.
+      const start={x:r.x-(W-8)*z,y:r.y+6*z,scale:z};
+      const cam=cameraMix(start,end,ease(clamp((q-.20)/.80)),pose.w,pose.h);
+      return {ms,f:target,q,l,r:0,A,B,dl,dr,lw,rw,le,re,pt,cam,ratio:dl/D,whole:false,phase:'target'};
+    }
     function model(ms){
+      if(!isJump)return flatModel(ms);
       let l,r,f,ratio,whole=false,phase='opening';
       if(isJump&&ms<T.side){
         const q=u(ms,T.oldFlat,T.side);l=PI*(1-.5*q);r=PI*.5*q;f=source;phase='source';ratio=source.leftSheets/total;
@@ -192,6 +211,7 @@
       add(book.querySelector('.gutter'),g=>({opacity:g.whole?0:u(flat(g),.26,.91)}),'gutter');
     }
     function setup(){
+      if(!isJump){setupFlat();return;}
       // The back boards and the cut across the top of each page block make
       // them solids even viewed at grazing angles. Two cover plies sit OUTSIDE D.
       for(const left of [false,true]){
@@ -242,7 +262,80 @@
       const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
       surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl+3,-6),1));
     }
-    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
+    function setupFlat(){
+      // Native target paper, frontispieces, note ink and the *actual* index
+      // wings stay mounted, at reading resolution, through the final focus.
+      // No screenshot of the spread, no atlas resampling, no pocket handoff.
+      const on={transform:'none',opacity:1},off={transform:'none',opacity:0};
+      function live(selector,tag,get){
+        const el=book.querySelector(selector);if(!el)throw Error('missing '+tag);
+        liveNodes.push({el,get,tag});
+      }
+      for(const left of [true,false]){
+        const side=left?'left':'right';
+        if(!target.svg(left?0:1))throw Error('missing target page');
+        live('#'+side+'-half','live-'+side,g=>{
+          if(!g.q)return off;if(!left||g.q===1)return on;
+          return projected(g.A,g.pt(g.A,W,0),-1);
+        });
+        live(left?'.v25-front-binding':'#reference-cover','binding-'+side,g=>{
+          if(g.q===1)return on;
+          if(!left)return {transform:wall((W+g.rw+7)/(W+g.re+7),0,0,0),opacity:g.q>0?1:0};
+          // Before the paper faces the reader it is covered by the leather
+          // above it. Its underside begins to show past the vertical.
+          // Hidden edges must still have the right transform: interpolating
+          // from "none" (a full-width board) ghosts its outline at the crest.
+          const outerX=W+Math.min(0,g.A.a)*(W+7)-g.lw,outerY=g.A.b*(W+7);
+          return {transform:wall((W-outerX)/(W+g.le+7),-outerY/(W+g.le+7),outerX+g.le+7,outerY),opacity:g.A.a<0?1:0};
+        });
+        live('.edge-index__leaf[data-side="'+side+'"]','native-index-'+side,g=>{
+          if(!left){
+            // Slide the paper mask, not the lettering. The stationary rear
+            // tabs are legible and remain registered wherever they emerge.
+            return {transform:'none',opacity:g.q>0?1:0,
+              clipPath:'inset(-2px '+n(-g.rw-0.01)+'px -2px 960px)'};
+          }
+          if(!g.q)return off;if(g.q===1)return on;
+          const edge=W+g.A.a*W,ax=g.lw/g.le;
+          return {transform:wall(ax,0,edge,g.A.b*W),opacity:ax>.00001?1:0};
+        });
+      }
+      live('.gutter','gutter',g=>({opacity:u(g.q,.52,.95)}));
+      // The visible cut along the head and foot physically connects the cover
+      // to the parting plane while a thick block stands on its hinge.
+      for(const y of [0,H]){
+        const head=put(make(),'v25-fe-head',W,D);backWorld.append(head);
+        surface(head,g=>{const [x,yy]=g.pt(g.A,0,0,y);
+          return {transform:mat(g.A.a,g.A.b,-g.lw/D,0,x,yy),opacity:g.dl>0&&g.q>.001&&g.q<.999?1:0};});
+      }
+      const shadow=put(make(),'v25-fe-contact',1,H);
+      shadow.style.background='linear-gradient(to right,#3d3027,transparent)';
+      surface(shadow,g=>{
+        const x=W+Math.max(0,g.A.a)*W,width=Math.min(46*Math.sin(g.l),2*W-x);
+        return {transform:wall(width,0,x,0),opacity:.13*Math.sin(g.l)};
+      });
+      const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
+      surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
+    }
+    // On a phone a saved, close reading pose can be ten times the on-table
+    // size. Never ask the GPU to rasterise *both full leaves* at that future
+    // density, while they still occupy a few inches in the viewport.
+    const adaptiveLens=!isJump&&pose.scale>wide(target).scale*1.55&&
+      (wnd.matchMedia('(pointer:coarse)').matches||/Android/i.test(wnd.navigator.userAgent));
+    const lensStops=[];
+    if(adaptiveLens){
+      // Split the focus track into equal optical stops, not equal screen times.
+      // Only 5 compositor tracks replace one another, always on the same clock.
+      for(let i=0;i<=5;i++){
+        let lo=0,hi=1;for(let j=0;j<20;j++){const m=(lo+hi)/2;if(ease(m)<i/5)lo=m;else hi=m;}
+        lensStops.push(i===0?T.focus:i===5?T.end:T.focus+(T.end-T.focus)*(lo+hi)/2);
+      }
+    }
+    const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end,...lensStops]);
+    if(!isJump){
+      const crest=(T.openStart+T.flat)/2;
+      for(const d of [-.02,0,.02])samples.add(crest+d);
+    }
     for(let x=32;x<T.end;x+=32)samples.add(x);
     // Retain exact states at every book/cover handoff. The small transition
     // window is sub-frame rather than cross-dissolving ink on unequal pages.
@@ -259,16 +352,31 @@
       return a;
     }
     let statesNow=[];
-    function syncBook(){
-      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing),density=Math.max(reading.scale,full.scale);
+    function syncBook(at=bookTrack?.currentTime||0){
+      const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing);
+      let density=Math.max(reading.scale,full.scale),states=statesNow;
+      if(adaptiveLens){
+        // Do not even put far-future magnifications on the current native
+        // track: engines can allocate tiles based on its largest keyframe.
+        const range=lensStops.findIndex(t=>t>at+.01);
+        const end=range<0?T.end:lensStops[range],start=range<0?lensStops.at(-2):range?lensStops[range-1]:0;
+        // Small overlap means a late main-thread cue cannot produce a
+        // one-frame hold and jump at the bucket boundary under load.
+        states=statesNow.filter(g=>g.ms>=start-.01&&g.ms<=end+120);
+        const far=ease(clamp((end-T.focus)/(T.end-T.focus)));
+        density=start===0?Math.max(statesNow[0].cam.scale,full.scale):Math.max(full.scale,full.scale*Math.pow(reading.scale/full.scale,far));
+      }
       book.style.setProperty('--v25-fe-density',density);stage.dataset.v25FeCamera='';
-      const k=thin(statesNow.map(g=>{
+      const k=thin(states.map(g=>{
         const ms=g.ms;
         let p=g.cam;
         if(isJump&&!committed&&ms<T.pull)p=cameraMix(reading,full,u(ms,0,T.pull),w,h);
         if(committed&&ms>T.focus)p=cameraMix(full,reading,u(ms,T.focus,T.end),w,h);
         return {offset:ms/T.end,transform:cameraTransform(p,density)};
       }));
+      // Fill either side with that segment's endpoint, not WAAPI's implicit
+      // underlying transform. A late cue simply catches up on the same clock.
+      if(adaptiveLens){if(k[0].offset>0)k.unshift({...k[0],offset:0});if(k.at(-1).offset<1)k.push({...k.at(-1),offset:1});}
       // Reuse a single native track while the destination is installed under
       // the opaque closed book. Never cancel the actual source reading pose
       // until a replacement transform is ready.
@@ -333,10 +441,21 @@
       // Old and new wings first become identical behind the opaque, intact
       // fore-edge here. Install the already prepared destination now: the
       // whole side-view interval remains available for its native paint.
-      cue(T.side,'edge',()=>{phase('edge');if(isJump)commit();});
-      if(isJump)cue(T.splitStart,'split',()=>phase('split'));
+      if(isJump){
+        cue(T.side,'edge',()=>{phase('edge');commit();});
+        cue(T.splitStart,'split',()=>phase('split'));
+      }else cue(T.flat,'flat',()=>{
+        phase('flat');
+        // After contact these are ordinary stationary pages. Release the
+        // two transform layers before the camera advances to larger tiles.
+        if(adaptiveLens)for(const p of liveNodes)if(p.tag==='live-left'||p.tag==='live-right')p.track?.cancel();
+      });
       cue(T.openStart,'open',()=>{commit();phase('unfold');});
-      cue(T.focus,'focus',()=>phase('focus'));cue(T.end,'end',finish);
+      cue(T.focus,'focus',()=>{if(adaptiveLens)syncBook(Math.max(T.focus,bookTrack.currentTime||0));phase('focus');});
+      if(adaptiveLens)for(const [i,t] of lensStops.entries())if(i>0&&t<T.end){
+        cue(t,'density-'+i,()=>syncBook(Math.max(t,bookTrack.currentTime||0)));
+      }
+      cue(T.end,'end',finish);
       stage.append(under,outer);phase(isJump?'withdraw':'cover');ready=true;
       if(!isJump)o.handoff?.();
       const launch=()=>{

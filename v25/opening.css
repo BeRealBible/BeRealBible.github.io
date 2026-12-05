@@ -1,3 +1,24 @@
+/* D, desk at rest. Use the book's own mounted leather, not a painted frame in the
+   turn bitmap. Its paper-coordinate origin may change; its desk rect does not.
+   The separate closed/hinged binding remains untouched during the intro. */
+.paper-immersive #stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover{
+  display:block;visibility:visible;left:var(--desk-cover-left);width:var(--desk-cover-width);right:auto;top:-6px;bottom:-10px;
+  border:1px solid #30241c;border-radius:8px;box-sizing:border-box;
+}
+#stage[data-fixed-binding]:not([data-v25-opening]) .v25-front-binding{display:none}
+#stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover::before{
+  content:"";position:absolute;inset:4px;border-radius:4px;background:linear-gradient(160deg,#e1d4bc,#d9c8ad);
+}
+.paper-immersive #stage[data-fixed-binding]:not([data-v25-opening]) #desk-surface>#reference-cover.d-desk-case{
+  left:0;top:0;bottom:auto;right:auto;width:var(--case-width);height:720px;
+  transform-origin:0 0;transform:var(--case-transform);pointer-events:none;
+}
+#stage[data-fixed-binding]:not([data-v25-opening]) #book{
+  clip-path:inset(-2px calc(964px - var(--desk-cover-width) - var(--desk-cover-left)) -6px calc(4px + var(--desk-cover-left)) round 3px);
+}
+#stage.v25-fixed-turn #book :is(.left-half,.right-half,.gutter,#edge-index-host){visibility:hidden}
+#stage.v25-fixed-turn .v25-cut-shot{background:none!important}
+#stage.v25-fixed-turn .v25-cut-world .d-foot{position:absolute;top:0;z-index:0;clip-path:inset(703px 0 -7px 0)}
 /* These two leather faces belong to the real book and remain when it is open. */
 .paper-immersive #reference-cover{
   left:480px;border-left:0;border-radius:0 9px 9px 0;

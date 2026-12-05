@@ -200,5 +200,5 @@
     return {update,getBounds:()=>({...geometry.bounds}),getNormalBounds:()=>({leftExtent:geometry.bounds.normalLeftExtent,rightExtent:geometry.bounds.normalRightExtent}),
       cutForBook,destroy,element:root};
   }
-  return {constants,GROUPS,carrierSheet,sideOf,rectanglesOverlap,layout,create};
+  return {constants,GROUPS,carrierSheet,sideOf,rectanglesOverlap,layout,create,paintFace};
 });
