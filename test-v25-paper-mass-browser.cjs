@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Photograph the presented screen, then the SAME held frame with one airborne
 // group omitted at a time. Two independently angled groups must each affect
 // real pixels; drawing parallel stripe decals on a single rigid slab fails.
@@ -23,9 +26,9 @@ function probes(){
     api.drawRiffle=(c,plan,state,paint,...detail)=>draw(c,plan,window.hideGroup==null?state:
       {...state,layers:state.layers.filter(l=>l.index!==window.hideGroup)},paint,...detail);
   });
-  watch('V25Opening',api=>{const fn=api.play;api.play=o=>{window.block=o.block;window.film=clock();return window.film.use(()=>fn(o));};});
+  watch('V25Opening',api=>{const fn=api.play;api.play=o=>{o={...o,foreedge:null};window.block=o.block;window.film=clock();return window.film.use(()=>fn(o));};});
   watch('V25PacketJump',api=>{const fn=api.create;api.create=(...args)=>{const ctrl=fn(...args),start=ctrl.start;
-    ctrl.start=o=>{window.block=o.block;window.lastCut=-1;window.film=clock();return window.film.use(()=>start(o));};return ctrl;};});
+    ctrl.start=o=>{o={...o,foreedge:null};window.block=o.block;window.lastCut=-1;window.film=clock();return window.film.use(()=>start(o));};return ctrl;};});
 }
 function difference(a,b){
   const A=PNG.sync.read(a),B=PNG.sync.read(b);assert.deepEqual([A.width,A.height],[B.width,B.height]);

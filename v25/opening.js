@@ -470,13 +470,65 @@
     return {finish,get active(){return active;},reframe(next){if(active){
       try{const resized=next.w!==pose.w||next.h!==pose.h;pose=next;density=undefined;if(resized)size();draw();}catch{finish();}}}};
   }
+  // The same physical camera is used at boot and on an explicit directory
+  // choice. Input is managed here, outside the renderer: no stale paper may
+  // keep an Escape/touch listener or mutate the reader after a replacement.
+  function playForeedge(options){
+    const {kind,stage}=options,doc=stage.ownerDocument,win=doc.defaultView;
+    const motion=win.matchMedia('(prefers-reduced-motion: reduce)'),boot=kind==='opening';
+    if(!win.V25ForeedgeFilm?.play||motion.matches||doc.hidden)return;
+    let ctrl,ended=false;
+    const capture={capture:true,passive:false};
+    function unbind(){
+      if(ended)return;ended=true;
+      for(const n of ['pointerdown','wheel','keydown'])win.removeEventListener(n,input,true);
+      win.removeEventListener('pagehide',hide);doc.removeEventListener('visibilitychange',visibility);
+      motion.removeEventListener?.('change',reduce);
+    }
+    function finish(){if(!ended)try{ctrl?.finish();}finally{unbind();}}
+    function cancel(){if(!ended)try{ctrl?.cancel();}finally{unbind();}}
+    function hide(){if(boot)finish();else cancel();}
+    function visibility(){if(doc.hidden)hide();}
+    function reduce(){if(motion.matches)finish();}
+    function input(e){
+      if(e.type==='keydown'){
+        if(!boot){
+          if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel();}
+          else if(!e.altKey&&!e.metaKey&&!e.ctrlKey&&e.target?.nodeType&&stage.contains(e.target)&&
+            ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)){
+            // Even after the midpoint commit the camera still owns the book.
+            // Consume the skip instead of starting a new single-page turn under it.
+            e.preventDefault();e.stopImmediatePropagation();finish();
+          }
+        }else finish();
+        return;
+      }
+      if(!e.target?.nodeType||!stage.contains(e.target)){if(boot)finish();return;}
+      // A skip with the first finger cannot start a pan/pinch on the
+      // newly exposed page with the second finger of this same gesture.
+      win.V25OpeningCover?.holdTouch?.(e);
+      if(e.cancelable)e.preventDefault();e.stopImmediatePropagation();finish();
+    }
+    try{
+      ctrl=win.V25ForeedgeFilm.play({...options,onCancel:()=>{unbind();options.onCancel?.();},onDone:()=>{unbind();options.onDone?.();}});
+      if(!ctrl||ended||!ctrl.active)return;
+      for(const n of ['pointerdown','wheel','keydown'])win.addEventListener(n,input,capture);
+      win.addEventListener('pagehide',hide);doc.addEventListener('visibilitychange',visibility);motion.addEventListener?.('change',reduce);
+      return {finish,cancel,get active(){return !ended&&ctrl.active;},reframe(next){if(!ended)ctrl.reframe?.(next);}};
+    }catch{unbind();try{ctrl?.cancel();}catch{}return;}
+  }
   const started=new WeakSet();
-  function play({stage,book,pose,layoutZoom=false,mobile=layoutZoom,paintFace,paintLeaf,block}){
+  function play({stage,book,pose,layoutZoom=false,mobile=layoutZoom,paintFace,paintLeaf,block,foreedge}){
     const doc=stage.ownerDocument,win=doc.defaultView;
     if(started.has(doc)||!stage.clientWidth||!stage.clientHeight||!(pose.scale>0))return;
     started.add(doc);
     const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
     if(doc.hidden||motion.matches)return;
+    // When this edition asks for a split-block opening, never bring the old
+    // page fan back (not even with ?motion=full or missing optional assets).
+    if(foreedge){
+      try{return playForeedge({...foreedge(),kind:'opening',stage,book,pose});}catch{return;}
+    }
     if(mobile){
       // The physical opening is the regular reader, not an optional movie.
       // An older engine falls back to the same choreography, never a swipe.
@@ -653,5 +705,5 @@
       render(elapsed);
     }};
   }
-  return {play,shot,paperOutline,drawMarks,DURATION,MOBILE_DURATION,PAPER_FLAT};
+  return {play,playForeedge,shot,paperOutline,drawMarks,DURATION,MOBILE_DURATION,PAPER_FLAT};
 });

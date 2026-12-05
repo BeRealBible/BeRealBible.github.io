@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // npm install playwright; npx playwright install chromium
 // Optional: PLAYWRIGHT_MODULE, BROWSER_EXE, OPENING_FRAMES, OPENING_ASSET_ROOT (APK web tree), TEST_OFFLINE, or a V25 URL.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
@@ -104,7 +107,12 @@ async function main(){
       if(process.env.OPENING_ASSET_ROOT)assert.equal(await page.evaluate(()=>window.PAPER_ANDROID===true),true,'test actual Android assets, not web-only sources');
       assert.equal(await page.locator(opening).count(),0,'reduced motion starts at real spread');
       await page.addInitScript(()=>{
-        // Time the real (non-mocked) animation separately from the visual samples.
+        // Do not replace a more specific synthetic clock if it was installed first.
+        if(!Object.getOwnPropertyDescriptor(window,'V25Opening'))Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
+          Object.defineProperty(window,'V25Opening',{value:api,configurable:true});const play=api.play;
+          api.play=o=>play({...o,foreedge:null});
+        }});
+        // Time the real (non-mocked) legacy animation separately from its visual samples.
         const frames=window.realOpeningFrames=[];
         function frame(t){
           const running=document.querySelector('#stage[data-v25-opening]');
@@ -154,7 +162,7 @@ async function main(){
         Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
           Object.defineProperty(window,'V25Opening',{value:api,configurable:true});
           const play=api.play,raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame;
-          api.play=opts=>{
+          api.play=opts=>{opts={...opts,foreedge:null};
             const selectors=['#left-paper>svg','#right-paper>svg'];
             const svg=selectors.map(sel=>opts.book.querySelector(sel));
             const marks=svg.map(node=>node.querySelector('.paper-ink-mark--saved'));

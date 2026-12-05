@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Test actual compositor PNGs / a real-clock screencast, not hidden SVG boxes.
 // OPENING_ASSET_ROOT may point to the reader extracted from the signed APK.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
@@ -20,7 +23,7 @@ async function fixture(b,width,height,dpr,mode){
     window.mode=mode;
     Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
       Object.defineProperty(window,'V25Opening',{value:api});const real=api.play;
-      api.play=opts=>{
+      api.play=opts=>{opts={...opts,foreedge:null};
         const q=window.probe={pose:opts.pose,painted:[],mode:window.mode},paint=opts.paintFace;
         opts.paintFace=(c,side,d,marks)=>{q.painted.push(side);return paint(c,side,d,marks);};
         const raf=window.requestAnimationFrame,caf=window.cancelAnimationFrame;

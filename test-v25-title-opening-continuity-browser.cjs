@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Photograph the presented scene (not SVG fill attributes). Hold only the
 // opening's private RAF; Chrome still paints and composites every photograph.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -8,7 +11,7 @@ const origin='https://title-paper.test',base=process.argv[2]||origin+'/',mime={'
 function clock(){
   Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
     Object.defineProperty(window,'V25Opening',{configurable:true,writable:true,value:api});
-    const original=api.play;api.play=function(o){
+    const original=api.play;api.play=function(o){o={...o,foreedge:null};
       const q=new Map(),raf=requestAnimationFrame,caf=cancelAnimationFrame;let last=0,id=0;
       function owned(fn){window.requestAnimationFrame=cb=>(q.set(--id,cb),id);
         window.cancelAnimationFrame=n=>n<0?q.delete(n):caf.call(window,n);

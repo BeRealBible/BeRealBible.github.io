@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Black-box release checks. The image run uses real clocks, except that the
 // first data response is gated until the *actual loading cover* is captured.
 // The independent performance run never waits for screenshots or data.
@@ -9,7 +12,7 @@ function probe(){
  const p=window.P={empty:localStorage.length===0,states:[],faces:[],leaves:[]};
  Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
    Object.defineProperty(window,'V25Opening',{value:api});const old=api.play;
-   api.play=function(o){
+   api.play=function(o){o={...o,foreedge:null};
     p.at=performance.now();p.o=o;p.plan={sheets:o.block.movingSheets,pose:o.pose,duration:api.MOBILE_DURATION};
     for(const [k,a] of [['paintFace',p.faces],['paintLeaf',p.leaves]]){
      const f=o[k];o[k]=function(...args){a.push(args[1]);return f.apply(this,args);};}

@@ -26,7 +26,7 @@
   function create(stage,{pose,paint,paintLeaf=paint}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     const fixedTouch=stage.dataset?.paperPaint==='flat-touch'&&new URLSearchParams(win.location?.search||'').get('motion')!=='full';
-    let stop=null;
+    let stop=null,physical=null;
     // Touch: match cut between the two real reading positions. The ONLY moving
     // surface is a narrow fore-edge at the margin, not a book-sized screenshot,
     // transformed SVG or mask over the text. The directory still owns its
@@ -79,8 +79,24 @@
         track(tucked,lifted,180,land);
       }catch{skip();}
     }
-    function start({block,onFinish,onCancel}){
+    function start({block,onFinish,onCancel,foreedge}){
       stop?.();const {from,to,direction:dir}=block;
+      // An explicit directory selection is a block transition, even when
+      // two chapter headings happen to share a spread (zero moving stock).
+      // Other navigation continues to use its previously chosen presentation.
+      if(foreedge){
+        if(stage.ownerDocument.hidden){onCancel();return;}
+        let committed=false,done=false,film;
+        function commit(){if(!done&&!committed){committed=true;return onFinish();}}
+        function cleanup(){if(done)return;done=true;if(stop===abort)stop=null;if(physical===film)physical=null;}
+        function abort(){film?.cancel();if(!done){cleanup();if(!committed)onCancel();}}
+        try{
+          film=win.V25Opening?.playForeedge?.({...foreedge(),kind:'jump',stage,block,onCommit:commit,
+            onCancel:()=>{if(done)return;cleanup();if(!committed)onCancel();},onDone:cleanup});
+          if(film?.active&&!done){physical=film;stop=abort;return;}
+        }catch{/* No partial imitation: an unsupported renderer goes straight to readable ink. */}
+        if(!done){commit();cleanup();}return;
+      }
       if(!dir){onFinish();return;}
       if(fixedTouch){
         edgeJump(dir,onFinish,onCancel);return;
@@ -184,7 +200,7 @@
         frame=win.requestAnimationFrame(step);
       }catch{skip();}
     }
-    return {start,cancel:()=>stop?.(),fixedTouch};
+    return {start,cancel:()=>stop?.(),get activeForeedge(){return !!physical?.active;},reframe:p=>physical?.reframe(p),fixedTouch};
   }
   return {create};
 });

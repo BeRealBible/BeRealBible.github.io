@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Fresh guest, the actual web boot and actual presented pixels. Hold only
 // the opening's private RAF so its cover/flat/reading frames are repeatable.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -9,7 +12,7 @@ const near=(a,b,e=.01)=>assert.ok(Math.abs(a-b)<e,`${a} != ${b}`);
 function watchFilm(){
   Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
     Object.defineProperty(window,'V25Opening',{value:api,configurable:true,writable:true});
-    const play=api.play;api.play=opts=>{
+    const play=api.play;api.play=opts=>{opts={...opts,foreedge:null};
       const q=window.testFilm={block:opts.block,pose:opts.pose,intermediate:[],air:0,activeFrames:0,flat:api.PAPER_FLAT};
       const B=window.V25PaperBlock,sample=B.riffle;B.riffle=function(...args){const f=sample(...args);
         q.air=Math.max(q.air,f.layers.filter(l=>l.p>0&&l.p<1).length);return f;};

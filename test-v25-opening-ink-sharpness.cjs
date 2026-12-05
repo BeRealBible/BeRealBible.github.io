@@ -1,4 +1,7 @@
 'use strict';
+// Compatibility fixture for the retired multi-leaf opening/packet renderer.
+// It explicitly calls the retained legacy API; this is NOT evidence for the
+// current website's front → indexed fore-edge → target spread presentation.
 // Compare actual, device-pixel Chromium screenshots with the same mounted
 // selectable text at exactly the same projected pose. Neither an element's
 // visibility nor the dimensions of its backing canvas prove legibility.
@@ -45,7 +48,7 @@ function registered(a,b,r){
     localStorage.setItem('paper:v25:first-guide:1','seen');
     Object.defineProperty(window,'V25Opening',{configurable:true,set(api){
       Object.defineProperty(window,'V25Opening',{value:api});const play=api.play;
-      api.play=opts=>{
+      api.play=opts=>{opts={...opts,foreedge:null};
         const q=window.inkProbe={pose:opts.pose,faces:[],leaves:[]};
         const origRAF=requestAnimationFrame,origCAF=cancelAnimationFrame;let clock=0,frame;
         const isolate=fn=>{window.requestAnimationFrame=cb=>(frame=cb,-88);window.cancelAnimationFrame=id=>id===-88?(frame=null):origCAF.call(window,id);

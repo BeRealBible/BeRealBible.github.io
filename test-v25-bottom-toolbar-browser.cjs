@@ -77,6 +77,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','GEN.1:1');url.s
         if(mouse)await page.mouse.click(8,12);else await page.touchscreen.tap(8,12);
         await shown();
         if(mouse){await page.mouse.move(200,80);await page.waitForTimeout(600);assert.equal(await visible(),'visible');}
+        else await page.waitForTimeout(380); // two independent single taps, not the new show-only double tap
         if(mouse)await page.mouse.click(8,12);else await page.touchscreen.tap(8,12);
         await hidden();
         await page.setViewportSize({width,height});
