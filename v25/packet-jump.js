@@ -215,6 +215,48 @@
   function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     let stop=null,landImmediately=null;
+    // Once the stock lands, move the mounted vector ink and its own leather
+    // together. Don't stretch the bitmap of the turn across the reading shot.
+    // Nothing here writes the bookmark: complete() alone owns the final pose.
+    function focusFrom(a,b){
+      const doc=stage.ownerDocument,book=doc.getElementById('book'),{w,h}=b;
+      const media=win.matchMedia('(prefers-reduced-motion: reduce)');
+      if(a.board?.whole||media.matches||!book?.animate||w<=0||h<=0)return;
+      const k=Math.sqrt(a.scale*b.scale),dx=((w/2-a.x)/a.scale-(w/2-b.x)/b.scale)*k,
+        dy=((h/2-a.y)/a.scale-(h/2-b.y)/b.scale)*k,stops=Math.abs(Math.log2(a.scale/b.scale));
+      if(Math.hypot(dx,dy)+stops*Math.max(w,h)<1)return;
+      // A short reframe gets the rhythm of a column change; roughly one
+      // screen of travel gets the opening's 1130ms. Ease longer camera moves.
+      const ms=Math.round(Math.min(1680,830+300*Math.hypot(dx/w,dy/h,stops)));
+      const stageBox=stage.getBoundingClientRect(),caseNode=doc.getElementById('reference-cover'),
+        parts=caseNode?.parentNode===book.parentNode?[book,caseNode]:[book],tracks=[];
+      function done(){
+        for(const track of tracks){track.onfinish=null;track.cancel();}
+        media.removeEventListener?.('change',done);win.removeEventListener('pagehide',done);
+        doc.removeEventListener('visibilitychange',visibility);
+        win.removeEventListener('pointerdown',input,true);win.removeEventListener('keydown',input,true);
+        if(stop===done){stop=null;landImmediately=null;}
+      }
+      function visibility(){if(doc.hidden)done();}
+      function input(e){if(e.type==='keydown'?e.key==='Escape':stage.contains(e.target))done();}
+      try{
+        for(const el of parts){
+          const box=el.getBoundingClientRect(),bx=box.left-stageBox.left,by=box.top-stageBox.top;
+          const rest=win.getComputedStyle(el).transform,prefix=rest==='none'?'':rest+' ';
+          const keys=Array.from({length:25},(_,i)=>{
+            const t=i/24,c=camera(a,b,ease(t),w,h),r=c.scale/b.scale;
+            const tx=(c.x-b.x+(r-1)*(bx-b.x))/b.scale,ty=(c.y-b.y+(r-1)*(by-b.y))/b.scale;
+            return {offset:t,transform:prefix+'translate('+tx+'px,'+ty+'px) scale('+r+')'};
+          });
+          const anim=el.animate(keys,{duration:ms,fill:'both',easing:'linear'});
+          anim.id='v25-directory-focus';tracks.push(anim);
+        }
+        tracks[0].onfinish=done;stop=landImmediately=done;
+        media.addEventListener?.('change',done);win.addEventListener('pagehide',done);
+        doc.addEventListener('visibilitychange',visibility);
+        win.addEventListener('pointerdown',input,true);win.addEventListener('keydown',input,true);
+      }catch{done();} // Old WebViews still land on their real, committed verse.
+    }
     function start({block,onFinish,onCancel}){
       stop?.();const {from,to,direction:dir}=block;
       if(!dir){onFinish();return;}
@@ -415,11 +457,11 @@
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
       const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
-      const pull=!board&&needsRoom?170:0,land=pull+stockTurn,settle=board?.whole?0:230,
+      const pull=!board&&needsRoom?170:0,land=pull+stockTurn,
         dpr=board?Math.min(win.devicePixelRatio||1,2,Math.max(1,Math.sqrt(5000000/(w*h)))):Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
       view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
-      let c,frame,t=0,previous=null,next=0,committed=false,ended=false,lastCamera;
+      let c,frame,t=0,previous=null,next=0,committed=false,ended=false;
       const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
       function release(){
         if(ended)return;ended=true;if(stop===cancel){stop=null;landImmediately=null;}
@@ -463,7 +505,7 @@
           const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p,!!board);
           B.turn(c,g,(ctx,back,lo,hi)=>print(ctx,back,l,lo,hi));movingCut(g,l,axis);
         }
-        shell.style.opacity=board?"1":String(Math.min(1,t/75,Math.max(0,(land+settle-t)/100)));
+        shell.style.opacity=board?"1":String(Math.min(1,t/75));
       }
       function step(now){
         if(ended)return;
@@ -478,11 +520,11 @@
               // Position the vector reader underneath the still-opaque wide
               // shot. Its actual final camera, not an estimated anchor, is
               // the endpoint. No later frame may write history or a bookmark.
-              committed=true;onFinish();if(ended)return;lastCamera=pose();if(board&&!board.whole&&lastCamera.board)clipToCase(lastCamera.board);
+              committed=true;onFinish();if(ended)return;
+              const lastCamera=pose(),landed=shot(to);release();focusFrom(landed,lastCamera);return;
             }
-            if(t>=land+settle){release();return;}
             const p=ease((t-pull)/stockTurn),wide=shot(mix(from,to,p));
-            const cam=committed?camera(wide,lastCamera,ease((t-land)/settle),w,h):pull?camera(a,wide,ease(t/pull),w,h):wide;
+            const cam=pull?camera(a,wide,ease(t/pull),w,h):wide;
             draw(cam,p);
           }
           frame=win.requestAnimationFrame(step);
@@ -497,7 +539,7 @@
         frame=win.requestAnimationFrame(step);
       }catch{skip();}
     }
-    return {start,cancel:()=>stop?.(),finish:()=>landImmediately?.()};
+    return {start,focusInPlace(commit){const a=pose();commit();focusFrom(a,pose());},cancel:()=>stop?.(),finish:()=>landImmediately?.()};
   }
   return create;})();
   return {create,createBound};

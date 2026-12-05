@@ -314,7 +314,27 @@
         const x=W+Math.max(0,g.A.a)*W,width=Math.min(46*Math.sin(g.l),2*W-x);
         return {transform:wall(width,0,x,0),opacity:.13*Math.sin(g.l)};
       });
-      const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
+      // The front board has a real section: a sheet of leather/card is not
+      // invisible when its printed face turns edge-on. Project its three
+      // cut faces from the SAME outside corners as the cover art. This rim
+      // belongs at depth dl, behind the cut of the moving leaves, not around
+      // the moving page or around the stationary rear board.
+      const boardGauge=6,caseW=W+16,caseH=H+16;
+      for(const edge of ['fore','head','foot']){
+        const upright=edge==='fore',rim=put(make(),'v25-fe-board-edge',upright?1:caseW,upright?caseH:1);
+        rim.style.backgroundColor=edge==='head'?'#49382c':'#35261e';
+        rim.dataset.caseEdge=edge;
+        surface(rim,g=>{
+          // Thickness projects on the board normal (not the page fan).
+          // At contact it is zero: only the native bound book remains.
+          const thickness=boardGauge*Math.sin(g.l);
+          const [x,y]=g.pt(g.A,upright?W+8:-8,g.dl,edge==='foot'?H+10:-6);
+          return {transform:upright?wall(thickness,0,x-thickness,y):
+            mat(g.A.a,g.A.b,thickness,0,x-thickness,y),
+            opacity:thickness>.001?1:0};
+        });
+      }
+      const front=o.frontArt?put(o.frontArt,'',W+16,H+16):raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
       surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
     }
     // On a phone a saved, close reading pose can be ten times the on-table

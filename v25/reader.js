@@ -934,7 +934,7 @@
       if(desk){const rank=window.PaperBookDesk.rank;desk.start(rank(destinationKey)>=rank(deskKey)?1:-1,complete);}
       else complete();return;
     }
-    if(target===spread){complete();return;}
+    if(target===spread){if(indexJump)boundJump.focusInPlace(complete);else complete();return;}
     // Switch the main-book position once, when the bound paper lands.
     // The floating reader, search, history and cold opening keep their own paths.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
