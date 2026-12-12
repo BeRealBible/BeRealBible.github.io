@@ -40,7 +40,7 @@
     function render(id){
       const seq=order();step=seq.includes(id)?id:seq.at(-1);
       const i=seq.indexOf(step),[title,copy,draw]=steps[step];
-      const combined=step==='history'&&root.hasAttribute('data-phone-finder');
+      const combined=step==='history'&&(root.hasAttribute('data-phone-finder')||root.hasAttribute('data-pc-finder'));
       root.dataset.guideStep=step;$('small').textContent=(i+1)+' / '+seq.length;
       $('strong').textContent=combined?'底栏：目录与搜索、历史':title;
       $('p').textContent=combined?'轻点纸页留白唤出底栏。点「目录」选书卷，也可直接输入经文坐标或关键词。清空输入就回到目录。「历史」找回读过的章。':copy;

@@ -83,15 +83,14 @@ async function run(browser,width,height,touch,wide){
 
     // Open the same screen-sized locator at different physical book scales.
     const input=$('#vf-input'),finder=$('#verse-finder');
-    const joined=touch;
-    const open=async()=>{await chrome();await activate($('#reading-history').getByRole('button',{name:joined?'目录与搜索':'定位搜索框',exact:true}));await input.waitFor();};
+    const open=async()=>{await chrome();await activate($('#reading-history').getByRole('button',{name:'目录与搜索',exact:true}));await input.waitFor();};
     const metrics=()=>input.evaluate(el=>{
       const panel=el.closest('#verse-finder'),r=el.getBoundingClientRect(),pr=panel.getBoundingClientRect();
       return {text:parseFloat(getComputedStyle(el).fontSize)*r.height/el.offsetHeight,h:r.height,w:pr.width,
         hit:el===document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)};
     });
     await whole();const base=await pos();await open();const small=await metrics();
-    await activate(finder.getByRole('button',{name:joined?'关闭目录与搜索':'结束检索'}));
+    await activate(finder.getByRole('button',{name:'关闭目录与搜索'}));
     const zoom=async factor=>stage.evaluate((el,factor)=>{
       const r=el.getBoundingClientRect();
       dispatchEvent(new CustomEvent('v25-paper-zoom',{detail:{factor,x:r.left+r.width/2,y:r.top+r.height/2}}));
@@ -101,7 +100,7 @@ async function run(browser,width,height,touch,wide){
     near(big.text,small.text,.35);near(big.h,small.h,.75);
     assert.ok(big.w<=small.w+1&&big.hit&&small.hit,JSON.stringify({small,big}));
     await shot('locator-at-high-zoom');
-    await activate(finder.getByRole('button',{name:joined?'关闭目录与搜索':'结束检索'}));
+    await activate(finder.getByRole('button',{name:'关闭目录与搜索'}));
     if(!touch){assert.equal(await fitButton.count(),0);assert.deepEqual(errors,[]);return;}
 
     // Reconstruct ink lanes from the mounted spread as an independent check of

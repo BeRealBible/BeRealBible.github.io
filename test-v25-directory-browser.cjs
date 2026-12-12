@@ -16,8 +16,8 @@ const url=new URL(process.argv[2]||'https://berealbible.github.io/');
         url.searchParams.set('ref',start);url.searchParams.set('curl','off');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});
         await page.locator('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
-        const stage=page.locator('#stage'),directory=narrow?page.locator('#verse-finder .vf-directory'):page.getByRole('dialog',{name:'书卷目录'}),
-          sheet=page.locator('.edge-chapters:not([hidden])'),trigger=page.getByRole('button',{name:narrow?'目录与搜索':'目录',exact:true});
+        const stage=page.locator('#stage'),directory=page.locator('#verse-finder .vf-directory'),
+          sheet=page.locator('.edge-chapters:not([hidden])'),trigger=page.getByRole('button',{name:'目录与搜索',exact:true});
         await stage.evaluate((el,left)=>{
           document.getElementById(left?'focus-right':'focus-left').click();
           for(let i=0;i<4;i++)document.getElementById('zoom-in').click();

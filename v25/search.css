@@ -163,14 +163,20 @@
 .paper svg .vf-word-layer{fill:#ebc57e;fill-opacity:.78}
 .paper svg text.vf-word{fill:#633813!important}
 
-/* Only the mobile web accessory sets this flag. The original directory
-   remains a dialog on the desktop and in the Android application. */
-html[data-phone-finder] #reading-history :is(.rh-directory,.pcz-control){display:none}
-html[data-phone-finder] #verse-finder:not([data-note-search]) .vf-head{
+/* One directory trigger; only the touch profile omits the zoom control. */
+html:is([data-phone-finder],[data-pc-finder]) #reading-history .rh-directory,
+html[data-phone-finder] #reading-history .pcz-control{display:none}
+html:is([data-phone-finder],[data-pc-finder]) #verse-finder:not([data-note-search]) .vf-head{
   grid-template-columns:minmax(0,1fr) 42px;gap:0 3px;padding:7px 5px 0 9px
 }
-html[data-phone-finder] #verse-finder[data-docked]:not([data-note-search]) .vf-field{min-height:36px;background:#fffbf1}
-html[data-phone-finder] #verse-finder[data-docked]:not([data-note-search]) #vf-input{height:36px}
+html:is([data-phone-finder],[data-pc-finder]) #verse-finder:not([data-note-search]) .vf-field{min-height:36px;background:#fffbf1}
+html:is([data-phone-finder],[data-pc-finder]) #verse-finder:not([data-note-search]) #vf-input{height:36px}
+html[data-pc-finder] #verse-finder:not([data-note-search]){border-radius:6px;--pc-hit-size:15px}
+html[data-pc-finder] #verse-finder:not([data-note-search]) #vf-scroll{flex:1 1 auto}
+html[data-pc-finder] #verse-finder:not([data-note-search]) #vf-list button{font-size:var(--pc-hit-size);padding-block:6px}
+html[data-pc-finder] #verse-finder:not([data-note-search]) :is(#vf-list .vf-address-candidate .vf-hit>span,#vf-context .compare-slip__paragraph){font-size:var(--pc-hit-size)}
+html[data-pc-finder] #verse-finder:not([data-note-search]) :is(#vf-status,#vf-scopes button,#vf-assist,#vf-groups button){font-size:13px}
+html[data-pc-finder] #reading-history [aria-controls="verse-finder"][aria-expanded=true]{background:#f5dfb2;color:#4c3927}
 #verse-finder .vf-dismiss{width:42px;height:36px;padding:0;font:14px/1 var(--ui,sans-serif);color:#765635}
 #verse-finder[data-note-search] :is(.vf-directory,.vf-dismiss),
 #verse-finder[data-show-books]:not([data-note-search]) :is(#vf-scroll,.vf-foot,.vf-status-line,#vf-groups,#vf-scopes){display:none}

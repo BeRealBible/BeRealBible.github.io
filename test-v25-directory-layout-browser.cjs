@@ -6,7 +6,8 @@ const entry=process.argv[2],origin='http://127.0.0.1:37167',shots=process.env.V2
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json',
   '.woff2':'font/woff2','.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'};
 const fixtures=[
-  {width:1280,height:840,touch:false},{width:1024,height:768,touch:true},
+  {width:1280,height:840,touch:false},{width:520,height:570,touch:false},
+  {width:640,height:360,touch:false,scroll:true},{width:1024,height:768,touch:true},
   {width:390,height:844,touch:true},{width:320,height:690,touch:true},
   {width:844,height:390,touch:true,scroll:true},{width:320,height:460,touch:true,scroll:true}
 ];
@@ -34,13 +35,20 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
           const d=document.getElementById('stage').dataset;
           return {camera:[d.spread,d.book,d.x,d.y,d.scale],history:PAPER_READER_STORAGE.getItem('paper-bible-v25-compare-trails-v1')};
         });
-        const joined=touch;
-        const before=await state(),activate=el=>touch?el.tap():el.click(),dialog=page.locator(joined?'#verse-finder .vf-directory':'#v25-book-directory'),
+        const before=await state(),activate=el=>touch?el.tap():el.click(),dialog=page.locator('#verse-finder .vf-directory'),
           content=dialog.locator('.v25-book-directory__scroll');
         await page.evaluate(()=>PaperImmersion.showChrome());
-        const trigger=page.getByRole('button',{name:joined?'目录与搜索':'目录',exact:true});
+        const trigger=page.getByRole('button',{name:'目录与搜索',exact:true});
+        const tool=await trigger.boundingBox();
         await activate(trigger);
         await dialog.waitFor();
+        assert.ok(await page.locator('#vf-input').evaluate(e=>document.activeElement===e));
+        if(!touch){
+          const r=await page.locator('#verse-finder').boundingBox(),gap=tool.y-r.y-r.height;
+          assert.ok(gap>=2&&gap<=12&&Math.abs(r.x-tool.x)<=4&&r.y>=0&&r.x+r.width<=width,
+            'the desktop finder sits right over its button: '+JSON.stringify({tool,r}));
+          assert.ok(await trigger.isVisible());
+        }
         assert.deepEqual(await state(),before,'merely opening the directory does not move or bookmark a page');
         const metric=await dialog.evaluate(el=>{
           const content=el.querySelector('.v25-book-directory__scroll'),sc=content.getBoundingClientRect(),
@@ -89,22 +97,20 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
             current:[...el.querySelectorAll('[aria-current=true]')].map(n=>n.dataset.book)};
         });
         assert.equal(metric.books,66);
-        if(joined)assert.equal(await dialog.locator('[aria-current=true]').getAttribute('aria-label'),'创世记');
-        else assert.equal(await dialog.locator('#v25-directory-current').textContent(),'创世记');
+        assert.equal(await dialog.locator('[aria-current=true]').getAttribute('aria-label'),'创世记');
         assert.deepEqual(metric.groups,Object.entries(groups),'the printed order and all search categories match');
         assert.deepEqual(metric.current,['GEN'],'mark only the chapter’s current book');
         assert.ok(metric.fullWords&&metric.content[1]<=metric.content[0]+1,JSON.stringify(metric));
-        assert.ok(metric.minW>=44&&metric.minH>=(joined?32:39),JSON.stringify(metric));
-        if(joined)assert.ok(metric.minH<=38);
+        assert.ok(metric.minW>=44&&metric.minH>=32&&metric.minH<=38,JSON.stringify(metric));
         assert.ok(metric.namesRatio>=1.30&&metric.namesRatio<=1.52,'two-character label ratio '+metric.namesRatio);
-        assert.equal(metric.columns,!joined&&width>=660?11:6);
-        if(joined)assert.ok((await dialog.boundingBox()).width<=390);
+        assert.equal(metric.columns,6);
+        assert.ok((await dialog.boundingBox()).width<=(touch?390:344));
         assert.deepEqual(metric.rowCounts,Array(66/metric.columns).fill(metric.columns));
         assert.ok(metric.packed,'neighboring cells touch with no unused track');
         assert.ok(metric.categoryLabels.every(g=>g.name===g.tag&&g.linked));
         assert.equal(new Set(metric.categoryLabels.map(g=>g.wash)).size,7,'shared warm shades, not eleven unrelated colors');
         assert.ok(metric.adjoiningTintsDiffer,'touching categories always differ in tint in both layouts');
-        if(scroll&&(!joined||metric.content[3]>metric.content[2]+1)){
+        if(scroll&&metric.content[3]>metric.content[2]+1){
           assert.ok(metric.visible<66&&metric.content[3]>metric.content[2],'short viewport only uses normal vertical scrolling');
           await content.evaluate(el=>el.scrollTop=el.scrollHeight);
           const last=dialog.locator('[data-book="REV"]');
@@ -118,15 +124,30 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
         }
         if(shots)await page.screenshot({path:path.join(shots,`directory-${width}x${height}.png`)});
         if(!touch){
-          await dialog.locator('[data-book="GEN"]').focus();
+          if(width===1280){
+            const input=page.locator('#vf-input');
+            await activate(trigger);await dialog.waitFor({state:'hidden'});
+            assert.ok(!await page.locator('#vf-tab').isVisible());
+            await activate(trigger);await input.fill('CSJ');
+            for(const w of [639,640,width]){
+              await page.setViewportSize({width:w,height});
+              await page.waitForFunction(w=>document.querySelector('#stage').clientWidth===w,w);
+              assert.ok(await input.evaluate(el=>el.value==='CSJ'&&el===document.activeElement));
+              const r=await page.locator('#verse-finder').boundingBox(),b=await trigger.boundingBox();
+              assert.ok(Math.abs(r.x-b.x)<=4&&Math.abs(b.y-r.y-r.height-7)<=1);
+            }
+            await input.fill('');await dialog.waitFor();
+          }
           await page.keyboard.press('ArrowDown');
-          assert.ok(await dialog.locator('[data-book="2KI"]').evaluate(el=>el===document.activeElement),'move one visible row down');
+          assert.ok(await dialog.locator('[data-book="GEN"]').evaluate(el=>el===document.activeElement),'enter the grid from the input');
+          await page.keyboard.press('ArrowDown');
+          assert.ok(await dialog.locator('[data-book="JDG"]').evaluate(el=>el===document.activeElement),'move one visible row down');
           await page.emulateMedia({forcedColors:'active'});
           const rule=code=>dialog.locator('[data-book="'+code+'"]').evaluate(el=>getComputedStyle(el,'::before').borderLeftColor);
           assert.notEqual(await rule('JOS'),await rule('DEU'),'category boundaries survive without colored backgrounds');
           await page.emulateMedia({forcedColors:'none'});
         }
-        if(touch)await activate(page.getByRole('button',{name:joined?'关闭目录与搜索':'关闭目录',exact:true}));
+        if(touch)await activate(page.getByRole('button',{name:'关闭目录与搜索',exact:true}));
         else await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});assert.deepEqual(await state(),before);
         if(width===320&&!scroll){

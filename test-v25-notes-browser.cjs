@@ -549,7 +549,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     assert.equal(await edit.inputValue(),'另一条独立笔记');
     const ordinaryFinder=desk.page.getByRole('complementary',{name:'定位搜索框',exact:true});
     await desk.page.evaluate(()=>PaperImmersion.showChrome());
-    await desk.page.getByRole('button',{name:'定位搜索框',exact:true}).click();
+    await desk.page.getByRole('button',{name:'目录与搜索',exact:true}).click();
     const ordinaryQuery=ordinaryFinder.getByRole('searchbox');
     await ordinaryQuery.fill('创世纪');await ordinaryFinder.getByRole('button',{name:'打开经文：创世记 1:1',exact:true}).waitFor();
     assert.equal(await ordinaryFinder.locator('.scripture-ghost').count(),0);

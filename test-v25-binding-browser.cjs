@@ -50,7 +50,7 @@ async function check(browser,touch){
     if(touch)await p.evaluate(()=>document.getElementById('zoom-in').click());
     await p.emulateMedia({reducedMotion:'no-preference'});
     await p.evaluate(()=>PaperImmersion.showChrome());
-    await p.getByRole('button',{name:touch?'目录与搜索':'目录',exact:true}).click();
+    await p.getByRole('button',{name:'目录与搜索',exact:true}).click();
     await p.locator('#v25-book-directory-groups [data-book="JHN"]').click();
     const sheet=p.locator('.edge-chapters:not([hidden])');
     await sheet.locator('[data-opening="page"]').click();

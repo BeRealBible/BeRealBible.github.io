@@ -51,8 +51,8 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         const reveal=async()=>{await page.evaluate(()=>PaperImmersion.showChrome());await shelf.waitFor();};
         const next=guide.getByRole('button',{name:'下一步',exact:true});
         await guide.waitFor();await activate(next);
-        const entryName=joined?'目录与搜索':'定位搜索框';
-        assert.match(await guide.locator('.pg-body').textContent(),joined?/「目录」选书卷.*关键词.*「历史」找回/:/「定位」找经文.*「目录」选书卷.*「历史」找回/);
+        const entryName='目录与搜索';
+        assert.match(await guide.locator('.pg-body').textContent(),/「目录」选书卷.*关键词.*「历史」找回/);
         await activate(next);
         assert.match(await guide.locator('.pg-body').textContent(),/朱红字.*「在主书查看」/);
         await activate(guide.getByRole('button',{name:'跳过',exact:true}));
@@ -71,14 +71,14 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
                 hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
             })};
         });
-        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['定位','目录','比例']),'历史','设置','全屏']);
+        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['目录','比例']),'历史','设置','全屏']);
         assert.ok(rail.tools.every(t=>t.width>=32&&t.height>=40&&t.contained&&t.hit),JSON.stringify(rail));
         assert.ok(rail.scrolls&&rail.historyWidth>=72,'still room to see and scroll the recent-reading chips');
         assert.deepEqual(await camera(),pose,'the larger controls are still an overlay');
         await shot('toolbar');
         await shelf.getByRole('button',{name:entryName,exact:true}).focus();
         await page.keyboard.press('Tab');
-        assert.ok(await shelf.locator(joined?'[aria-label="浏览历史"]':'.rh-directory').evaluate(el=>document.activeElement===el),
+        assert.ok(await shelf.locator(joined?'[aria-label="浏览历史"]':'.pcz-button').evaluate(el=>document.activeElement===el),
           'no hidden duplicate enters the tab order');
 
         await activate(shelf.getByRole('button',{name:'阅读设置'}));
@@ -162,7 +162,17 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           assert.equal(await $('html').getAttribute('data-reader-chrome'),'hidden','paper tap must not cover the directory with the shelf');
           assert.equal(await input.inputValue(),'恩典');
           await input.fill('');await books.waitFor();
-        }else{await assist.waitFor();assert.match(await assist.textContent(),/约3:16/);}
+        }else{
+          const books=finder.locator('.vf-directory'),box=await finder.boundingBox();
+          await books.waitFor();
+          assert.ok(await input.evaluate(e=>e===document.activeElement));
+          assert.equal(await books.locator('button[data-book]').count(),66);
+          await input.fill('约3:16');await finder.locator('#vf-context').waitFor();
+          assert.ok(!await books.isVisible());
+          assert.deepEqual(await finder.boundingBox(),box);
+          await activate(finder.locator('#vf-clear'));await books.waitFor();
+          assert.deepEqual(await finder.boundingBox(),box);
+        }
         assert.ok(!await submit.isVisible()&&!await scopes.isVisible());
         assert.equal(await finder.getAttribute('data-layout'),joined?'narrow':'wide');
         const field=await input.evaluate(el=>{

@@ -66,7 +66,7 @@ async function check(browser,touch){
     // extra landing/pause is appended. Nothing is written to reading history.
     await click('focus-left');for(let i=0;i<4;i++)await click('zoom-in');
     const old=await pose();await pg.evaluate(()=>PaperImmersion.showChrome());
-    await pg.getByRole('button',{name:touch?'目录与搜索':'目录',exact:true}).evaluate(n=>n.click());
+    await pg.getByRole('button',{name:'目录与搜索',exact:true}).evaluate(n=>n.click());
     await pg.locator('#v25-book-directory-groups [data-book="2CO"]').evaluate(n=>n.click());
     assert.equal((await pose()).pan,'running');
     await tick(415);const mid=await pose();await tick(413);assert.equal((await pose()).pan,'running');

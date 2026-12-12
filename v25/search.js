@@ -157,13 +157,15 @@
     }
     let mount=null,accessory;
     const joined=()=>!note&&!!accessory?.active();
+    const onShelf=()=>joined()&&!!accessory.shelf;
+    const wideLayout=(w,h)=>joined()?onShelf():isWide(w,h);
     function layout(){
       // Nothing is anchored to the reading surface when the finder is off.
       // Reading stage geometry here would force synchronous style/layout of
       // an entire newly mounted printed spread, even with both controls hidden.
       if(mode==='off'&&!note&&panel.hidden&&tab.hidden){mount=null;return;}
       const c=camera();if(!c.w||!c.h)return;
-      const vv=root.visualViewport,desktop=c.w>=640,next=!joined()&&isWide(c.w,Math.min(c.h,vv?.height||c.h)),margin=4,
+      const vv=root.visualViewport,desktop=c.w>=640,next=wideLayout(c.w,Math.min(c.h,vv?.height||c.h)),margin=4,
         side=c.side===0?'right':'left',right=side==='right',
         rawX=c.x+(right?960:0)*c.scale,rawY=c.y+72*c.scale;
       // On mobile the IME may resize just the visual viewport, resize the
@@ -197,12 +199,19 @@
       const down=below>=above,roomW=Math.max(1,toRight?roomRight:roomLeft),roomH=Math.max(1,down?below:above);
       // On a narrow or short touch viewport the editing surface is docked
       // above the viewport edge/keyboard, not shrunk to fit a paper corner.
-      const region=next?null:stage.getBoundingClientRect(),
+      const show=mode==='browse'||(mode==='read'&&next),
+        shelf=show&&onShelf()?accessory.shelf(c):null,
+        region=next?null:stage.getBoundingClientRect(),
         visibleLeft=next?0:clamp((vv?.offsetLeft||0)-region.left,0,c.w),
-        visibleRight=next?c.w:clamp(vv?vv.offsetLeft+vv.width-region.left:c.w,visibleLeft,c.w),
-        w=next?Math.min(306,roomW,c.w/2-10):Math.max(1,Math.min(joined()?accessory.width():460,visibleRight-visibleLeft-2*margin)),
-        height=next?Math.min(432,roomH):Math.min(joined()?accessory.height():246,avail-2*margin),
-        show=mode==='browse'||(mode==='read'&&next),g=[next,w,height].join(':');
+        visibleRight=next?c.w:clamp(vv?vv.offsetLeft+vv.width-region.left:c.w,visibleLeft,c.w);
+      let w,height;
+      if(shelf){w=shelf.width;height=shelf.height;}
+      else if(next){w=Math.min(306,roomW,c.w/2-10);height=Math.min(432,roomH);}
+      else{
+        w=Math.max(1,Math.min(joined()?accessory.width():460,visibleRight-visibleLeft-2*margin));
+        height=Math.min(joined()?accessory.height():246,avail-2*margin);
+      }
+      const g=[next,w,height].join(':');
       if(!contextStream.active&&!anchor&&!panel.hidden)remember();
       const wasHidden=panel.hidden;
       panel.hidden=!show;tab.hidden=mode==='off'||mode==='preview'||show;panel.dataset.layout=next?'wide':'narrow';
@@ -218,10 +227,11 @@
       }
       if(show){
         panel.style.setProperty('--vf-density','1');
-        panel.style.width=w+'px';panel.style.height=next?'':height+'px';
+        panel.style.width=w+'px';panel.style.height=next&&!shelf?'':height+'px';
         panel.style.maxHeight=height+'px';panel.toggleAttribute('data-compact',height<242||w<155);
         if(joined())accessory.update(height);
-        if(next)place(panel,1);
+        if(shelf)Object.assign(panel.style,{left:shelf.left+'px',top:shelf.top+'px',transform:'none'});
+        else if(next)place(panel,1);
         else Object.assign(panel.style,{left:(visibleLeft+(visibleRight-visibleLeft-w)/2)+'px',top:(visibleBottom-margin-height)+'px',transform:'none'});
         contextStream.layout();
         if(g!==geom||wasHidden)restoreRow();
@@ -250,11 +260,18 @@
         const c=camera(),hx=c.x+mount.bx*c.scale,hy=c.y+mount.by*c.scale;
         if(hx<0||hx>c.w||hy<0||hy>c.h)mount=null;
       }
-      scopeUI();interrupt();root.PaperImmersion?.hideChrome();setMode('browse');
+      scopeUI();interrupt();if(!onShelf())root.PaperImmersion?.hideChrome();setMode('browse');
       if(edit)input.focus({preventScroll:true});else if(contextStream.active||current>=0&&anchor?.i===current)landOnResult();else end.focus({preventScroll:true});
     }
-    function tuck(){if(!panel.hidden){input.blur();setMode('tucked');stage.focus({preventScroll:true});}}
-    trigger.onclick=()=>{const fresh=joined();if(fresh&&start)finish();open(fresh);};
+    function tuck(){
+      if(panel.hidden)return;
+      if(onShelf()&&!q){finish();return;}
+      input.blur();setMode('tucked');stage.focus({preventScroll:true});
+    }
+    trigger.onclick=()=>{
+      if(onShelf()&&!panel.hidden&&!input.value.trim()){finish();return;}
+      const fresh=joined();if(fresh&&start)finish();open(fresh);
+    };
     tab.onclick=()=>open();noteClose.onclick=()=>{if(note)closeNote(note.owner,true);};
     root.V25OverlayBack.register(panel,{
       layer:()=>document.querySelector('.compare-slip:not([hidden])')?48:31,
@@ -267,7 +284,7 @@
     function finish(){setMode('off');start=null;scope='all';trails={};scopeUI();input.value='';refresh(true,'locate');stage.focus({preventScroll:true});}
     end.onclick=finish;
     root.V25PaperDock.onTap(stage,()=>{if(note)return;if(mode==='preview')backToResults();else if(!panel.hidden){
-      if(joined()&&accessory.dismissKeyboard())return;
+      if(joined()&&accessory.dismissKeyboard?.())return;
       tuck();
     }});
     document.addEventListener('keydown',e=>{
@@ -277,7 +294,7 @@
       if(panel.hidden)return;
       if(contextStream.active){clearTimeout(saveTimer);saveTimer=setTimeout(persist,100);return;}
       if(restoredBox&&boxKey()!==restoredBox){restoreRow();return;}
-      const wideNow=note?stage.clientWidth>=640:!joined()&&isWide(stage.clientWidth,Math.min(stage.clientHeight,root.visualViewport?.height||stage.clientHeight));
+      const wideNow=note?stage.clientWidth>=640:wideLayout(stage.clientWidth,Math.min(stage.clientHeight,root.visualViewport?.height||stage.clientHeight));
       if(wide===wideNow&&Math.abs(scroll.scrollTop-restoredTop)>.5){remember();restoredTop=-1;clearTimeout(saveTimer);saveTimer=setTimeout(persist,100);}
     });
     function decorate(b,i){b.toggleAttribute('data-seen',seen.has(i));if(i===current)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');}

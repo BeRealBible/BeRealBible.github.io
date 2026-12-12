@@ -1,4 +1,4 @@
-/* Mobile reader. The directory and the locator keep their original nodes,
+/* The directory and the locator keep their original nodes,
    handlers and reading model. No second copy of the 66 books or query state. */
 'use strict';
 window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCurrentBook})=>{
@@ -11,7 +11,7 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
     /Android|iPhone|iPod|HarmonyOS/i.test(navigator.userAgent);
   const touchFirst=matchMedia('(pointer: coarse) and (hover: none)').matches&&
     !matchMedia('(any-pointer: fine), (any-hover: hover)').matches;
-  if(!window.PAPER_ANDROID&&!handset&&!touchFirst)return;
+  const phone=!!(window.PAPER_ANDROID||handset||touchFirst);
   const books=dialog.querySelector('.v25-book-directory__scroll');
   if(!books)return;
   const slot=document.createElement('div');
@@ -29,7 +29,7 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
     if(show&&!empty){markCurrentBook();books.scrollTop=0;}
     empty=show;
   }
-  document.documentElement.setAttribute('data-phone-finder','');
+  document.documentElement.setAttribute(phone?'data-phone-finder':'data-pc-finder','');
   slot.append(books);
   panel.querySelector('#vf-scroll').before(slot);
   panel.querySelector('#vf-form').after(close);
@@ -39,6 +39,34 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
   // Reveal the list before the finder measures its first row. Hidden rows all
   // have zero height, so measuring early can scroll past the first candidate.
   for(const event of ['input','compositionend'])input.addEventListener(event,()=>{if(reading())syncBooks();},true);
+  // Close the finder before the existing book button opens its actual edge menu.
+  books.addEventListener('click',event=>{
+    if(reading()&&event.target.closest?.('button[data-book]'))finish();
+  },true);
+  const update=height=>{
+    panel.style.setProperty('--vf-panel-height',height+'px');
+    syncBooks();
+    if(empty)markCurrentBook();
+  };
+  if(!phone){
+    trigger.title='目录与搜索（Ctrl / ⌘ + K）';
+    const icon=document.querySelector('.rh-directory svg');
+    if(icon)trigger.querySelector('svg').replaceWith(icon.cloneNode(true));
+    input.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowDown'||e.isComposing||e.keyCode===229||!reading()||!empty)return;
+      e.preventDefault();books.querySelector('button[data-book]')?.focus();
+    });
+    return {active:()=>true,update,
+      // The shelf keeps its layout even when hidden (e.g. Ctrl+K). Measure
+      // the actual button instead of guessing its offset from the screen.
+      shelf({w,h}){
+        const button=trigger.getBoundingClientRect(),frame=stage.getBoundingClientRect();
+        const width=Math.max(1,Math.min(344,w-8)),left=Math.max(4,Math.min(button.left-frame.left,w-width-4));
+        const bottom=Math.min(h-4,button.top-frame.top-7);
+        const height=Math.max(1,Math.min(412,bottom-4));
+        return {width,height,left,top:bottom-height};
+      }};
+  }
   input.addEventListener('focus',()=>{
     tappedWhileEditing=false;
     if(reading())books.style.touchAction='none';
@@ -80,18 +108,9 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
     drag=null;
   },{passive:false});
   books.addEventListener('touchcancel',()=>{drag=null;},{passive:true});
-  // Close the finder before the existing book button opens its actual edge menu.
-  books.addEventListener('click',event=>{
-    if(reading()&&event.target.closest?.('button[data-book]'))finish();
-  },true);
   // Keep the same column of paper for books, suggestions and results. The
   // finder clamps it to the visible viewport above the keyboard on every resize.
-  return {active:()=>true,width:()=>390,height:()=>480,
-    update(height){
-      panel.style.setProperty('--vf-panel-height',height+'px');
-      syncBooks();
-      if(empty)markCurrentBook();
-    },
+  return {active:()=>true,width:()=>390,height:()=>480,update,
     dismissKeyboard(){
       const editing=tappedWhileEditing||document.activeElement===input;
       tappedWhileEditing=false;

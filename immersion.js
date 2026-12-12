@@ -28,7 +28,9 @@
     if (!chromeVisible || scene !== 'reading' || (edgeRevealed && shelfPointer)) return;
     hideTimer = window.setTimeout(() => {
       const focused = keyboardMode && groups.some(group => group.contains(document.activeElement));
-      if (heldControls || hoveredControls || focused || document.querySelector('dialog[open]')) {
+      const shelfFinder = v25 && root.hasAttribute('data-pc-finder') &&
+        document.querySelector('#verse-finder:not([hidden]):not([data-note-search])');
+      if (heldControls || hoveredControls || focused || shelfFinder || document.querySelector('dialog[open]')) {
         scheduleHide(1000);
       } else hideChrome();
     }, delay);
