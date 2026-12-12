@@ -246,6 +246,13 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       await phone.page.evaluate(()=>window.testKeyboard(null));
       const pick=(name)=>phone.dialog.getByRole('button',{name:'选择：'+name,exact:true});
       const region=phone.dialog.getByRole('region',{name:'可选经文'});
+      await query.fill('历代智');
+      await region.getByRole('button',{name:'定位到 历代志上 1:1',exact:true}).waitFor();
+      await region.getByRole('button',{name:'定位到 历代志下 1:1',exact:true}).waitFor();
+      await query.fill('米家书6:8');await query.press('Enter');
+      await pick('弥迦书 6:8').waitFor();
+      assert.equal(await query.inputValue(),'米家书6:8');
+      assert.ok(!await phone.dialog.getByRole('button',{name:'确认插入经文'}).isVisible());
       await query.fill('创316');
       const guess=name=>region.getByRole('button',{name:'定位到 '+name,exact:true});
       await guess('创世记 3:16').waitFor();

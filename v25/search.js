@@ -30,10 +30,24 @@
       const book=addr&&byBook.get(addr[1]),ref=book&&(+addr[2]+':'+(+addr[3]));
       const target=book&&(scripture?.resolve({code:book,ref})[0]?.ref||ref);
       const result=[],need=book?[]:words.terms(raw),allowed=Array.isArray(scope)?new Set(scope):null;
-      for(const r of rows){
-        if(allowed?!allowed.has(r.code):scope!=='all'&&scope!=='book:'+r.code&&scope!==category.get(r.code))continue;
-        if(book?!(r.code===book&&r.ref===target):!words.ordered(r.key,need))continue;
-        if(result.length===limit){result.truncated=true;break;}result.push(r);
+      function collect(bySound){
+        for(const r of rows){
+          if(allowed?!allowed.has(r.code):scope!=='all'&&scope!=='book:'+r.code&&scope!==category.get(r.code))continue;
+          let matched;
+          if(bySound){
+            matched=bySound(r.key);if(!matched)continue;
+          }else if(book?r.code!==book||r.ref!==target:!words.ordered(r.key,need))continue;
+          if(result.length===limit){result.truncated=true;break;}
+          result.push(matched?{...r,matched}:r);
+        }
+      }
+      collect();
+      // Preserve the exact corpus result set whenever possible. A fallback
+      // has per-verse spellings for the list, preview and printed highlights.
+      if(!book&&!result.length){
+        const match=words.soundMatcher(need);
+        if(match)collect(match);
+        if(result.length)result.bySound=true;
       }
       result.terms=need;return result;
     };
@@ -328,7 +342,7 @@
       if(inline)passagePick=i;
       else{const prev=current;current=i;seen.add(i);if(list.children[prev])decorate(list.children[prev],prev);decorate(b,i);}
       if(focus){input.blur();remember(i);}
-      const keywords=results.terms;
+      const keywords=r.matched||results.terms;
       if(note){
         const session=note;
         windows.openNotePick(r.locations||{code:r.code,ref:r.ref},{owner:session.owner,picker:session.picker,keywords,
@@ -377,7 +391,7 @@
         if(queryKind==='locate'){
           b.className='vf-address-candidate';b.setAttribute('aria-label','定位到 '+ref.textContent);b.setAttribute('aria-description',r.text);
         }
-        words.paint(excerpt,r.text,results.terms);
+        words.paint(excerpt,r.text,r.matched||results.terms);
         hit.className='vf-hit';hit.append(ref);if(!b.classList.contains('vf-address-candidate'))hit.append('　');hit.append(excerpt);
         b.append(hit);decorate(b,i);b.onclick=()=>isAddressList()?chooseAddress(i):previewResult(i);list.append(b);
       }
@@ -403,7 +417,8 @@
       panel.toggleAttribute('data-address-list',isAddressList());
       if(located){contextStream.start(scripture.index(located.code).rows,located.order);more.hidden=true;}
       else append();
-      status.textContent=!q?'':queryKind==='keyword'?(results.truncated?'仅显示前 '+limit+' 节':results.length?results.length+' 节':'未找到经文'):
+      status.textContent=!q?'':queryKind==='keyword'?(results.bySound?'原词未命中 · 同音匹配 ':'')+
+        (results.truncated?'仅显示前 '+limit+' 节':results.length?results.length+' 节':'未找到经文'):
         located?located.heading:isAddressList()?results.length+' 个候选地址':'';
     }
     function chooseAddress(i){

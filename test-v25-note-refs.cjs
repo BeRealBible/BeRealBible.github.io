@@ -24,6 +24,28 @@ assert.deepEqual(located('何西阿2'),[['HOS.2:1-1',false]]);
 assert.equal(key(parser.locateOne('何西阿2')[0].chapter),'HOS.2','the first verse and whole chapter can be offered separately');
 assert.deepEqual(located('王上1:53–2:3。'),[['1KI.1:53-2:3',false]]);
 const finder=value=>parser.finder(value,{pasted:true}).map(({anchors:[ref],partial,chapterEnd})=>[key(ref),!!partial,chapterEnd??null]);
+for(const [input,expected] of [
+  ['创世纪',['GEN.1:1-1']],['历代智',['1CH.1:1-1','2CH.1:1-1']],['历代智上3:2',['1CH.3:2-2']],
+  ['历代智 36:1',['2CH.36:1-1']],['米家书',['MIC.1:1-1']],['《米家書》第六章第八节',['MIC.6:8-8']],
+  ['米家 6 8',['MIC.6:8-8']],['马太福因5:3',['MAT.5:3-3']],['以塞亚书53:5',['ISA.53:5-5']],
+  ['诗片23:1',['PSA.23:1-1']],['使徒行转2:1',['ACT.2:1-1']],['约汗福音３：１６',['JHN.3:16-16']],
+  ['立位纪19:18',['LEV.19:18-18']],['启事录21:4',['REV.21:4-4']]
+]){
+  const results=parser.finder(input,{pasted:true});
+  assert.deepEqual(results.map(r=>key(r.anchors[0])),expected,input);
+  assert.ok(results.every(r=>r.addressInput),input+' stays in the finder on Enter');
+  assert.equal(results.some(r=>r.partial),input==='历代智'||input==='历代智 36:1',input);
+}
+for(const book of source.books){
+  const alternate=require('./v25/words.js').soundKey(book.name);
+  assert.ok(finder(alternate+'1:1').some(([k])=>k===book.code+'.1:1-1'),book.name);
+}
+for(const input of ['米家书8:1','米家书6:999','看米家书','米家书真好','米家','米','世事','神爱世人'])assert.deepEqual(finder(input),[],input);
+assert.equal(parser.finder('约翰')[0].addressInput,false,'names are also literal keywords');
+assert.equal(parser.finder('米家书6:8',{editing:true})[0].addressInput,false,'pencil Enter cannot commit a guessed address');
+assert.equal(keys('米家书6:8'),null);
+assert.equal(names.scan('读历代智下7:14').length,0,'no new inline links in prose');
+assert.equal(names.bookCode('米家书'),undefined,'phonetics do not extend the exact name table');
 for(const [value,expected] of [
   ['创316',[['GEN.3:16-16',false,null],['GEN.31:6-6',false,null]]],
   ['创3132',[['GEN.31:32-32',false,null]]],['创31',[['GEN.31',false,null]]],

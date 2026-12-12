@@ -1,9 +1,9 @@
 /* Recognize scripture in arbitrary prose, independently of where it is read. */
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./words.js'):root.V25Words);
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.V25CitationLinks=api;
-})(typeof window==='undefined'?globalThis:window,function(){
+})(typeof window==='undefined'?globalThis:window,function(words){
   'use strict';
   const trad=Object.fromEntries([...'創記歷曆詩傳約羅馬書啟啓猶亞彌鴻該瑪賽後門節兩爾紀'].map((c,i)=>[c,[...'创记历历诗传约罗马书启启犹亚弥鸿该玛赛后门节两尔纪'][i]]));
   const english='Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Proverbs|Ecclesiastes|Song of Songs|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation'.split('|');
@@ -52,11 +52,12 @@
   // prose citation scanner conservative so an alias is not a new inline link.
   function addressNames(source,canonical){
     const names=new Map(),standard=new Map();
-    const add=(name,code,to=names)=>{
-      const key=bookKey(name);if(!key)return;
+    const index=(to,key,code)=>{
+      if(!key)return;
       if(!to.has(key))to.set(key,new Set());
       to.get(key).add(code);
     };
+    const add=(name,code,to=names)=>index(to,bookKey(name),code);
     for(const [name,code] of canonical){add(name,code,standard);add(name,code);}
     for(const {name,code} of source.books){
       const base=name.replace(/书$/u,'').replace(/福音$/u,'').replace(/[记纪志](?=[上下]?$)/u,'');
@@ -91,7 +92,29 @@
       for(const [name,codes] of names)if(name.startsWith(key))for(const code of codes)found.add(code);
       return [...found];
     }
-    return {bookCode,bookChoices,bookMatches};
+    // Index whole names, not individual corrections. This also handles two
+    // or more homophones in the same title (米家书). An isolated abbreviation
+    // is too short; a two-character stem like 米家 needs a chapter or 书.
+    let sounds;
+    function bookSounds(value,hasChapter){
+      const key=bookKey(value);
+      if(key.length<2||key.length>12||!/^[\p{Script=Han}\d]+$/u.test(key)||names.has(key))return [];
+      if(!sounds){
+        sounds=new Map();
+        for(const [name,codes] of names){
+          if(!/^[\p{Script=Han}\d]{2,}$/u.test(name))continue;
+          const signature=words.soundKey(name);
+          for(const code of standard.get(name)||codes)index(sounds,signature,code);
+        }
+        // In Acts, 传 is read zhuàn, not the default chuán.
+        if(names.has('使徒行传'))index(sounds,words.soundKey('使徒行转'),'ACT');
+      }
+      const codes=sounds.get(words.soundKey(key));
+      if(!codes)return [];
+      if(key.length===2&&!hasChapter)return source.books.filter(b=>codes.has(b.code)&&b.name.length===2).map(b=>b.code);
+      return [...codes];
+    }
+    return {bookCode,bookChoices,bookMatches,bookSounds};
   }
   function create(source){
     const aliases=new Map(),books=new Map();

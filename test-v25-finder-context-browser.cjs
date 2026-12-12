@@ -162,6 +162,28 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.ok(!await context.isVisible()&&!await scopes.isVisible(),'the toolbar does not locate two addresses at once');
         assert.equal(await finder.locator('#vf-list button').count(),0);
         const enter=()=>touch?input.evaluate(el=>el.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true}))):input.press('Enter');
+        for(const [raw,heading] of [['创世纪','创世记 1:1'],['米家书','弥迦书 1:1'],['米家书6:8','弥迦书 6:8']]){
+          await input.fill(raw);await enter();
+          await context.getByRole('button',{name:'打开经文：'+heading,exact:true}).waitFor();
+          assert.equal(await finder.locator('#vf-status').textContent(),heading);
+          assert.equal(await input.inputValue(),raw,'a suggestion never rewrites the original input');
+          assert.ok(!await scopes.isVisible()&&!await preview.isVisible());
+        }
+        await input.fill('历代智');await enter();
+        assert.deepEqual(await candidate.allTextContents(),['历代志上 1:1','历代志下 1:1']);
+        assert.ok(!await context.isVisible()&&!await preview.isVisible());
+        await activate(finder.getByRole('button',{name:'定位到 历代志下 1:1',exact:true}));
+        await context.getByRole('button',{name:'打开经文：历代志下 1:1',exact:true}).waitFor();
+        await input.fill('爱是恒酒忍耐');await enter();
+        const similar=finder.locator('#vf-list button').first();
+        await similar.waitFor();
+        assert.match(await finder.locator('#vf-status').textContent(),/同音匹配/);
+        assert.equal(await similar.locator('mark').first().textContent(),'爱是恒久忍耐');
+        await activate(similar);await preview.waitFor();
+        assert.equal(await preview.locator('mark').first().textContent(),'爱是恒久忍耐');
+        await activate(preview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+        assert.equal(await input.inputValue(),'爱是恒酒忍耐');
+        assert.deepEqual(await pose(),main);
         await input.fill('何西阿2');
         const firstVerse=context.getByRole('button',{name:'打开经文：何西阿书 2:1',exact:true});
         await firstVerse.waitFor();

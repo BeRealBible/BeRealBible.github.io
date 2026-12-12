@@ -52,14 +52,17 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
   document.addEventListener('pointerdown',event=>{
     tappedWhileEditing=reading()&&document.activeElement===input&&stage.contains(event.target);
   },true);
+  // A tap on the sheet can synthesize a mouse down after touchend. Keep
+  // the caret in place without cancelling touch scrolling or button clicks.
+  panel.addEventListener('mousedown',event=>{
+    if(reading()&&document.activeElement===input&&event.target!==input)event.preventDefault();
+  });
   document.addEventListener('click',event=>{
-    if(!reading()||event.target===trigger||trigger.contains(event.target))return;
-    if(!event.target.closest?.('.vf-field')&&document.activeElement===input)input.blur();
+    if(!reading()||panel.contains(event.target)||trigger.contains(event.target))return;
+    if(document.activeElement===input)input.blur();
   },true);
-  // A swipe doesn't dispatch click. Release the IME on the first vertical
-  // movement, not on touchstart (a book tap must not move its own target).
-  // Keep native scrolling and momentum. If the IME consumed that first
-  // scroll, apply only the missed displacement to the remaining overflow.
+  // Keep focus and native momentum in both directions. Only recover the
+  // displacement if the first swipe didn't produce any native scroll.
   let drag=null;
   books.addEventListener('touchstart',e=>{
     const t=e.touches[0];
@@ -71,7 +74,7 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
     if(e.touches.length!==1||!reading()){drag=null;return;}
     const t=e.touches[0],dy=drag.y-t.clientY;
     if(!drag.moved&&Math.abs(dy)>Math.max(6,Math.abs(t.clientX-drag.x))){
-      drag.moved=true;input.blur();
+      drag.moved=true;
     }
   },{passive:true});
   books.addEventListener('touchend',e=>{

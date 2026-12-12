@@ -51,7 +51,7 @@
   const edition=/\s*(?:和合本(?:修订版)?|新译本|CUV)$/iu;
   const prose=text=>/[\p{Script=Han}]{2}/u.test(text)&&
     !/^(?:[到至章节]|[-–—~〜]|[\p{Script=Han}]{1,10}\s*\d+\s*[:：])/u.test(text.trim());
-  function create({bookCode,bookChoices=()=>[],bookMatches=()=>[],scripture}){
+  function create({bookCode,bookChoices=()=>[],bookMatches=()=>[],bookSounds=()=>[],scripture}){
     function segments(ref){
       const {code,ch,lo,endCh=ch,hi=lo}=ref;
       if(endCh===ch)return [ref];
@@ -282,10 +282,9 @@
       // book-name match without a valid completion is only a candidate.
       return suffix?suggest(value+suffix,options):single;
     }
-    function finder(value,options={}){
+    function strictFinder(value,options,text){
       // Both live lookup fields use these quick coordinates. They do not
       // extend the grammar for persisted note objects or prose citations.
-      const text=normalize(value).replace(pickEnd,'').replace(/^(?:参见|参|见)\s*/u,'');
       for(let i=Math.min(text.length-1,40);i>0;i--){
         const tail=text.slice(i).trimStart(),spaced=spacedAddress.exec(tail),
           chapters=chapterSpan.exec(tail),compact=/^[1-9]\d{1,5}$/u.test(tail);
@@ -327,9 +326,33 @@
           return refs;
         });
       }
-      const head=text.split(rangeSplit)[0],
-        addressInput=!!(start(head,undefined,bookCode)||start(head,undefined,bookChoices));
+      const head=text.split(rangeSplit)[0],name=text.replace(/^[《〈]|[》〉]$/gu,''),
+        title=name.length>=3&&/(?:[书書记記纪紀志传傳录錄上下]|福音)$/u.test(name)&&bookChoices(name).length>0,
+        addressInput=title||!!(start(head,undefined,bookCode)||start(head,undefined,bookChoices));
       return locateOne(value,options).map(result=>({...result,addressInput}));
+    }
+    function finder(value,options={}){
+      const text=normalize(value).replace(pickEnd,'').replace(/^(?:参见|参|见)\s*/u,'');
+      const direct=strictFinder(value,options,text);
+      if(direct.length||text.length>40)return direct;
+      // Only replace the book portion of a live query. Reuse all normal
+      // chapter, verse, span and shortcut checks, never a phonetic number.
+      for(let i=text.length;i>=2;i--){
+        const tail=text.slice(i);
+        if(tail&&!/^[第\d〇零一二两兩三四五六七八九十百]/u.test(tail))continue;
+        const name=text.slice(0,i).trim().replace(/^[《〈]|[》〉]$/gu,'');
+        const codes=bookSounds(name,!!tail);
+        if(!codes.length)continue;
+        return codes.flatMap(code=>{
+          const full=scripture.index(code).book.name+tail;
+          return strictFinder(full,options,full).map(result=>({...result,
+            partial:codes.length>1||!!result.partial,
+            // A guessed spelling can preview a note replacement but may
+            // never silently confirm it in the address-only pencil field.
+            addressInput:!options.editing&&(!!tail||name.length>=3)}));
+        });
+      }
+      return [];
     }
     return {exact,parse,inspect,locations,segments,suggest,locateOne,finder,completion,togglePick};
   }
