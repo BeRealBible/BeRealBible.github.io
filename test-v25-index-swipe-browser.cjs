@@ -60,10 +60,10 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         },side);
         assert.ok(points.band&&points.tab,`${width}: need hit-tested ${side} band and tab`);
         const cdp=touch?await ctx.newCDPSession(page):null,send=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
-        async function drag(p,dx){
+        async function drag(p,dx,dy=0){
           if(touch)await send('touchStart',[p]);else{await page.mouse.move(p.x,p.y);await page.mouse.down();}
           for(const f of [.25,.55,1]){
-            const q={x:Math.round(p.x+dx*f),y:p.y};
+            const q={x:Math.round(p.x+dx*f),y:Math.round(p.y+dy*f)};
             if(touch)await send('touchMove',[q]);else await page.mouse.move(q.x,q.y);
           }
           const during=await state();
@@ -88,6 +88,37 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
           assert.deepEqual(during,start,`${name}: no page curl or camera shift during the drag`);
           assert.deepEqual(end,start,`${name}: no page, camera or history change on release`);
           assert.equal(await menu.count(),0,`${name}: dragging is not a chapter-menu tap`);
+        }
+        if(touch){
+          // At fit the camera is bounded. Zoom at the visible edge, then
+          // actually touch both kinds of index surface on the magnified page.
+          await stage.evaluate((el,{x})=>{
+            el.dispatchEvent(new WheelEvent('wheel',{ctrlKey:true,deltaY:-610,
+              clientX:x,clientY:innerHeight/2,cancelable:true,bubbles:true}));
+          },points.tab);
+          for(const kind of ['group','band']){
+            const p=await stage.evaluate((el,{side,kind})=>{
+              for(let y=160;y<innerHeight-160;y+=7){
+                for(let i=10;i<innerWidth/2;i+=5){
+                  const x=side==='left'?i:innerWidth-i;
+                  if(document.elementFromPoint(x,y)?.closest('.edge-index__'+kind+'[data-side="'+side+'"]'))return {x,y};
+                }
+              }
+            },{side,kind});
+            assert.ok(p,'clipped page must have a touchable '+kind+' on '+side);
+            const before=await state(),dy=kind==='group'?76:-76;
+            const {end}=await drag(p,0,dy);
+            assert.ok(Math.abs(+end.camera[3]-before.camera[3]-dy)<2,kind+' follows one finger: '+JSON.stringify([before.camera,end.camera]));
+            assert.deepEqual({...end,camera:end.camera.with(3,before.camera[3])},before,'only the camera Y changes');
+            assert.equal(await menu.count(),0,'not a tap');
+          }
+          await stage.evaluate(()=>document.getElementById('fit-book').click());
+          // Fit can retain a few px of horizontal padding on very narrow
+          // screens. Hit the actual paper margin again, not the old screen X.
+          const fit=await state(),shift=+fit.camera[2]-start.camera[2];
+          assert.deepEqual({...fit,camera:fit.camera.with(2,start.camera[2])},start);
+          assert.ok(Math.abs(shift)<=6.01);points.paper.x+=Math.round(shift);
+          assert.ok(await page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('.paper'),points.paper));
         }
         if(!touch){
           for(const [p,dx] of [[points.tab,120],[points.band,-120]]){

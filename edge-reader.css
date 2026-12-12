@@ -49,7 +49,7 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 
 /* Touch V25: keep the entire page and cover in ordinary paint order instead
    of promoting one large zoomed spread (which can lose compositor tiles). */
-.stage[data-paper-paint="flat-touch"] #book{will-change:auto;filter:none}
+.stage:is([data-paper-paint="flat-touch"],[data-paper-paint="flat-desktop"]) #book{will-change:auto;filter:none}
 .stage[data-paper-paint="flat-touch"] #desk-surface{isolation:auto}
 
 /* The desk pans in its own coordinates. Focusing a clipped chapter trigger

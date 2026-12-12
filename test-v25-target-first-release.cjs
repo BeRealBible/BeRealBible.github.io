@@ -17,8 +17,12 @@ async function run(){
    localStorage.setItem('paper:v25:first-guide:1','seen');
    localStorage.setItem('paper-bible-position-v1:physical-821d',JSON.stringify({spread:266,page:267,bookCode:'1SA',zoom:mobile?12:1,centerX:605,centerY:257,focus:mobile?'custom':'fit'}));
    sessionStorage.setItem('synthetic','1');}
-   const t=window.promoteTrace=[];
+   const t=window.promoteTrace=[],densities=window.openingDensities=new Set();
    new MutationObserver(()=>{const e=document.getElementById('stage'),phase=e?.dataset.v25ForeedgePhase;
+   if(phase==='cover'){
+    const b=document.querySelector('#book'),record=()=>{const d=b.style.getPropertyValue('--v25-fe-density');if(d)densities.add(d);};
+    record();new MutationObserver(record).observe(b,{attributes:true,attributeFilter:['style']});
+   }
    if(phase&&t.at(-1)?.phase!==phase)t.push({phase,book:e.dataset.book,density:parseFloat(getComputedStyle(document.querySelector('#book')).zoom),spread:e.dataset.spread});}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-v25-foreedge-phase']});},{mobile});
   await f.goto(u.href,{waitUntil:'domcontentloaded'});
   await f.waitForFunction(()=>window.promoteTrace.some(x=>x.phase==='unfold'),null,{timeout:75000});
@@ -27,6 +31,18 @@ async function run(){
   const trace=await f.evaluate(()=>window.promoteTrace);
   assert.deepEqual(trace.map(x=>x.phase),['cover','unfold','flat','focus']);assert.ok(trace.every(x=>x.book==='1SA'&&x.spread==='266'));
   if(mobile){assert.ok(trace.find(x=>x.phase==='unfold').density<.55);assert.ok(Number(await stage().getAttribute('data-scale'))>3);}
+  assert.equal(await f.evaluate(()=>openingDensities.size),1,'no repeated full SVG layouts during camera approach');
+  const ink=await f.evaluate(mobile=>{
+    const book=document.querySelector('#book'),right=document.querySelector('#right-paper>svg[data-pdf]');
+    if(!mobile)for(let i=0;i<5;i++)document.getElementById('zoom-in').click();
+    const style=getComputedStyle(book),scale=+document.getElementById('stage').dataset.scale;
+    const out={scale,zoom:parseFloat(style.zoom),transform:style.transform,willChange:style.willChange,
+      width:right.getBoundingClientRect().width,real:right.isConnected&&right.querySelectorAll('text').length};
+    if(!mobile)document.getElementById('fit-book').click();
+    return out;
+  },mobile);
+  assert.ok(ink.scale>3&&Math.abs(ink.zoom-ink.scale)<.001&&ink.transform==='none'&&ink.willChange==='auto'&&
+    ink.real>200&&Math.abs(ink.width-480*ink.scale)<1,'live print at the final reading scale: '+JSON.stringify(ink));
   assert.deepEqual(await f.evaluate(()=>['v25/account.js','v25/note-sync.js','v25/question-inbox.js','v25/study-qa.js'].map(n=>[...document.scripts].some(s=>s.src.includes('/'+n+'?')))),[true,true,true,true]);
   assert.equal(await f.locator('link[rel=manifest]').count(),1);assert.equal(await f.locator('#boot,iframe').count(),0);
     async function directory(book,ch,presentation='page'){

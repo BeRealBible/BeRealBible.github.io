@@ -24,7 +24,8 @@ async function run(b,kind){
         p.art=!!o.indexArt?.canvas&&o.indexArt.marks.length;p.native=['left','right'].map(side=>o.book.querySelector('#'+side+'-paper>svg[data-pdf]'));p.svg=p.native[1];
         p.detached=false;new MutationObserver(records=>{if(records.some(r=>[...r.removedNodes].some(node=>p.native.some(svg=>node===svg||node.contains?.(svg)))))p.detached=true;}).observe(o.book,{childList:true,subtree:true});
         const ctrl=real(o),film=o.stage.querySelector('.v25-foreedge-film');
-        p.started=!!ctrl?.active&&!!film;p.cover=!!film?.querySelector('[data-foreedge-cover]');p.edge=!!film?.querySelector('[data-foreedge-side="whole"]');
+        p.started=!!ctrl?.active&&!!film;p.cover=!!film?.querySelector('[data-foreedge-cover]');
+        p.edge=['fore','head','foot'].every(side=>film?.querySelector('[data-case-edge="'+side+'"]'));
         p.folios=p.native.map(el=>Number(el?.dataset.pdf));
         p.clones=film?.querySelectorAll('svg[data-pdf],[data-foreedge-page]').length;
         p.live=p.native.every((el,i)=>el?.isConnected&&el.closest(i?'#right-half':'#left-half')?.getAnimations().some(a=>a.id.startsWith('v25-foreedge-live-')));
@@ -68,8 +69,7 @@ async function run(b,kind){
   if(skip)assert.equal(actual.runs,0,'without film/artwork or with reduced motion, go straight to the actual saved reading spread');
   if(!skip&&['cold','reload'].includes(kind)){
    assert.ok(actual.states.includes('focus'));
-   const seq=actual.phases.filter(v=>['cover','edge','unfold','focus'].includes(v));
-   assert.deepEqual(seq,['cover','edge','unfold','focus'],'closed → indexed edge → target spread → live focus');
+   assert.deepEqual(actual.phases.filter(Boolean),['cover','unfold','flat','focus'],'closed → unfold → flat → live focus');
   }
   assert.equal(actual.hash,u.hash?'JHN':'GEN');assert.deepEqual(errors,[]);
  }finally{await c.close();}

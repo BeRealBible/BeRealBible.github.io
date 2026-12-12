@@ -25,6 +25,10 @@
   // Only the physical web reader changes pace. Dragging still uses the
   // pointer's exact progress; only the automatic remainder is stretched.
   const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
+  // Size the printed SVG at reading resolution on desktops too. Keeping a
+  // permanent transform layer can enlarge tiles cached at the previous zoom.
+  const layoutInk=(flatTouch||calmWeb)&&CSS.supports('zoom','1');
+  if(layoutInk&&!flatTouch)stage.dataset.paperPaint='flat-desktop';
   const leafReleaseSpeed=calmWeb ? .6 : 1,focusTravelMs=calmWeb ? 830 : 460;
   const FIRST_SPREAD=D.readingFirstSpread??0,LAST_PAGE=D.readingLastPage??D.pages.length-1;
   const TEXT_HOLD_MS=360,MOVE_SLOP=8,SWIPE_MIN=30,MAX_SCALE=3.2,PAN_PAD=18,MAX_SPREAD=Math.min(LAST_PAGE&~1,(D.pages.length-2)&~1);
@@ -331,7 +335,7 @@
     const [minY,maxY]=verticalLimits(e.bottom*scale);y=clamp(y,minY,maxY);
   }
   function transform(panOnly=false){
-    if(flatTouch&&CSS.supports('zoom','1')){
+    if(layoutInk){
       // CSS zoom affects the layout coordinate system, so divide offsets by
       // zoom to retain exactly the same hit-test and pan coordinates.
       book.style.zoom=String(scale);book.style.left=x/scale+'px';book.style.top=y/scale+'px';
@@ -1238,7 +1242,7 @@
       fromPaper:onPaper(bx,by),
       touchFit:smoothTurn&&flatTouch&&e.pointerType==='touch'&&focus==='fit'&&onPaper(bx,by),
       contact:{radius:clamp(Math.abs(bx-480),12,480),grabY:clamp(by,0,704)},
-      direction:0,trend:1,extreme:0,samples:flatTouch&&e.pointerType==='touch'&&!indexTarget&&onPaper(bx,by)?[start]:null};
+      direction:0,trend:1,extreme:0,samples:flatTouch&&e.pointerType==='touch'&&(indexTarget?calmWeb:onPaper(bx,by))?[start]:null};
     if(token&&!selection.isActive())holdTimer=setTimeout(()=>{
       holdTimer=null;if(gesture!==g||pointers.size!==1||g.kind!=='pending'||g.pinched)return;
       g.kind='held';selection.hold(token);stage.dataset.lastGesture='text-hold';
@@ -1302,7 +1306,17 @@
     }
     if(g.kind==='held'||g.wasTurning)return;
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
-    if(g.indexTarget){if(Math.hypot(dx,dy)>MOVE_SLOP)g.kind='index-drag';return;}
+    if(g.indexTarget&&g.kind!=='pan'){
+      if(Math.hypot(dx,dy)<=MOVE_SLOP)return;
+      // A touch on a cut may translate the book but can never grab a page.
+      // Keep native button capture so a still tap and a second finger work.
+      const v=readingFrame();
+      if(!calmWeb||e.pointerType!=='touch'||(scale<=fitScale&&v.w>=view.w&&v.h>=view.h)){
+        g.kind='index-drag';return;
+      }
+      hideStartShortcut();hideColumnShortcut();hideAdapt();clearHold();
+      g.kind='pan';stage.classList.add('dragging');
+    }
     if(g.kind==='pending'&&(Math.hypot(dx,dy)>MOVE_SLOP||columnSwipe(g,dx,dy,e.pointerType))){
       hideStartShortcut();hideColumnShortcut();hideAdapt();clearHold();
       const fitSwipe=g.touchFit&&!g.rim&&Math.abs(dx)>=Math.abs(dy)*1.35;
