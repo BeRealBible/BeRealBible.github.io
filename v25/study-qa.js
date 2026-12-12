@@ -432,6 +432,27 @@
       const viewer=make('article','study-notes__view');
       const viewTitle=make('h2','study-notes__view-title','笔记正文');viewTitle.tabIndex=-1;
       const viewBody=make('p','study-notes__view-text'),viewStatus=make('p','study-notes__status');
+      const viewTimes=make('div','study-notes__times'),editTimes=make('div','study-notes__times');
+      function paintTimes(node,id){
+        const {created,updated,days}=win.V25Notes.times(model.get(id)?.times);
+        const format=t=>{
+          const d=new Date(t),pad=n=>String(n).padStart(2,'0');
+          return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
+        };
+        const summary=[created&&'创建 '+format(created),updated&&'最近更新 '+format(updated)].filter(Boolean);
+        const stamp=JSON.stringify([id,summary,days.map(format)]);
+        if(node.stamp===stamp)return;
+        const expanded=node.note===id&&node.querySelector('details')?.open;
+        node.note=id;node.stamp=stamp;node.replaceChildren();
+        for(const text of summary)node.append(make('span','',text));
+        if(days.length){
+          const details=make('details','');
+          details.open=!!expanded;
+          details.append(make('summary','','近 10 天修改记录（本机）'));
+          for(const t of days)details.append(make('div','',format(t)));
+          node.append(details);
+        }
+      }
       viewStatus.setAttribute('role','status');viewStatus.dataset.unsaved='true';
       const references=make('section','study-notes__references'),passages=make('div','study-notes__passages');
       references.append(make('h3','study-notes__refs-title','引用经文'),passages);
@@ -439,7 +460,7 @@
         deleteButtons=make('div','study-notes__delete-actions'),cancelDelete=button('取消'),confirmDelete=button('确认删除','study-notes__delete-confirm');
       deleteHeading.id=owner+'-delete-title';deletePrompt.setAttribute('aria-labelledby',deleteHeading.id);cancelDelete.autofocus=true;
       deleteButtons.append(cancelDelete,confirmDelete);deletePrompt.append(deleteHeading,deleteButtons);
-      viewer.append(viewTitle,viewBody,viewStatus,references,deletePrompt);
+      viewer.append(viewTitle,viewBody,viewTimes,viewStatus,references,deletePrompt);
       const refEditor=win.V25NoteRefEditor({doc,parser,books:paper.books,editable:win.V25Account?.noteReanchorEnabled===true,
         spansEnabled:win.V25Account?.noteSpanEnabled===true,
         preview:openCitation,closePreview:closeCitation,openSearch:openNoteSearch,closeSearch:closeNoteSearch,excerpt:anchor=>{
@@ -457,7 +478,7 @@
           editing={...next,noteId:id};refEditor.setRefs(editing.objects);statusText();return true;
         }});
       const notebook=make('div','study-notes__box');notebook.append(refEditor.root,field);
-      compose.append(notebook,hint,status);parts.notes.panel.append(listing,viewer,compose);
+      compose.append(notebook,hint,status,editTimes);parts.notes.panel.append(listing,viewer,compose);
       let active=null,viewing=null,editing=null,editReturn=null,listTop=0,renderedRefs=null,deleteTarget=null;
       let qaRendered=false,seenText='',composing=false,copyTimer=0;
       const idForNew=()=> 'N:'+win.crypto.randomUUID().replaceAll('-','').toUpperCase();
@@ -542,6 +563,7 @@
         if(viewBody.textContent!==content)viewBody.textContent=content;
         const warning=warn||removing?text:'';
         if(viewStatus.textContent!==warning)viewStatus.textContent=warning;
+        paintTimes(viewTimes,viewing);
         const key=desc?.key||'';
         if(renderedRefs!==key){
           renderedRefs=key;passages.replaceChildren(...(desc?.objects||[]).map(passage));references.hidden=!key;
@@ -616,6 +638,7 @@
       function statusText(){
         if(!editing)return;
         const {text,warn}=model.status(editing.noteId);
+        paintTimes(editTimes,editing.noteId);
         status.dataset.unsaved=warn?'true':'false';if(status.textContent!==text)status.textContent=text;
       }
       function startEditing(desc,id,fromView=false){
@@ -684,6 +707,7 @@
         if(key&&(key===viewing||key===editing?.noteId)&&source==='removed'){
           returnToList();feedback('笔记已删除');return;
         }
+        if(editing&&key==null){statusText();return;}
         if(editing&&key===editing.noteId){
           const latest=model.descriptor(key);
           if(latest){editing=latest;refEditor.setRefs(latest.objects);}

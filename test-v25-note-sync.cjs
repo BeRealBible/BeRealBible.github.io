@@ -20,12 +20,15 @@ const wait=()=>new Promise(r=>setImmediate(r));
   const options={scope:'test-reader',storage,describe,createIndex:createReferenceIndex};
   const client={describe,storage,sessionStorage,scope:options.scope,online:()=>online,transport,id:()=>String(++serial)};
   {
-    const disk=memory(),held=new Set(),sent=[];
+    const disk=memory(),held=new Set(),sent=[],cloud=new Map();
     const locks={async request(k,...args){const fn=args.at(-1);if(held.has(k))return fn(null);
       held.add(k);try{return await fn({name:k});}finally{held.delete(k);}}};
     const device=(tab,connected,scope='owner',collaborate=false)=>create({describe,storage:disk,sessionStorage:tab,scope,locks,
       makeChannel:collaborate?name=>new BroadcastChannel(name):null,
-      online:connected,model:createStore({...options,storage:disk,scope}),transport:{list:async()=>[],write:async n=>(sent.push(n.text),{ok:true,revision:n.revision+1})}});
+      online:connected,model:createStore({...options,storage:disk,scope}),transport:{
+        list:async()=>cloud.has(scope)?[cloud.get(scope)]:[],
+        write:async n=>{sent.push(n.text);cloud.set(scope,{note_key:n.noteKey,refs:n.refs,body:n.text,revision:n.revision+1});
+          return {ok:true,revision:n.revision+1};}}});
     const old=device(memory(),()=>false),now=device(memory(),()=>true),other=device(memory(),()=>true,'other');
     old.write(desc,'关闭前的待传笔记');
     await other.syncNow();assert.deepEqual(sent,[]);

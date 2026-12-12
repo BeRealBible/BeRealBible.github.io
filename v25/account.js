@@ -4,7 +4,7 @@
   else root.V25Account=api.mount(root);
 })(typeof window==='undefined'?globalThis:window,function(){
   'use strict';
-  const POSITION='paper-bible-position-v1', PROFILE='paper:v25:account:records:', SESSION='paper:v25:account:session:';
+  const PROFILE='paper:v25:account:records:', SESSION='paper:v25:account:session:';
   const REMEMBERED='paper:v25:account:remembered:';
   const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   const KIND=/^(?:paper-bible-position-v1|paper-bible-(?:v25-(?:compare-)?trails|reading-history)-v1)(?:$|:)|^paper-bible-highlights-v1:/;
@@ -172,7 +172,6 @@
     const client=createClient(win.fetch.bind(win),config);
     const show=(id,visible)=>{$(id).hidden=!visible;};
     function render(){
-      $('open').textContent=session?'账号与同步':'登录与同步';
       show('auth',!session);show('send',!session&&!email);show('verify',!session&&!!email);
       if($('remember'))show('remember',vault.shared);
       show('profile',!!session);show('consent',!!session&&!enabled);show('enabled',enabled);
@@ -180,7 +179,6 @@
       $('message').textContent=message||notice;
       for(const button of dialog.querySelectorAll('button[data-account-action]'))button.disabled=busy;
       $('sync').disabled=busy||!!allFlight;
-      if(enabled)$('resume').disabled=busy||!readPosition();
       if(!session&&email)$('resend').disabled=busy||Date.now()<resendAt;
     }
     function saveSession(s,linked,stamp){
@@ -202,7 +200,6 @@
       if(!active){edition=currentEdition;store=raw;profile=makeProfile();}
       return enabled?profile?.adapter:null;
     }
-    function readPosition(){return parse(profile?.adapter.getItem(POSITION+':'+edition));}
     function cleanRoute(){
       const url=new URL(win.location.href);
       for(const k of ['ref','pdf','book','ch','resume'])url.searchParams.delete(k);
@@ -350,7 +347,6 @@
       });
     }));
     $('sync').addEventListener('click',()=>{if(!session){afterLogin=true;openDialog();}else syncAll();});
-    $('resume').addEventListener('click',()=>perform(async()=>{await sync();if(readPosition())reopen();}));
     $('logout').addEventListener('click',()=>perform(async()=>{
       const stamp=epoch;
       if(flight)await flight.catch(()=>{});

@@ -159,6 +159,11 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await status.getByText('已同步',{exact:true}).waitFor();
     assert.deepEqual(writes.map(x=>x.note_body),['a','ab','abc','ab','ab笔']);
     assert.deepEqual(writes[0].anchors,[['2SA',4,1,1]]);
+    const dates=desk.dialog.locator('.study-notes__editor .study-notes__times');
+    assert.match(await dates.textContent(),/创建 \d{4}-.*最近更新 \d{4}-.*近 10 天/);
+    assert.equal(await dates.locator('details div').count(),1);
+    assert.equal(await desk.page.locator('#paper-account-heading').textContent(),'账号');
+    assert.equal(await desk.page.locator('#paper-account-resume').count(),0);
     assert.deepEqual(desk.qaRequests,[],'writing a note does not load the QAP collection');
     await desk.dialog.getByRole('button',{name:'返回笔记列表'}).click();
     assert.equal(await desk.dialog.locator('.study-notes__text').textContent(),'ab笔');

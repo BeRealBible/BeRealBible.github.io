@@ -65,6 +65,24 @@
         states.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});model.write(desc,text);
       }
     }catch{/* Damaged or locked browser storage never prevents reading or sign-in. */}
+    // Android's delta reader skips the bodies of already acknowledged,
+    // durable revisions. Keep their receipt separate from this session's
+    // edits. An empty delta is NOT a new acknowledgement of arbitrary text.
+    const io=transport;
+    let receipts=new Map(),checked=false,readFailed=false,reportRead=false;
+    transport={...io,write:note=>io.write(note),async list(known){
+      try{
+        const rows=await io.list(known);
+        if(!Array.isArray(rows))throw Error('Invalid note collection');
+        if(active()){
+          reportRead=readFailed||!checked;
+          receipts=new Map(known);
+          for(const row of rows)receipts.delete(row.note_key);
+          checked=true;readFailed=false;
+        }
+        return rows;
+      }catch(error){if(active()&&!readFailed){readFailed=true;notify();}throw error;}
+    }};
     function notify(key,source){for(const listener of listeners)listener(key,source);}
     const offModel=model.listen((key,source)=>notify(key,source));
     function process(s){
@@ -106,6 +124,7 @@
     function resume(){for(const s of states.values())process(s);}
     function merge(remote){
       if(!Array.isArray(remote))throw Error('Invalid note collection');
+      if(reportRead){reportRead=false;queueMicrotask(()=>notify());}
       for(const r of remote){
         if(typeof r.body!=='string'||r.body.length>TEXT_LIMIT||!Number.isSafeInteger(r.revision)||r.revision<1)continue;
         const desc=identified(descriptor(r.anchor_objects??r.refs),r.note_key),key=desc.noteId;
@@ -168,12 +187,22 @@
             // Replay via the normal revisioned RPC, not a bulk overwrite.
             // An isolated view avoids painting a recovered queue over a live editor.
             const sink={get:()=>null,write(){},listen:()=>()=>{}};
-            const old=create({model:sink,describe,storage,scope,active,transport,online,id,spansEnabled,restoreWriter:writer});
+            const old=create({model:sink,describe,storage,scope,active,transport:io,online,id,spansEnabled,restoreWriter:writer});
             try{await old.syncNow();}finally{old.dispose();}
             if([key,key+':links',key+':spans'].some(k=>storage.getItem(k)!==null))throw Error('另一个阅读页仍有未确认的笔记');
           });
         }
         if(foreign.size&&!await refresh())throw Error('未能再次核对云端笔记');
+        // A manual check also accounts for notes that predate this session.
+        // Fetch the full snapshot only on explicit sync if delta omitted
+        // their bodies. Never assume a missing row is a confirmed note.
+        const missing=()=>model.ids?.().some(key=>!states.get(key)?.revision)??false;
+        if(missing()&&receipts.size){
+          const rows=await transport.list();
+          if(!active())throw Error('登录账号已切换');
+          merge(rows);notify();
+        }
+        if(missing())throw Error('有本机笔记未在云端找到，已保留原文');
       }
       return true;
     }
@@ -191,7 +220,7 @@
         s.removeRejected=false;
         if(seen!==undefined&&s.text!==seen)s.blocked=true;
         s.pending.push({id:id(),change:delta(s.text,text)});s.text=text;persist();
-        model.write(s.desc,text,source);
+        model.write(s.desc,text,source,Date.now());
       }
       process(s);notify(key,source);return durable;
     }
@@ -202,7 +231,7 @@
       if(next.key===s.desc.key)return true;
       s.desc=identified(next,key);
       s.pending.push({id:id(),change:[0,0,''],refs:refsOf(next)});persist();
-      model.write(s.desc,s.text,source);process(s);notify(key,source);return true;
+      model.write(s.desc,s.text,source,Date.now());process(s);notify(key,source);return true;
     }
     function remove(desc,seen,source){
       const key=desc.noteId??desc.key;
@@ -224,8 +253,15 @@
         return {text:keep+' · 待同步',warn:!durable||s.failed,pending:true};
       }
       if(s?.removeRejected)return {text:'这条笔记在另一设备已变更，本次未删除。',warn:true};
+      if(model.get(key)){
+        if(!online())return {text:'离线 · 正在查看本机笔记',warn:true};
+        if(readFailed)return {text:'暂时无法读取云端笔记，请检查登录状态后重试同步。',warn:true};
+        if(s?.revision)return {text:'已同步',warn:false};
+        if(receipts.has(key))return {text:'上次已同步',warn:false};
+        if(!checked)return {text:'正在读取云端笔记…',warn:false};
+        return {text:'云端未找到这条笔记，已保留本机原文。',warn:true};
+      }
       if(s?.revision)return {text:'已同步',warn:false};
-      if(model.get(key))return {text:loaded?'此处缓存尚未得到云端确认。':'正在读取云端笔记…',warn:loaded};
       return {text:'',warn:false};
     }
     return {get:model.get,query:model.query,write,remove,reanchor,status,refresh,resume,syncNow,invalidate:model.invalidate,

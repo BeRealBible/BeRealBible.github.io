@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="text-selection.css?v=index-25&h=8b560aef9671">
   <script src="v25/history.js?v=index-25&h=4cfd7187c9a1" defer></script>
   <script src="v25/preferences.js?v=index-25&h=d2b77a2cb565" defer></script>
-  <script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=c73450a0ce64"></script>
+  <script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=3725c26fe594"></script>
   <script id="paper-question-inbox" data-enabled="true" src="v25/question-inbox.js?v=index-25&h=5b0837493275" defer></script>
   <script src="text-selection.js?v=index-25&h=a98fa03f5098" defer></script>
   <link rel="stylesheet" href="book-desk.css?v=index-25&h=a4f58a5689e4">
@@ -73,7 +73,7 @@
 <script defer src="v25/float-selection.js?v=index-25&h=4c4ea389724b"></script>
 <link rel="stylesheet" href="v25/compare.css?v=index-25&h=5c41f1e3f4f4"><script defer src="v25/compare.js?v=index-25&h=c09078cbb029"></script>
 <script defer src="v25/citation-links.js?v=index-25&h=cf0e6c2dac3d"></script><link rel="stylesheet" href="v25/citation-links.css?v=index-25&h=aa3c65478250">
-<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=c3d347c5e922"><script defer src="v25/note-refs.js?v=index-25&h=74277775037c"></script><script defer src="v25/notes.js?v=index-25&h=33d018d7b46b"></script><script defer src="v25/note-sync.js?v=index-25&h=5789636797d8"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=1e4a29c6b949"></script><script defer src="v25/study-qa.js?v=index-25&h=dbc3dd8f6565"></script>
+<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=18361221f902"><script defer src="v25/note-refs.js?v=index-25&h=74277775037c"></script><script defer src="v25/notes.js?v=index-25&h=daf835d1bf7d"></script><script defer src="v25/note-sync.js?v=index-25&h=fb3a57340fa9"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=1e4a29c6b949"></script><script defer src="v25/study-qa.js?v=index-25&h=7b583b4d65ef"></script>
 <link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824">
 <style>
 #v25-cold-cover{position:fixed;visibility:hidden;display:block;pointer-events:none}
@@ -186,7 +186,7 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
     <p id="study-marks-help">连续引用只在首节显示提示线，小标题不加线。关闭只隐藏提示线，仍可长按经节或章号查看资料。</p>
     <div class="study-pref-row"><span>默认提问引擎</span><span id="study-engine-choice"></span></div>
     <div id="study-index-opening" class="index-opening"></div>
-    <button id="paper-account-open" type="button" aria-haspopup="dialog" hidden>登录与同步</button>
+    <button id="paper-account-open" type="button" aria-haspopup="dialog" hidden>账号</button>
     <button id="paper-account-sync" type="button" hidden>同步笔记和设置</button>
     <p id="paper-personal-sync-status" role="status" aria-live="polite"></p>
     <button id="paper-guide-replay" class="pg-replay" type="button" hidden>重看阅读指引</button>
@@ -195,8 +195,8 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
 <dialog id="paper-account-dialog" class="study-qa study-qa--settings" aria-labelledby="paper-account-heading">
   <header class="study-qa__header">
     <div class="eyebrow">BeRealBible · 我的记录</div>
-    <h2 id="paper-account-heading">账号与同步</h2>
-    <button id="paper-account-close" type="button" class="dialog-close" aria-label="关闭账号与同步">×</button>
+    <h2 id="paper-account-heading">账号</h2>
+    <button id="paper-account-close" type="button" class="dialog-close" aria-label="关闭账号">×</button>
   </header>
   <div class="paper-account-body">
     <section id="paper-account-auth">
@@ -227,9 +227,6 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
       </div>
       <div id="paper-account-enabled" hidden>
         <p>云端同步已开启。同步不会在阅读中自动跳页。</p>
-        <div class="paper-account-actions">
-          <button id="paper-account-resume" type="button" data-account-action>继续同步的进度</button>
-        </div>
       </div>
       <button id="paper-account-logout" type="button" data-account-action>退出登录</button>
     </section>
