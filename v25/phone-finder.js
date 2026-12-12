@@ -1,8 +1,7 @@
-/* Mobile Web only. The directory and the locator keep their original nodes,
+/* Mobile reader. The directory and the locator keep their original nodes,
    handlers and reading model. No second copy of the 66 books or query state. */
 'use strict';
-window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog,markCurrentBook})=>{
-  if(window.PAPER_ANDROID)return;
+window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCurrentBook})=>{
   // Choose the interaction model once. An Android foldable can start with
   // the inner screen open and omit "Mobile"; a convertible PC may have a
   // touch screen as well as a mouse. Resizing neither changes the host nor
@@ -12,8 +11,7 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
     /Android|iPhone|iPod|HarmonyOS/i.test(navigator.userAgent);
   const touchFirst=matchMedia('(pointer: coarse) and (hover: none)').matches&&
     !matchMedia('(any-pointer: fine), (any-hover: hover)').matches;
-  if(!handset&&!touchFirst)return;
-  const eleven=matchMedia('(min-width:660px)');
+  if(!window.PAPER_ANDROID&&!handset&&!touchFirst)return;
   const books=dialog.querySelector('.v25-book-directory__scroll');
   if(!books)return;
   const slot=document.createElement('div');
@@ -38,7 +36,6 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
   trigger.setAttribute('aria-label','目录与搜索');trigger.title='目录与搜索';
   toolLabel.textContent='目录';input.placeholder='输入坐标或关键词，如约3:16';
   syncBooks();
-  eleven.addEventListener('change',layout);
   // Reveal the list before the finder measures its first row. Hidden rows all
   // have zero height, so measuring early can scroll past the first candidate.
   for(const event of ['input','compositionend'])input.addEventListener(event,()=>{if(reading())syncBooks();},true);
@@ -87,7 +84,9 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
   books.addEventListener('click',event=>{
     if(reading()&&event.target.closest?.('button[data-book]'))finish();
   },true);
-  return {active:()=>true,width:()=>eleven.matches?720:460,height:()=>eleven.matches?294:480,
+  // Keep the same column of paper for books, suggestions and results. The
+  // finder clamps it to the visible viewport above the keyboard on every resize.
+  return {active:()=>true,width:()=>390,height:()=>480,
     update(height){
       panel.style.setProperty('--vf-panel-height',height+'px');
       syncBooks();

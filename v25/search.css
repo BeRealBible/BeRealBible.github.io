@@ -176,12 +176,11 @@ html[data-phone-finder] #verse-finder[data-docked]:not([data-note-search]) #vf-i
 }
 #verse-finder .v25-book-directory__scroll{flex:1;padding:0;min-width:0;touch-action:pan-y}
 #verse-finder .v25-book-directory__groups{
-  --dir-row:clamp(32px,calc((var(--vf-panel-height) - 60px) / 11),38px)
+  --dir-columns:6;--dir-row:clamp(32px,calc((var(--vf-panel-height) - 60px) / 11),38px)
 }
-@media(min-width:660px){
-  #verse-finder .v25-book-directory__groups{--dir-row:clamp(32px,calc((var(--vf-panel-height) - 60px) / 6),38px)}
+#verse-finder .v25-book-directory__book{
+  --dir-north:var(--north-6,none);--dir-west:var(--west-6,none);font-size:16px;touch-action:pan-y
 }
-#verse-finder .v25-book-directory__book{font-size:16px;touch-action:pan-y}
 #verse-finder .v25-book-directory__label{top:1px;font-size:8px;letter-spacing:0}
 #verse-finder .v25-book-directory__book:has(.v25-book-directory__label) .v25-book-directory__name{transform:translateY(4px)}
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-list button{

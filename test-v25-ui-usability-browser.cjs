@@ -223,6 +223,11 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         await scopes.waitFor();
         const hit=finder.locator('#vf-list button').first(),status=$('#vf-status');
         await hit.waitFor();assert.ok(!await assist.isVisible());
+        if(joined){
+          const r=await finder.boundingBox();
+          assert.ok(r.width<=390&&Math.abs(r.x+r.width/2-width/2)<1,'mobile results stay narrow and centered');
+          if(width===822)await shot('unfolded-results');
+        }
         await activate(scopes.getByRole('button',{name:'指定书卷',exact:true}));
         await activate(finder.getByRole('group',{name:'指定书卷'}).getByRole('button',{name:'犹大书',exact:true}));
         assert.equal(await status.textContent(),'未找到经文');await widen.waitFor();
@@ -239,20 +244,25 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           await input.fill('CSJ');await input.evaluate(el=>el.setSelectionRange(1,1));
           const field=await input.elementHandle();
           await page.setViewportSize({width:884,height:832});
-          await page.waitForFunction(()=>document.querySelector('#verse-finder').clientWidth>600,null,{timeout:4000});
+          await page.waitForFunction(()=>{
+            const r=document.querySelector('#verse-finder').getBoundingClientRect();
+            return r.width<=390&&Math.abs(r.x+r.width/2-442)<1;
+          },null,{timeout:4000});
+          const resultWidth=(await finder.boundingBox()).width;
           assert.ok(await field.evaluate(el=>el===document.activeElement&&el.value==='CSJ'&&el.selectionStart===1));
           assert.ok(await finder.evaluate(el=>el.hasAttribute('data-docked')));
           assert.equal(await shelf.locator('.rh-directory,.pcz-control').evaluateAll(items=>items.every(el=>!el.getClientRects().length)),true);
           await input.fill('');await finder.locator('.vf-directory').waitFor();
           const columns=()=>finder.locator('#v25-book-directory-groups').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
-          assert.equal(await columns(),11);
+          assert.equal(await columns(),6);
+          assert.equal((await finder.boundingBox()).width,resultWidth);
           assert.ok(await finder.locator('[data-book="REV"]').evaluate(el=>{
             const r=el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
           }),'last book can be tapped while unfolded');
           await shot('unfolded-directory');
           await page.setViewportSize({width,height});
-          await page.waitForFunction(()=>document.querySelector('#verse-finder').clientWidth<450,null,{timeout:4000});
+          await page.waitForFunction(()=>document.querySelector('#verse-finder').getBoundingClientRect().width<=382,null,{timeout:4000});
           assert.equal(await columns(),6);
           assert.ok(await field.evaluate(el=>el===document.activeElement));
           assert.equal(await finder.locator('button[data-book]').count(),66);

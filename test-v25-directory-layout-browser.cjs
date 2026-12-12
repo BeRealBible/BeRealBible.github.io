@@ -8,7 +8,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
 const fixtures=[
   {width:1280,height:840,touch:false},{width:1024,height:768,touch:true},
   {width:390,height:844,touch:true},{width:320,height:690,touch:true},
-  {width:844,height:390,touch:true},{width:320,height:460,touch:true,scroll:true}
+  {width:844,height:390,touch:true,scroll:true},{width:320,height:460,touch:true,scroll:true}
 ];
 const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
 
@@ -97,7 +97,8 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
         assert.ok(metric.minW>=44&&metric.minH>=(joined?32:39),JSON.stringify(metric));
         if(joined)assert.ok(metric.minH<=38);
         assert.ok(metric.namesRatio>=1.30&&metric.namesRatio<=1.52,'two-character label ratio '+metric.namesRatio);
-        assert.equal(metric.columns,width>=660?11:6);
+        assert.equal(metric.columns,!joined&&width>=660?11:6);
+        if(joined)assert.ok((await dialog.boundingBox()).width<=390);
         assert.deepEqual(metric.rowCounts,Array(66/metric.columns).fill(metric.columns));
         assert.ok(metric.packed,'neighboring cells touch with no unused track');
         assert.ok(metric.categoryLabels.every(g=>g.name===g.tag&&g.linked));
