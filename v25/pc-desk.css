@@ -1,0 +1,42 @@
+/* The edging and controls live in screen pixels. Only the paper is scaled. */
+/* Reduced motion in the base theme adds a .01ms transition to every node.
+   Inheriting zoom can otherwise animate thousands of individual SVG glyphs
+   and leave their hit boxes on the old spread for the first click. */
+@media(prefers-reduced-motion:reduce){
+  #stage[data-desk-count] #book .paper svg,#stage[data-desk-count] #book .paper svg *,
+  .pd-seat *{transition-property:none}
+}
+.pd-seat{position:absolute;inset:0 auto auto 0;pointer-events:none;transform-origin:0 0;z-index:2;transition-property:none}
+.pd-seat[hidden],.pd-skin[hidden],.pd-menu[hidden],#stage[data-v25-opening] .pd-seat{display:none}
+.pd-skin{position:absolute;top:0;left:0;height:720px;transform-origin:0 0;pointer-events:auto;cursor:grab;
+  border-radius:8px;background:#281b14 var(--v25-binding-grain,none);box-shadow:0 3px 5px #2a1e1970,0 12px 29px #44331d29}
+.pd-skin::before{position:absolute;content:'';inset:4px;border-radius:4px;background:linear-gradient(160deg,#e1d4bc,#d9c8ad)}
+.pd-skin *{pointer-events:none!important}
+.pd-volume{position:absolute;top:6px;width:960px;height:704px;overflow:visible}
+.pd-pages{position:absolute;inset:0;display:flex;z-index:2;box-shadow:0 2px 4px #4630214d}
+.pd-pages>svg{width:480px;height:704px;overflow:hidden;display:block}
+.pd-pages:after{content:'';position:absolute;inset:0 479px;background:linear-gradient(90deg,#44291116,#fffdf740)}
+.pd-loading{position:absolute;inset:8px;background:#fffdf1;color:#876845;font:26px var(--serif,serif);display:grid;place-items:center}
+.pd-seat[data-active]{z-index:4}
+html[data-reader-chrome=visible] .pd-seat[data-active]::after,
+.stage-wrap:has(#verse-finder:not([hidden]):not([data-note-search])) .pd-seat[data-active]::after,
+.stage-wrap:has(.edge-chapters:not([hidden])) .pd-seat[data-active]::after{
+  content:'';position:absolute;inset:-3px;border-radius:8px;border:2px solid #c48a39;box-shadow:0 0 0 1px #fff0b48c,0 0 8px #aa671845;pointer-events:none}
+.pd-more{position:absolute;z-index:1;top:0;left:61%;transform:translate(-50%,-50%);pointer-events:auto;
+  width:28px;height:19px;padding:0;border:1px solid #ac8b60;border-radius:20px;background:#fff8e9;
+  color:#6b482d;box-shadow:0 2px 4px #38231029;font:700 16px/14px system-ui;letter-spacing:1px;cursor:pointer;opacity:0;transition:opacity .12s}
+.pd-seat[data-pd-slot="1"] .pd-more{top:100%;left:39%}
+.pd-seat[data-pd-slot="2"] .pd-more{top:50%;left:100%}
+.pd-seat[data-pd-slot="3"] .pd-more{top:50%;left:0}
+.pd-seat[data-pd-slot="4"] .pd-more{left:50%}
+html[data-reader-chrome=visible] .pd-more,.pd-seat:hover .pd-more,.pd-more:focus-visible,.pd-more[aria-expanded=true],.pd-more:hover,
+#desk-surface:has(#book:hover) .pd-seat[data-active] .pd-more{opacity:1}
+.pd-more:hover,.pd-more[aria-expanded=true]{background:#ffe2af}
+.pd-menu{position:fixed;z-index:85;min-width:144px;max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto;
+  padding:5px;border:1px solid #a8895e;border-radius:7px;background:linear-gradient(100deg,#f5e8cd,#fff9eb);box-shadow:0 6px 21px #30231336;color:#483424;font:14px/1.4 var(--ui,sans-serif)}
+.pd-title{display:block;color:#896343;font:500 12px/1.4 var(--ui,sans-serif);padding:5px 8px 7px;border-bottom:1px solid #b59a694d}
+.pd-action,.pd-actions button{padding:7px 9px;font:inherit;color:inherit;border:0;background:none;border-radius:4px;text-align:left;cursor:pointer}
+.pd-action{display:block;width:100%}
+.pd-action:hover,.pd-action:focus-visible,.pd-actions button:hover{background:#b787422e}
+.pd-actions{display:flex;gap:4px;justify-content:space-between;margin-top:6px;border-top:1px solid #b59a694d;font:12px/1.3 var(--ui,sans-serif)}
+.pd-actions button{padding:6px 5px;white-space:nowrap}

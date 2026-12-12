@@ -5,16 +5,16 @@
 })(typeof window==='undefined'?globalThis:window,function(){
   'use strict';
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-  function zoomLimits(scale,fit,limit){
+  function zoomLimits(scale,fit,limit,min=fit){
     if(![scale,fit,limit].every(Number.isFinite)||fit<=0||limit<fit)return null;
     const max=Math.max(100,Math.floor(limit/fit*100));
-    return {max,value:clamp(Math.round(scale/fit*100),100,max)};
+    return {max,value:clamp(Math.round(scale/fit*100),Math.floor(min/fit*100),max)};
   }
-  function asScale(percent,fit,limit){
+  function asScale(percent,fit,limit,min=fit){
     const bounds=zoomLimits(fit,fit,limit);
     if(!bounds||!Number.isFinite(percent))return null;
     if(percent>=bounds.max&&bounds.max>100)return limit;
-    return clamp(percent/100*fit,fit,limit);
+    return clamp(percent/100*fit,min,limit);
   }
   const sessions=new WeakSet();
   function mount({doc,win,stage,history,onZoom}){
@@ -46,8 +46,9 @@
     else control.addEventListener('keydown',event=>{if(event.key==='Escape'&&!panel.hidden){event.preventDefault();event.stopPropagation();show(false,true);}});
     control.addEventListener('focusout',event=>{if(!panel.hidden&&event.relatedTarget&&!control.contains(event.relatedTarget))show(false);});
     doc.addEventListener('pointerdown',event=>{if(!panel.hidden&&!event.composedPath().includes(control))show(false);},true);
-    function sync(scale,fit,limit){
-      const bounds=zoomLimits(scale,fit,limit);if(!bounds)return;
+    function sync(scale,fit,limit,min=fit){
+      const bounds=zoomLimits(scale,fit,limit,min);if(!bounds)return;
+      range.min=String(Math.floor(min/fit*100));
       range.max=String(bounds.max);range.value=String(bounds.value);
       value.value=bounds.value+'%';range.setAttribute('aria-valuetext',value.value);
     }

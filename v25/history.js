@@ -62,8 +62,9 @@
       const encoded=JSON.stringify(state);if(encoded===raw)return;
       try{if(storage?.setItem){storage.setItem(key,encoded);raw=encoded;}}catch{/* private/locked stores still work for this session */}
     }
+    let openIds=new Set();
     function trim(keep){
-      const retained=new Set([current,keep].filter(id=>{const e=find(id);return e&&!e.pinned;}));
+      const retained=new Set([current,keep,...openIds].filter(id=>{const e=find(id);return e&&!e.pinned;}));
       for(const e of state.items)if(!e.pinned&&retained.size<MAX_RECENT)retained.add(e.id);
       state.items=state.items.filter(e=>e.pinned||retained.has(e.id));
     }
@@ -87,9 +88,17 @@
       current=active?(active.page===loc.page?active.id:state.items.find(e=>same(e,loc))?.id||null):null;
       return copy(find(current));
     }
+    // Bind a restored PC seat without publishing a new reading to the account.
+    function attach(loc){
+      pull();
+      const active=find(state.activeId);
+      const row=active&&active.page===loc.page?active:state.items.find(e=>e.page===loc.page&&e.ref===loc.ref);
+      current=row?.id||null;
+      return copy(row);
+    }
     function advance(loc){
       pull();loc=location(loc,pageCount);const e=find(current);if(!loc)return null;
-      if(byChapter&&!e)return visit(loc,true);
+      if(byChapter&&!e)return openIds.size?duplicate(loc):visit(loc,true);
       if(!e)return null;
       if(same(e,loc)&&state.activeId===current)return copy(e);
       Object.assign(e,loc);if(byChapter)e.anchor={...loc};
@@ -102,8 +111,27 @@
       if(main)current=state.activeId=e.id;
       trim(e.id);save();return copy(e);
     }
+    function duplicate(loc){
+      pull();loc=location(loc,pageCount);if(!loc||!byChapter)return null;
+      return visit(loc,true,{id:'r'+(++state.serial),pinned:false});
+    }
     function visitFloat(loc){
       pull();loc=location(loc,pageCount);
+      // A floating reader must not move a physical copy's bookmark.
+      if(byChapter&&loc&&openIds.size){
+        const match=state.items.find(e=>!e.pinned&&!openIds.has(e.id)&&matches(e,loc));
+        if(match)return visit(loc,false,match);
+        // Preserve the shelf's recency rule, but keep the exact verse and
+        // active seat intact when the only matching copy is on the desk.
+        const seated=state.items.find(e=>openIds.has(e.id)&&matches(e,loc));
+        if(seated){
+          if(!seated.pinned&&state.items[0]!==seated){
+            state.items=[seated,...state.items.filter(e=>e!==seated)];
+            save();
+          }
+          return copy(seated);
+        }
+      }
       return byChapter&&loc?visit(loc,false):null;
     }
     function jump(loc,requestedId){
@@ -133,7 +161,7 @@
       pull();loc=location(loc,pageCount);if(!loc)return null;
       if(byChapter){
         const e=find(current);
-        return e?visit(loc,true,e):visit(loc,true);
+        return e?visit(loc,true,e):openIds.size?duplicate(loc):visit(loc,true);
       }
       const e=find(current);if(!e)return jump(loc);
       Object.assign(e,loc);e.anchor={...loc};state.activeId=e.id;save();return copy(e);
@@ -159,7 +187,7 @@
       state.items.splice(Math.min(index,state.items.length),0,entry);trim(entry.id);save();
       return true; // Restore the record, not the reading position.
     }
-    return {start,advance,jump,pickVerse,visitFloat,list,pin,remove,undo,get:id=>{pull();return copy(find(id));},
+    return {start,attach,advance,jump,pickVerse,visitFloat,duplicate,retain:ids=>{openIds=new Set(ids);},list,pin,remove,undo,get:id=>{pull();return copy(find(id));},
       current:()=>{pull();return current;},canUndo:()=>Boolean(removed)};
   }
   function label(e){return (e.bookName||e.bookCode||'书页')+(e.ref?' '+e.ref:(!e.bookName&&!e.bookCode?' '+(e.page+1):''));}
@@ -371,7 +399,7 @@
     win?.addEventListener('storage',sync);listen(win,'paper-account-data',e=>sync(e.detail||{}));render();
     const apply=(name,...args)=>{const result=model[name](...args);render();if(name==='jump'&&result)revealInTrack(result.id);return result;};
     return {start:loc=>apply('start',loc),advance:loc=>apply('advance',loc),pickVerse:loc=>apply('pickVerse',loc),jump:(loc,id)=>apply('jump',loc,id),visitFloat:loc=>apply('visitFloat',loc),
-      list:model.list,element:host,
+      list:model.list,element:host,retain:model.retain,attach:loc=>apply('attach',loc),duplicate:loc=>apply('duplicate',loc),
       destroy(){detachBack?.();cancelHold();clearShown();contacts.clear();for(const off of listeners)off();win?.removeEventListener('storage',sync);host.replaceChildren();controls.clear();shell?.classList.remove('has-history-shelf');doc.documentElement.classList.remove('paper-history-on');}};
   }
   return {KEY,COMPARE_KEY,MAX_RECENT,createModel,create,label};

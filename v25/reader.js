@@ -90,7 +90,7 @@
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
     (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
-  const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null;
+  const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null,table=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
   const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
     paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
@@ -110,7 +110,8 @@
     const ref=preciseRef?.page===page&&preciseRef.bookCode===b.code&&preciseRef.ref||p.start||'';
     return {page,bookName:b.name,bookCode:b.code,ref};
   }
-  function advanceHistory(){const row=history?.advance(readingLocation());if(row)deskKey=row.id;}
+  function record(row){if(row){deskKey=row.id;table?.update(row);}}
+  function advanceHistory(){record(history?.advance(readingLocation()));}
   if(saved?.explicitRef&&saved.ref&&saved.bookName===currentBook().name&&saved.page===readingLocation().page){
     preciseRef={page:saved.page,bookCode:currentBook().code,ref:saved.ref};
   }
@@ -132,7 +133,7 @@
     // Convertible PCs can report a coarse primary pointer. A wide desk with
     // its entire case in shot follows the desk rule, not the phone/pointer rule.
     const desktopOS=/Windows|Macintosh|CrOS|Linux (x86_64|i[36]86)/i.test(navigator.userAgent);
-    if(view.w<600||(flatTouch&&!(desktopOS&&view.w>=720)&&!(view.w>=960&&view.w>view.h)))return null;
+    if(!table?.multiple()&&(view.w<600||(flatTouch&&!(desktopOS&&view.w>=720)&&!(view.w>=960&&view.w>view.h))))return null;
     if(fullCutWidth===null){
       const b=window.PaperEdgeIndex.layout(D.books,D.pages.length,(D.pages.length/2)&~1,smoothProfile ? .7 : 1,FIRST_SPREAD).bounds;
       fullCutWidth=b.leftExtent+b.rightExtent;
@@ -328,6 +329,9 @@
     return h<=v.h-PAN_PAD*2?[center,center]:[v.bottom-PAN_PAD-h,v.top+PAN_PAD];
   }
   function constrain(){
+    if(table?.multiple()){
+      const c=deskCamera(),p=table.constrain(c);x+=p.x-c.x;y+=p.y-c.y;return;
+    }
     const e=envelope(),w=(e.right-e.left)*scale,pad=PAN_PAD,v=readingFrame();
     if(w<=v.w-pad*2)x=v.left+v.w/2-(e.left+e.right)*scale/2;
     else{
@@ -345,18 +349,66 @@
       book.style.transform='none';
     }else book.style.transform=`translate(${x}px,${y}px) scale(${scale})`;
     if(!v25)$('zoom-value').textContent=Math.round(scale/fitScale*100)+'%';
-    coverZoom?.sync(scale,fitScale,MAX_SCALE);
-    $('zoom-in').disabled=scale>=MAX_SCALE;$('zoom-out').disabled=scale<=fitScale;
+    coverZoom?.sync(scale,fitScale,MAX_SCALE,minScale());
+    $('zoom-in').disabled=scale>=MAX_SCALE;$('zoom-out').disabled=scale<=minScale();
     stage.dataset.scale=scale.toFixed(4);stage.dataset.x=x.toFixed(2);stage.dataset.y=y.toFixed(2);
     ['fit-book','focus-left','focus-right'].forEach((id,i)=>$(id).classList.toggle('active',focus===['fit','left','right'][i]));
     $('surface-caption').style.opacity=scale>fitScale*1.2?'0':'1';
     // A translation moves the mounted paper, its cuts and its ink together.
     // Only scale, selection of the current book or a new spread needs the index repainted.
     if(!panOnly)updateIndex();
-    syncCase();positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
+    syncCase();table?.layout();positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
   }
   function measureFit(){const e=envelope(),margin=view.w<560?30:120;return Math.min((view.w-margin)/(e.right-e.left),(view.h-(view.w<560?38:120))/e.bottom);}
-  function fit(){interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;constrain();transform();save();}
+  function fit(){
+    interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;
+    if(table?.multiple()){const b=boardLayout();x=(view.w-b.width*scale)/2+b.left*scale;y=(view.h-724*scale)/2;}
+    constrain();transform();save();
+  }
+  function deskCamera(){
+    const b=boardLayout()||{left:fullCutWidth/2+7,width:974+fullCutWidth};
+    return {...view,x:x-b.left*scale,y:y-6*scale,width:b.width,scale,fit:fitScale};
+  }
+  function minScale(){return table?.multiple()?table.bounds(deskCamera()).scale:fitScale;}
+  function overview(persist=true){
+    if(!table?.multiple()){fit();return;}
+    interrupt();adaptRightEdge=null;searchAnchor=null;focus='desk';
+    fitScale=measureFit();
+    const p=table.bounds(deskCamera());
+    scale=p.scale;x=p.x+boardLayout().left*scale;y=p.y+6*scale;
+    transform();if(persist)save();
+  }
+  function paintCopy(host,row,slot){
+    const n=clamp(row.page&~1,FIRST_SPREAD,MAX_SPREAD);
+    const volume=document.createElement('div');volume.className='pd-volume';volume.inert=true;
+    const faces=document.createElement('div');faces.className='pd-pages';
+    // Every gradient is local even when two copies show the same printed face.
+    faces.innerHTML=(svgPage(n)+svgPage(n+1)).replaceAll('paper-'+n+'"','pc'+slot+'-paper-'+n+'"')
+      .replaceAll('paper-'+(n+1)+'"','pc'+slot+'-paper-'+(n+1)+'"').replaceAll('url(#paper-','url(#pc'+slot+'-paper-');
+    volume.append(faces);host.append(volume);
+    const cuts=window.PaperEdgeIndex.create(volume,{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,
+      depthScale:.70,splitLeaves:true,onSelect:()=>{}});
+    const e=cuts.update({spread:n,scale:1,currentBook:D.books.find(b=>b.code===row.bookCode)});
+    volume.style.left=boardLayout(e).left+'px';
+    return ()=>cuts.destroy?.();
+  }
+  function activateCopy(row,origin,center){
+    const next=clamp(row.page&~1,FIRST_SPREAD,MAX_SPREAD);
+    searchAnchor=null;adaptRightEdge=null;columnReading=null;
+    spread=next;readingSide=row.page&1;
+    preciseRef={page:row.page,bookCode:row.bookCode,ref:row.ref};
+    render();fitScale=measureFit();focus='custom';
+    const b=boardLayout();
+    x=origin.x+(b?.left||0)*scale;y=origin.y+6*scale;
+    const selected=history.jump(row,row.id);deskKey=selected?.id||null;
+    transform();stage.focus({preventScroll:true});
+    if(!center){save();return;}
+    const fromX=x,fromY=y;
+    x=(view.w-(b?.width||960)*scale)/2+(b?.left||0)*scale;y=(view.h-724*scale)/2;
+    positionReadingAnchor(preciseRef);constrain();
+    const dest={x,y};x=fromX;y=fromY;
+    slideCamera(dest,'deskPan',()=>{transform();save();});
+  }
   // Paper identities identify a spread, not its chapter/verse position.
   // Use the exact destination's printed ink in the existing coordinate system.
   function positionReadingAnchor(requested){
@@ -406,12 +458,12 @@
     y=18;const id=positionReadingAnchor(arriving?preciseRef:null);constrain();preferReadingColumn(id);transform();save();
   }
   function zoom(next,at={x:view.w/2,y:view.h/2},textZoom=true){
-    searchAnchor=null;interrupt(true);next=clamp(next,fitScale,MAX_SCALE);
+    searchAnchor=null;interrupt(true);next=clamp(next,minScale(),MAX_SCALE);
     const changed=Math.abs(next-scale)>.00001;
     if(changed)adaptRightEdge=null;
     x=at.x-(at.x-x)/scale*next;y=at.y-(at.y-y)/scale*next;
     scale=next;focus=scale===fitScale?'fit':'custom';constrain();transform();save();
-    if(changed&&textZoom)offerAdapt();
+    if(changed){table?.auto();if(textZoom)offerAdapt();}
   }
   // The loose paper overlays live outside the stage; zoom the book, not the web page.
   window.addEventListener('v25-paper-zoom',e=>{
@@ -442,13 +494,15 @@
       x=clamp(ax,8,view.w-8)-(ax-x)*next/scale;y=clamp(ay,8,view.h-8)-(ay-y)*next/scale;
       scale=next;transform();return;
     }
-    if(focus==='fit')scale=fitScale;
-    else if(widthChanged||!flatTouch){scale=clamp(pose.zoom*fitScale,fitScale,MAX_SCALE);x=view.w/2-pose.cx*scale;y=view.h/2-pose.cy*scale;}
+    if(table?.multiple()&&focus==='desk'){overview();return;}
+    if(focus==='fit'&&!table?.multiple())scale=fitScale;
+    else if(widthChanged||!flatTouch){scale=clamp(pose.zoom*fitScale,minScale(),MAX_SCALE);x=view.w/2-pose.cx*scale;y=view.h/2-pose.cy*scale;}
     if(widthChanged&&searchAnchor&&searchAnchor===preciseRef){
       if(view.w<640)scale=Math.max(1,scale);
       positionReadingAnchor(searchAnchor);
     }
     constrain();transform();
+    if(table)table.auto();
     if(reframeOpening)opening.reframe(openingPose());
     if(reframeDirectory)pageJump.reframe(openingPose());
   }
@@ -904,6 +958,7 @@
     if(startFold(direction,count,source))settleFold();
   }
   function interrupt(keepSelection=false){
+    table?.cancel();
     paperIntent++;
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
@@ -945,7 +1000,10 @@
       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
       constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
       searchAnchor=requested?.search?preciseRef:null;
-      const location=readingLocation(),row=history?.jump(location,entryId);deskKey=destinationKey||row?.id||null;
+      const location=readingLocation();
+      // Desktop navigation turns the current physical copy; it never
+      // steals a matching chapter's seat or allocates a sixth book.
+      record(table&&!entryId?history?.pickVerse(location):history?.jump(location,entryId));
       feedback(`${location.bookName} · ${location.ref||'卷首'}`);return openingPose();
     };
     if(noTurnMotion||reduceMotion()||requested?.search){complete();return;}
@@ -991,7 +1049,10 @@
     onDirectory:quickDirectory&&window.V25BookGroups&&openBookDirectory,
     mountFullscreen:window.PaperImmersion?.bindFullscreen,
     onFloat:loc=>{selection?.reset({keepFocus:true});compare.clearSelection();compare.open(loc);},
-    onNavigate:(page,id,entry)=>jump(page,null,id,entry,id)});
+    onNavigate:(page,id,entry)=>{
+      if(table)table.navigate({...entry,id});
+      else jump(page,null,id,entry,id);
+    }});
   selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,crossPage:true,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
     onBegin:compare.clearSelection,onMarksChange:compare.refreshHighlights,
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
@@ -1037,7 +1098,7 @@
     quickDirectory.close();interrupt();
     const cut=index.cutForBook?.(i);if(!cut)return;
     window.PaperImmersion?.hideChrome();stage.focus({preventScroll:true});
-    const to=cameraTarget(view.w*(cut.side==='left'?.22:.78)-(cut.x+cut.width/2)*scale,
+    const to=table?.multiple()&&boardPose()?.whole?{x,y}:cameraTarget(view.w*(cut.side==='left'?.22:.78)-(cut.x+cut.width/2)*scale,
       view.h*.5-(cut.y+cut.height/2)*scale),dx=to.x-x,dy=to.y-y;
     const frame=bookFrame(),a=cut.anchor;
     // Choose the dock at the real cut's arrival point, even if the cut
@@ -1206,6 +1267,9 @@
   document.addEventListener('visibilitychange',resetShelfTap);
   function pointerDown(e){
     handledTap=null;
+    if(e.target.closest?.('.pd-more'))return;
+    if(!pointers.size&&e.button===0)table?.cancel();
+    const changing=!!(table&&!fold&&!jumpState&&!pointers.size&&e.button===0&&table.hit(e.target));
     paperIntent++;
     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
@@ -1255,7 +1319,7 @@
     const start=relative(e),chapterBadge=target?.closest?.('[data-chapter-total]');
     const token=fold||indexTarget||linkTarget||chapterBadge||adaptHit||columnHit?null:selection?.hit(e.clientX,e.clientY,target);
     const bx=(start.x-x)/scale,by=(start.y-y)/scale;
-    const g=gesture={start,end:start,indexTarget,linkTarget,cuts,links,token,chapterBadge,adaptHit,columnHit,wasTurning:!!fold,baseX:x,baseY:y,baseScale:scale,kind:'pending',pinched:false,
+    const g=gesture={start,end:start,indexTarget,linkTarget,cuts,links,token,chapterBadge,adaptHit,columnHit,changing,wasTurning:!!fold,baseX:x,baseY:y,baseScale:scale,kind:'pending',pinched:false,
       edge:columnHit||linkTarget?0:inwardDirection(bx,by),rim:columnHit||linkTarget?0:horizontalPaperEdge(bx,by),leaf:bx<480?-1:1,
       fromPaper:onPaper(bx,by),
       touchFit:smoothTurn&&flatTouch&&e.pointerType==='touch'&&focus==='fit'&&onPaper(bx,by),
@@ -1317,7 +1381,7 @@
     const g=gesture,c=centroid();g.end=c;
     if(g.pinched){
       if(pointers.size===1){if(g.tail&&!g.cancelled)panTo(g.baseX+c.x-g.start.x,g.baseY+c.y-g.start.y);return;}
-      searchAnchor=null;scale=clamp(g.baseScale*distance()/Math.max(1,g.baseDistance),fitScale,MAX_SCALE);
+      searchAnchor=null;scale=clamp(g.baseScale*distance()/Math.max(1,g.baseDistance),minScale(),MAX_SCALE);
       if(Math.abs(scale-g.initialScale)>.00001)adaptRightEdge=null;
       x=c.x-(g.start.x-g.baseX)/g.baseScale*scale;y=c.y-(g.start.y-g.baseY)/g.baseScale*scale;
       focus=scale===fitScale?'fit':'custom';constrain();transform();return;
@@ -1375,7 +1439,7 @@
       if(g.cancelled&&g.kind==='swipe'&&fold&&!fold.settling)settleFold(false);
       stage.dataset.lastGesture=g.cancelled?'cancelled':g.pinched?'pinch':'turning';
       if(g.pinched){
-        save();
+        save();table?.auto();
         if(!g.cancelled&&e.pointerType==='touch'&&g.fromPaper&&!g.cuts.size&&Math.abs(scale/g.initialScale-1)>=.01)offerAdapt();
       }
       return;
@@ -1384,6 +1448,7 @@
     // sheet is still up, don't also reveal the shelf over its last row
     // or select the verse underneath it.
     if(g.kind==='pending'&&phoneWeb()&&!$('verse-finder').hidden){resetShelfTap();return;}
+    if(g.changing&&g.kind==='pending')return;
     if(doubleShelfTap(e,g,end))return;
     if(g.kind==='pending'&&g.linkTarget){
       // With native viewport zoom, a touch after a pan can deliver both
@@ -1423,7 +1488,7 @@
         const page=t.entry.index,b=D.books[D.pages[page]?.b];
         if(match&&b){
           readingSide=page-spread;preciseRef={page,bookCode:b.code,ref:match[1]};
-          const row=history?.pickVerse({...preciseRef,bookName:b.name});if(row)deskKey=row.id;
+          record(history?.pickVerse({...preciseRef,bookName:b.name}));
           render({reusePages:true});save();
         }
       }
@@ -1444,7 +1509,7 @@
       const dx=end.x-g.start.x,dy=end.y-g.start.y;
       const continuation=columnSwipe(g,dx,dy,e.pointerType,true);
       const done=()=>{
-        if(g.panned)save();
+        if(g.panned){save();table?.auto();}
         if((g.fromPaper||g.panned)&&Math.abs(dy)>=MOVE_SLOP&&Math.abs(dy)>=1.35*Math.abs(dx))revealAtVerticalEnd(dy);
         if(continuation&&columnSwipe(g,dx,dy,e.pointerType,true)?.from===continuation.from){
           offerColumnShortcut(continuation);stage.dataset.lastGesture='column-end';
@@ -1500,17 +1565,17 @@
       dx=(e.deltaX||0)*unit,dy=(e.deltaY||0)*unit;
     // A trackpad pinch (or Ctrl+wheel) belongs to the same book even when
     // its focal point is a native book-index button. Never zoom the browser.
-    if(e.ctrlKey||e.metaKey){
+    if(e.ctrlKey||e.metaKey||table?.multiple()&&Math.abs(dy)>Math.abs(dx)){
       e.preventDefault();wheelBurst=null;if(fold||pointers.size||!dy)return;
-      const next=clamp(scale*Math.exp(-dy*.003),fitScale,MAX_SCALE);
+      const next=clamp(scale*Math.exp(-dy*.003),minScale(),MAX_SCALE);
       zoom(next,at,!overIndex);
       return;
     }
     e.preventDefault();if(overIndex||pointers.size){wheelBurst=null;return;}
     stopCoast();hideColumnShortcut();cancelStartPan();
-    if(scale>fitScale+.00001){
+    if(scale>fitScale+.00001||table?.multiple()){
       if(fold){wheelBurst=null;return;}
-      if(panTo(x-dx,y-dy))save();wheelStroke(e,dx,dy);return;
+      if(panTo(x-dx,y-dy)){save();table?.auto();}wheelStroke(e,dx,dy);return;
     }
     if(!onPaper((at.x-x)/scale,(at.y-y)/scale))return;
     const b=wheelStroke(e,dx,dy);
@@ -1556,7 +1621,7 @@
   if(!window.V25Account?.usingProfile)deskKey=history?.start(readingLocation())?.id||null;
   coverZoom=window.PaperCoverZoom?.mount({doc:document,win:window,stage,history:$('reading-history'),
     onZoom(percent){
-      const next=window.PaperCoverZoom.asScale(percent,fitScale,MAX_SCALE);
+      const next=window.PaperCoverZoom.asScale(percent,fitScale,MAX_SCALE,minScale());
       if(next===null)return;
       if(chapters?.isOpen())zoomWithChapterMenu(next/scale);else zoom(next);
     }});
@@ -1614,4 +1679,31 @@
   controllerReady=true;
   new MutationObserver(syncCase).observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});syncCase();
   if(!window.V25Account?.usingProfile)save();
+  // Explicit PC web host only. Never load secondary ink during the cover
+  // animation, and never infer a desktop from a foldable's viewport width.
+  if(history&&D.physical&&window.V25PcDesk&&!window.PAPER_ANDROID&&document.documentElement.hasAttribute('data-pc-finder')){
+    function mountTable(){
+      if(table||stage.hasAttribute('data-v25-opening'))return;
+      table=window.V25PcDesk({stage,surface:caseDesk,history,storage,initial:readingLocation(),liveId:deskKey,
+        camera:deskCamera,activate:activateCopy,overview,fit,paint:paintCopy,feedback,delivery,interrupt,
+        first:FIRST_SPREAD,last:LAST_PAGE,float:row=>{selection?.reset({keepFocus:true});compare.clearSelection();compare.open(row);},
+        canSwitch:()=>!gesture&&!fold&&!jumpState&&!startPanKind&&!chapters?.isOpen()&&!document.querySelector('dialog[open]')});
+      deskKey=table.initial().id;
+      table.start();
+      if(!table.multiple())return;
+      fitScale=measureFit();
+      if((!table.restored&&!(saved?.zoom>1))||saved?.focus==='desk'){overview(!window.V25Account?.usingProfile);return;}
+      if(saved?.zoom>0&&saved.zoom<1&&Number.isFinite(saved.centerX)&&Number.isFinite(saved.centerY)){
+        scale=clamp(saved.zoom*fitScale,minScale(),MAX_SCALE);
+        x=view.w/2-saved.centerX*scale;y=view.h/2-saved.centerY*scale;focus='custom';
+      }
+      constrain();transform();
+      if(saved?.zoom<1&&!window.V25Account?.usingProfile)save();
+    }
+    if(!stage.hasAttribute('data-v25-opening'))mountTable();
+    else{
+      const whenOpen=new MutationObserver(()=>{if(!stage.hasAttribute('data-v25-opening')){whenOpen.disconnect();mountTable();}});
+      whenOpen.observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});
+    }
+  }
 })();

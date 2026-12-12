@@ -146,6 +146,26 @@ test('a reading trail follows committed turns; jumps reuse only unpinned chapter
   assert.equal(restored.get(pinned.id).pinned,true);
   assert.ok(storage.getItem(H.COMPARE_KEY));assert.equal(storage.getItem(H.KEY),null);
 });
+test('PC copies: bind without writes, protect identical chapters from float and history eviction',()=>{
+  const storage=events(),opts={storage,pageCount:1272,byChapter:true,books:db.books};
+  const m=H.createModel(opts),a=m.start(genesis('1:1',9)),b=m.duplicate(a);
+  assert.notEqual(a.id,b.id);
+  const value=storage.getItem(H.COMPARE_KEY),r=H.createModel(opts);
+  r.retain([a.id,b.id]);
+  assert.equal(r.attach(a).id,b.id);
+  assert.equal(storage.getItem(H.COMPARE_KEY),value);
+  assert.equal(r.pickVerse(genesis('1:7',9)).id,b.id);
+  r.visitFloat(genesis('1:8',9));
+  assert.equal(r.get(a.id).ref,'1:1');
+  assert.equal(r.get(b.id).ref,'1:7');
+  for(let i=2;i<=35;i++)r.visitFloat(genesis(i+':1',9+i));
+  assert.equal(r.list().length,H.MAX_RECENT);
+  assert.ok(r.get(a.id)&&r.get(b.id));
+  r.remove(b.id);
+  const next=r.advance(genesis('1:2',9));
+  assert.notEqual(next.id,a.id);
+  assert.equal(r.get(a.id).ref,'1:1');
+});
 test('import preserves every physical record, including pinned and ordinary copies at one chapter',()=>{
   const storage=events(),old=H.createModel({storage,pageCount:1272});
   const one=old.jump(genesis('1:1',9));old.pin(one.id,true);const recent=old.jump(genesis('1:3',9));
