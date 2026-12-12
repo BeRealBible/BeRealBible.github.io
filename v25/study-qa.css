@@ -94,6 +94,7 @@
 .study-notes__pick-action:hover:not(:disabled){background:#aa81592e}
 .study-notes__pick-action:disabled{opacity:.45;cursor:default}
 @media(pointer:coarse){.study-notes__pick-action{width:34px;height:36px}}
+.study-notes__keyword{flex:none;margin-inline-start:auto;height:24px;color:#804324}
 .study-notes__ref-feedback,.study-notes__search-status{margin:4px 0 0;font-size:.74em;line-height:1.45;color:#685746;overflow-wrap:anywhere}
 .study-notes__ref-feedback:empty,.study-notes__search-status:empty{display:none}
 .study-notes__lookup-status{display:flex;align-items:center;justify-content:space-between;gap:4px}
@@ -202,4 +203,5 @@ html[data-study-marks] :where(.compare-slip__chunk) [data-note-mark]{text-decora
   /* Keep the iOS editing surface at 16px without painting oversized text. */
   .study-notes__lookup{min-height:27px;overflow:hidden}
   .study-notes__lookup .study-notes__ref-input{position:absolute;top:50%;left:3px;width:calc((100% - 6px) * 1.230769);height:30px;font-size:16px;transform:translateY(-50%) scale(.8125);transform-origin:left center}
+  .study-notes__lookup:has(.study-notes__keyword:not([hidden])) .study-notes__ref-input{width:calc((100% - 42px) * 1.230769)}
 }

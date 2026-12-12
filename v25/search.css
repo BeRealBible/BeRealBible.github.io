@@ -42,6 +42,10 @@
 #verse-finder:not([data-note-search]) #vf-input::-webkit-search-cancel-button{display:none;-webkit-appearance:none}
 #vf-clear{flex:0 0 30px;display:grid;place-items:center;padding:0;border:0;border-radius:3px;color:#755d45}
 #vf-clear svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+#vf-force-keyword{flex:0 0 34px;display:grid;place-items:center;padding:0;border:0;border-inline-start:1px solid #aa916c66;border-radius:0 4px 4px 0;background:#aa785019;color:#804324}
+#vf-force-keyword svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#vf-force-keyword:is(:hover,:active){background:#aa785034}
+#verse-finder[data-docked] #vf-force-keyword{flex-basis:44px}
 @media(hover:hover){#vf-clear:hover{background:#bda78524}}
 @media(pointer:coarse){#vf-clear{flex-basis:34px}}
 /* Keep a native 16px editing surface without enlarging the printed text

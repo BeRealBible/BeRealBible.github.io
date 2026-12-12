@@ -57,7 +57,7 @@
   root.mountVerseFinder=({navigate,interrupt,origin,restore,camera,scripture,citationLinks,windows,attachAccessory})=>{
     const $=id=>document.getElementById(id),panel=$('verse-finder'),tab=$('vf-tab'),input=$('vf-input'),list=$('vf-list'),scroll=$('vf-scroll'),stage=$('stage'),more=$('vf-more'),passage=$('vf-context');
     const clear=$('vf-clear'),noteClose=$('vf-close'),end=$('vf-end'),status=$('vf-status'),addressBack=$('vf-address-back'),finderName='定位搜索框';
-    const assist=$('vf-assist'),assistCopy=$('vf-assist-copy'),keywordSearch=$('vf-keyword-search'),widenSearch=$('vf-widen-search');
+    const assist=$('vf-assist'),assistCopy=$('vf-assist-copy'),keywordSearch=$('vf-keyword-search'),widenSearch=$('vf-widen-search'),forceKeyword=$('vf-force-keyword');
     const coarse=root.matchMedia('(pointer: coarse)'),isWide=(w,h)=>w>=640&&(!coarse.matches||h>540);
     stage.parentElement.append(panel,tab); // A sibling of the gesture surface; the book remains interactive.
     const key='paper:v25:slip:1',clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -431,7 +431,10 @@
       addressChoice=null;passagePick=null;anchor=null;renderAddresses();layout();
       list.children[i]?.focus();persist();
     };
-    const syncClear=()=>{clear.hidden=!!note||!input.value;};
+    function syncActions(){
+      clear.hidden=!!note||!input.value;
+      forceKeyword.hidden=!input.value.trim();
+    }
     function syncAssist(){
       const idle=!q,empty=!!q&&!results.length,keywords=queryKind==='keyword';
       assist.hidden=!!note||!(idle||empty);
@@ -444,7 +447,7 @@
       input.setAttribute('aria-describedby',assistCopy.id);
     }
     function refresh(force=false,nextKind=queryKind){
-      syncClear();
+      syncActions();
       const next=input.value.trim();
       if(next===q&&queryKind===nextKind&&!force)return;
       if(q!==next||queryKind!==nextKind)trails={};q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;addressCursor=-1;
@@ -473,8 +476,15 @@
       input.value='';locateInput();input.focus({preventScroll:true});
     };
     input.addEventListener('compositionstart',()=>{composing=true;});
-    input.addEventListener('input',e=>{if(!composing&&!e.isComposing)locateInput();else syncClear();});
+    input.addEventListener('input',e=>{if(!composing&&!e.isComposing)locateInput();else syncActions();});
     input.addEventListener('compositionend',()=>{composing=false;locateInput();});
+    function searchKeywords(){
+      if(composing||!input.value.trim())return;
+      closeGroups();refresh(false,'keyword');
+      (list.firstElementChild||(note?noteClose:widenSearch.hidden?input:widenSearch)).focus({preventScroll:true});
+    }
+    // An explicit keyword search bypasses both a resolved address and a highlighted candidate.
+    forceKeyword.onclick=searchKeywords;
     function submit(e){
       e.preventDefault();if(composing||e.isComposing||e.keyCode===229||e.repeat||!input.value.trim())return;
       if(isAddressList()&&addressCursor>=0){chooseAddress(addressCursor);return;}
@@ -482,8 +492,7 @@
         if(located){input.blur();landOnResult();}
         return;
       }
-      closeGroups();refresh(false,'keyword');
-      (list.firstElementChild||(note?noteClose:widenSearch.hidden?input:widenSearch)).focus({preventScroll:true});
+      searchKeywords();
     }
     input.addEventListener('keydown',e=>{
       if(e.key==='Enter'&&!e.shiftKey){submit(e);return;}

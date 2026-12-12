@@ -214,6 +214,16 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         await input.fill('约3:16');
         await finder.getByRole('button',{name:'打开经文：约翰福音 3:16',exact:true}).waitFor();
         assert.ok(!await assist.isVisible()&&!await scopes.isVisible(),'direct addresses still locate without searching');
+        const force=finder.getByRole('button',{name:'按关键词搜索',exact:true});
+        assert.ok(await force.evaluate((el,phone)=>{
+          const r=el.getBoundingClientRect(),field=el.closest('.vf-field').getBoundingClientRect(),
+            clear=document.querySelector('#vf-clear').getBoundingClientRect();
+          return r.width>=(phone?40:22)&&r.left>=clear.right-1&&Math.abs(field.right-r.right)<2&&
+            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        },joined),'the magnifier has a separate hit area at the right edge');
+        await shot('force-keyword');
+        await activate(force);
+        assert.ok(await scopes.isVisible()&&!await finder.locator('#vf-context').isVisible());
 
         await input.fill('创造');
         await submit.waitFor();

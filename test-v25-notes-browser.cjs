@@ -236,7 +236,8 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       assert.ok(await query.evaluate(el=>el===document.activeElement&&window.noteRefFocusedInGesture),'one tap synchronously focuses the writable phone input in the user gesture');
       assert.equal(await query.getAttribute('placeholder'),'输入经文坐标或搜索关键词');
       assert.equal(await query.getAttribute('enterkeyhint'),'search');
-      assert.equal(await phone.dialog.getByRole('button',{name:'按关键词搜索',exact:true}).count(),0);
+      const phoneForce=phone.dialog.getByRole('button',{name:'按关键词搜索',exact:true});
+      assert.ok(!await phoneForce.isVisible());
       await query.waitFor({state:'hidden',timeout:7000});
       await phonePlus.waitFor();
       await phonePlus.tap();
@@ -272,7 +273,9 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       assert.ok(!await phone.page.getByRole('complementary',{name:'笔记经文检索笺'}).isVisible());
       await pick('创世记 31:7').tap();
       assert.equal(await query.inputValue(),'创世记 31:7','the neighboring verse is staged, not the address originally chosen');
+      assert.ok(!await phoneForce.isVisible(),'read-only picks only offer cancel and insert');
       await phone.dialog.getByRole('button',{name:'取消预选'}).tap();
+      assert.ok(await phoneForce.isVisible());
       await phone.dialog.getByRole('button',{name:'返回候选'}).tap();
       await guess('创世记 3:16').waitFor();
       assert.equal(writes.length,5,'choosing a candidate and trying a neighboring verse do not save the note');
@@ -283,6 +286,12 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       assert.equal(await query.inputValue(),'创世纪');
       assert.equal(await phone.dialog.locator('.scripture-ghost').count(),0);
       await snapshot(phone,'phone-address-preview');
+      await phoneForce.tap();
+      const keywordSlip=phone.page.getByRole('complementary',{name:'笔记经文检索笺'});
+      await keywordSlip.locator('#vf-scopes').waitFor();
+      assert.equal(await keywordSlip.getByRole('searchbox').inputValue(),'创世纪');
+      await keywordSlip.getByRole('button',{name:'关闭检索笺'}).tap();
+      assert.equal(writes.length,5);
       await query.fill('路');await pick('路加福音 1:1').waitFor();
       await query.press('2');await pick('路加福音 2:1').waitFor();
       const chapterTitle=pick('路加福音 2章').locator('xpath=parent::h2');
@@ -562,6 +571,16 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       searchQuery=finder.getByRole('searchbox'),cats=finder.getByRole('group',{name:'书卷分类'}),
       reader=desk.page.getByRole('complementary',{name:'选取关联经文浮窗'}),
       readerConfirm=reader.getByRole('button',{name:'确定插入',exact:true});
+    const forceFromNote=desk.dialog.getByRole('button',{name:'按关键词搜索',exact:true}),beforeForce=writes.length;
+    assert.ok(!await forceFromNote.isVisible());
+    await refInput.fill('约3:16');await forceFromNote.click();
+    await finder.locator('#vf-scopes').waitFor();
+    assert.equal(await searchQuery.inputValue(),'约3:16');
+    await searchQuery.fill('创1:1');await finder.locator('#vf-context').waitFor();
+    await finder.getByRole('button',{name:'按关键词搜索',exact:true}).click();
+    assert.ok(await finder.locator('#vf-scopes').isVisible()&&!await finder.locator('#vf-context').isVisible());
+    await finder.getByRole('button',{name:'关闭检索笺'}).click();
+    assert.equal(writes.length,beforeForce,'forcing a keyword search never inserts an address');
     await refInput.fill('爱是恒久忍耐');
     assert.equal(await desk.dialog.locator('.study-notes__result').count(),0);
     await refInput.press('Enter');
@@ -708,6 +727,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await remove('诗篇 1章').click();await stamp();
     await desk.dialog.getByRole('button',{name:'修改关联：撒母耳记下 4:1',exact:true}).click();
     const modify=desk.dialog.getByRole('textbox',{name:'修改关联经文'});
+    assert.ok(!await forceFromNote.isVisible(),'the address-only pencil never offers keyword search');
     const beforeEdit=writes.length;
     await modify.fill('撒下3:99');await modify.press('Enter');
     assert.equal(await modify.getAttribute('aria-invalid'),'true');assert.equal(writes.length,beforeEdit);

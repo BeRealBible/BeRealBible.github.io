@@ -29,11 +29,13 @@
 
     const field=make('div','study-notes__lookup'),input=make('textarea','study-notes__ref-input');
     input.rows=1;input.wrap='off';input.maxLength=24000;input.spellcheck=false;input.autocomplete='off';
+    const keyword=button('','study-notes__pick-action study-notes__keyword','按关键词搜索');
+    icon(keyword,'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5');
     const actions=make('span','study-notes__pick-actions'),
       cancel=button('','study-notes__pick-action','取消预选'),
       done=button('','study-notes__pick-action','确认插入经文');
     icon(cancel,'m6 6 12 12M18 6 6 18');icon(done,'m5 12 4 4 10-10');
-    actions.hidden=true;actions.append(cancel,done);field.append(input,actions);
+    keyword.hidden=actions.hidden=true;actions.append(cancel,done);field.append(input,keyword,actions);
     const feedback=make('p','study-notes__ref-feedback'),chipFeedback=make('p','study-notes__ref-feedback');
     feedback.id=nonce+'-feedback';
     for(const el of [feedback,chipFeedback])el.setAttribute('aria-live','polite');
@@ -78,7 +80,12 @@
     }
     chooser.addEventListener('pointerdown',armIdle,{passive:true});
     chooser.addEventListener('keydown',armIdle,true);
+    function syncKeyword(){
+      keyword.hidden=!!editing||!!picks.length||!input.value.trim();
+    }
+    keyword.onclick=search;
     function search(){
+      if(editing||picks.length||composing)return;
       const query=input.value.trim();if(!query)return;
       clearIdle();entered=true;
       input.blur();closePreview(root);
@@ -154,6 +161,7 @@
     }
     function updateAction(){
       const active=picks.length>0;
+      syncKeyword();
       field.toggleAttribute('data-picked',active);input.readOnly=active;actions.hidden=!active;
       addressBack.hidden=active||addressChoice==null;
       input.rows=active?Math.min(picks.length,3):1;input.wrap=active?'soft':'off';
@@ -165,7 +173,7 @@
     function cancelPicks(focusInput=false){
       if(!guide)return;
       const {value,start,end,pasted:wasPasted,top,spot}=guide;
-      resetPicks();input.value=value;pasted=wasPasted;input.setSelectionRange(start,end);
+      input.value=value;resetPicks();pasted=wasPasted;input.setSelectionRange(start,end);
       decorateResults();message();
       if(!browseStream.restore(spot))results.scrollTop=top;
       if(focusInput){
@@ -195,7 +203,7 @@
       if(error){message(error,true);return;}
       if(!apply([...base,...items]))return;
       if(editing){close(true);return;}
-      resetPicks();clearIdle();entered=true;input.value='';pasted=false;message();clearResults();
+      input.value='';resetPicks();clearIdle();entered=true;pasted=false;message();clearResults();
       // Do not raise the phone keyboard merely because a link was inserted.
       if(win.matchMedia('(pointer:coarse)').matches)plus.focus({preventScroll:true});
       else input.focus({preventScroll:true});
@@ -291,6 +299,7 @@
     }
     function run(){
       if(chooser.hidden||composing||picks.length)return;
+      syncKeyword();
       renderLookup(input.value.trim()?suggested():[]);
     }
     function focusContext(){

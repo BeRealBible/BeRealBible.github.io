@@ -40,6 +40,27 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         const main=await pose(),address='创世记 5:15';
         const candidatePreview=page.getByRole('complementary',{name:'搜索结果经文浮窗'}),
           candidate=finder.locator('#vf-list button strong'),addressBack=finder.getByRole('button',{name:'返回候选'});
+        const force=finder.getByRole('button',{name:'按关键词搜索',exact:true});
+        assert.ok(!await force.isVisible());
+        await input.fill('   ');assert.ok(!await force.isVisible());
+        for(const typed of ['萨摩尔','约翰','约翰福音 3:16','创316']){
+          await input.fill(typed);
+          assert.ok(!await scopes.isVisible()&&await force.isVisible());
+          if(typed==='约翰福音 3:16')assert.ok(await context.isVisible());
+          if(typed==='创316'){
+            await input.press('ArrowDown');
+            assert.equal(await finder.locator('[data-address-active]').count(),1);
+          }
+          await activate(force);
+          assert.equal(await input.inputValue(),typed);
+          assert.ok(await scopes.isVisible()&&!await context.isVisible()&&!await candidatePreview.isVisible());
+          assert.equal(await finder.locator('.vf-address-candidate').count(),0);
+          if(typed==='约翰')assert.equal(await finder.locator('#vf-list mark').first().textContent(),'约翰');
+          if(typed==='约翰福音 3:16')assert.equal(await candidate.count(),0,'a coordinate is searched as text, not resolved');
+          assert.deepEqual(await pose(),main);
+        }
+        await activate(clear);
+        assert.ok(!await force.isVisible()&&!await scopes.isVisible());
         await input.fill('创316');
         assert.deepEqual(await candidate.allTextContents(),['创世记 3:16','创世记 31:6']);
         const guess=finder.getByRole('button',{name:'定位到 创世记 31:6',exact:true});
