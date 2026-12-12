@@ -437,6 +437,7 @@
       return true;
     }
     return {panel,scroll,open,close,collapse,reflow,picking,is:(kind)=>config?.kind===kind,
+      ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
   function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,onBegin,onStudy,hasStudy,onWriteNote,onHide}){
@@ -586,7 +587,7 @@
       preview.close('outside',restore);return true;
     }
     doc.addEventListener('pointerdown',e=>{
-      if(citationAnchor&&!preview.panel.contains(e.target)&&!e.target.closest?.('.scripture-cite,.pcz-control,.zoom-tools'))closeCitation();
+      if(citationAnchor&&!preview.ownsTarget(e.target)&&!e.target.closest?.('.scripture-cite,.pcz-control,.zoom-tools'))closeCitation();
     },true);
     function closeMaterials(){for(const pin of pins)if(!pin.panel.hidden&&pin.panel.hasAttribute('data-material'))pin.close('account-changed');}
     return {open,openStudy,openSelection,openPreview,openNotePick,openCitation,closeCitation,choices,preview,clearSelection,refreshHighlights,closeMaterials};

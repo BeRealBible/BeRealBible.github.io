@@ -34,10 +34,12 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
           const d=document.getElementById('stage').dataset;
           return {camera:[d.spread,d.book,d.x,d.y,d.scale],history:PAPER_READER_STORAGE.getItem('paper-bible-v25-compare-trails-v1')};
         });
-        const before=await state(),activate=el=>touch?el.tap():el.click(),dialog=page.locator('#v25-book-directory'),
+        const joined=touch&&(width<640||height<=520);
+        const before=await state(),activate=el=>touch?el.tap():el.click(),dialog=page.locator(joined?'#verse-finder .vf-directory':'#v25-book-directory'),
           content=dialog.locator('.v25-book-directory__scroll');
         await page.evaluate(()=>PaperImmersion.showChrome());
-        await activate(page.getByRole('button',{name:'目录',exact:true}));
+        const trigger=page.getByRole('button',{name:joined?'目录与搜索':'目录',exact:true});
+        await activate(trigger);
         await dialog.waitFor();
         assert.deepEqual(await state(),before,'merely opening the directory does not move or bookmark a page');
         const metric=await dialog.evaluate(el=>{
@@ -87,11 +89,13 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
             current:[...el.querySelectorAll('[aria-current=true]')].map(n=>n.dataset.book)};
         });
         assert.equal(metric.books,66);
-        assert.equal(await dialog.locator('#v25-directory-current').textContent(),'创世记');
+        if(joined)assert.equal(await dialog.locator('[aria-current=true]').getAttribute('aria-label'),'创世记');
+        else assert.equal(await dialog.locator('#v25-directory-current').textContent(),'创世记');
         assert.deepEqual(metric.groups,Object.entries(groups),'the printed order and all search categories match');
         assert.deepEqual(metric.current,['GEN'],'mark only the chapter’s current book');
         assert.ok(metric.fullWords&&metric.content[1]<=metric.content[0]+1,JSON.stringify(metric));
-        assert.ok(metric.minW>=44&&metric.minH>=39,JSON.stringify(metric));
+        assert.ok(metric.minW>=44&&metric.minH>=(joined?32:39),JSON.stringify(metric));
+        if(joined)assert.ok(metric.minH<=38);
         assert.ok(metric.namesRatio>=1.30&&metric.namesRatio<=1.52,'two-character label ratio '+metric.namesRatio);
         assert.equal(metric.columns,width>=660?11:6);
         assert.deepEqual(metric.rowCounts,Array(66/metric.columns).fill(metric.columns));
@@ -99,7 +103,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
         assert.ok(metric.categoryLabels.every(g=>g.name===g.tag&&g.linked));
         assert.equal(new Set(metric.categoryLabels.map(g=>g.wash)).size,7,'shared warm shades, not eleven unrelated colors');
         assert.ok(metric.adjoiningTintsDiffer,'touching categories always differ in tint in both layouts');
-        if(scroll){
+        if(scroll&&(!joined||metric.content[3]>metric.content[2]+1)){
           assert.ok(metric.visible<66&&metric.content[3]>metric.content[2],'short viewport only uses normal vertical scrolling');
           await content.evaluate(el=>el.scrollTop=el.scrollHeight);
           const last=dialog.locator('[data-book="REV"]');
@@ -121,7 +125,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
           assert.notEqual(await rule('JOS'),await rule('DEU'),'category boundaries survive without colored backgrounds');
           await page.emulateMedia({forcedColors:'none'});
         }
-        if(touch)await activate(dialog.getByRole('button',{name:'关闭目录',exact:true}));
+        if(touch)await activate(page.getByRole('button',{name:joined?'关闭目录与搜索':'关闭目录',exact:true}));
         else await page.keyboard.press('Escape');
         await dialog.waitFor({state:'hidden'});assert.deepEqual(await state(),before);
         if(width===320&&!scroll){
@@ -130,7 +134,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
           const sheet=page.locator('.edge-chapters:not([hidden])');
           for(const [code,name] of [['1KI','列王纪上'],['2KI','列王纪下']]){
             await page.evaluate(()=>PaperImmersion.showChrome());
-            await activate(page.getByRole('button',{name:'目录',exact:true}));
+            await activate(trigger);
             await activate(dialog.getByRole('button',{name,exact:true}));
             await sheet.waitFor();
             assert.equal(await sheet.locator('.edge-chapters__title').textContent(),name);

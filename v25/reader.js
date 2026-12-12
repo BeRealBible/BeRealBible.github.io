@@ -1001,13 +1001,15 @@
     interrupt();
     chapters.open({bookIndices:metadata.bookIndices||[i],index:i,anchor:metadata.anchor});
   }
-  function openBookDirectory(){
-    interrupt();
+  function markCurrentBook(){
     const book=currentBook(),code=book.code;
     $('v25-directory-current').textContent=book.name;
-    for(const button of quickDirectory.querySelectorAll('button[data-book]')){
+    for(const button of $('v25-book-directory-groups').querySelectorAll('button[data-book]')){
       if(button.dataset.book===code)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
     }
+  }
+  function openBookDirectory(){
+    interrupt();markCurrentBook();
     if(!quickDirectory.open)quickDirectory.showModal();
   }
   function showDirectoryCut(i){
@@ -1519,6 +1521,8 @@
     if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true});
   });
   finder=window.mountVerseFinder({scripture,citationLinks,windows:compare,
+    attachAccessory:quickDirectory&&window.V25PhoneFinder?
+      options=>window.V25PhoneFinder({...options,dialog:quickDirectory,markCurrentBook}):undefined,
     navigate:(page,requested)=>jump(page,null,null,requested),
     origin:()=>({...readingLocation(),pose:capturePose()}),
     restore:o=>jump(o.page,o.pose,null,{ref:o.ref,bookCode:o.bookCode}),

@@ -21,8 +21,8 @@ async function test(browser,phone){
   await p.goto(url.href,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>window.PaperImmersion&&document.documentElement.dataset.ruleLayout==='ready'&&document.getElementById('stage')?.dataset.book==='1SA');
   // Exercise actual directory -> book -> chapter buttons in both contexts.
   async function choose(code,ch,expect){
-   await p.evaluate(()=>PaperImmersion.showChrome());await p.getByRole('button',{name:'目录',exact:true}).click();
-   await p.getByRole('dialog',{name:'书卷目录'}).locator('[data-book="'+code+'"]').click();
+   await p.evaluate(()=>PaperImmersion.showChrome());await p.getByRole('button',{name:phone?'目录与搜索':'目录',exact:true}).click();
+   await p.locator('#v25-book-directory-groups [data-book="'+code+'"]').click();
    const sheet=p.locator('.edge-chapters:not([hidden])');await sheet.locator('[data-opening="page"]').click();
    await p.waitForFunction(()=>document.getElementById('stage').dataset.directoryPan!=='running');
    const target=await p.evaluate(([code,ch])=>{

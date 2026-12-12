@@ -78,7 +78,7 @@
   // Hover and merely focusing a reference never interrupt the reading desk.
   doc.addEventListener('click',e=>{const a=anchorOf(e.target);if(a)activate(a,e.detail===0);});
   doc.addEventListener('pointerdown',e=>{
-    if(current&&!inside(tip(),e.target)&&!inside(picker,e.target)&&!anchorOf(e.target)&&!e.target.closest?.('.pcz-control,.zoom-tools'))hide();
+    if(current&&!manager()?.preview.ownsTarget(e.target)&&!inside(picker,e.target)&&!anchorOf(e.target)&&!e.target.closest?.('.pcz-control,.zoom-tools'))hide();
   },true);
   doc.addEventListener('keydown',e=>{
     if(!current||e.target!==current&&!inside(picker,e.target))return;

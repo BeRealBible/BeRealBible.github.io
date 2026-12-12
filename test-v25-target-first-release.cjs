@@ -31,8 +31,8 @@ async function run(){
   assert.equal(await f.locator('link[rel=manifest]').count(),1);assert.equal(await f.locator('#boot,iframe').count(),0);
     async function directory(book,ch,presentation='page'){
    // Do not use long zoom movement just to reach an invisible old #location-button.
-   await f.evaluate(()=>PaperImmersion.showChrome());const btn=f.getByRole('button',{name:'目录',exact:true});
-   await btn.click();const menu=f.getByRole('dialog',{name:'书卷目录'});assert.equal(await menu.locator('button[data-book]').count(),66);
+   await f.evaluate(()=>PaperImmersion.showChrome());const btn=f.getByRole('button',{name:mobile?'目录与搜索':'目录',exact:true});
+   await btn.click();const menu=mobile?f.locator('#verse-finder .vf-directory'):f.getByRole('dialog',{name:'书卷目录'});assert.equal(await menu.locator('button[data-book]').count(),66);
    await menu.locator('button[data-book="'+book+'"]').click();
    const sheet=f.locator('.edge-chapters:not([hidden])');await sheet.waitFor();
    await sheet.locator('[data-opening="'+presentation+'"]').click();

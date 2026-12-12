@@ -42,7 +42,8 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         const reveal=async()=>{await page.evaluate(()=>PaperImmersion.showChrome());await shelf.waitFor();};
         const next=guide.getByRole('button',{name:'下一步',exact:true});
         await guide.waitFor();await activate(next);
-        assert.match(await guide.locator('.pg-body').textContent(),/「定位」找经文.*「目录」选书卷.*「历史」找回/);
+        const joined=touch&&compact,entryName=joined?'目录与搜索':'定位搜索框';
+        assert.match(await guide.locator('.pg-body').textContent(),joined?/「目录」选书卷.*关键词.*「历史」找回/:/「定位」找经文.*「目录」选书卷.*「历史」找回/);
         await activate(next);
         assert.match(await guide.locator('.pg-body').textContent(),/朱红字.*「在主书查看」/);
         await activate(guide.getByRole('button',{name:'跳过',exact:true}));
@@ -51,7 +52,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         await reveal();
         const rail=await shelf.evaluate(host=>{
           const track=host.querySelector('.rh-track'),box=host.getBoundingClientRect();
-          const buttons=[...host.querySelectorAll('.rh-toggle,.pcz-button')];
+          const buttons=[...host.querySelectorAll('.rh-toggle,.pcz-button')].filter(b=>b.getClientRects().length);
           return {historyWidth:track.getBoundingClientRect().width,scrolls:getComputedStyle(track).overflowX==='auto',
             tools:buttons.map(el=>{
               const r=el.getBoundingClientRect();
@@ -61,15 +62,15 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
                 hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
             })};
         });
-        assert.deepEqual(rail.tools.map(t=>t.label),['定位','目录','比例','历史','设置','全屏']);
+        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?[]:['定位']),'目录','比例','历史','设置','全屏']);
         assert.ok(rail.tools.every(t=>t.width>=32&&t.height>=40&&t.contained&&t.hit),JSON.stringify(rail));
         assert.ok(rail.scrolls&&rail.historyWidth>=72,'still room to see and scroll the recent-reading chips');
         assert.deepEqual(await camera(),pose,'the larger controls are still an overlay');
         await shot('toolbar');
-        await shelf.getByRole('button',{name:'定位搜索框',exact:true}).focus();
+        await shelf.getByRole('button',{name:entryName,exact:true}).focus();
         await page.keyboard.press('Tab');
-        assert.ok(await shelf.getByRole('button',{name:'目录',exact:true}).evaluate(el=>document.activeElement===el),
-          'the shortcut and the directory are also adjacent in keyboard order');
+        assert.ok(await shelf.locator(joined?'.pcz-button':'.rh-directory').evaluate(el=>document.activeElement===el),
+          'no hidden duplicate enters the tab order');
 
         await activate(shelf.getByRole('button',{name:'阅读设置'}));
         await settings.waitFor();
@@ -79,8 +80,27 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         assert.deepEqual(await camera(),pose,'replaying the guide does not navigate');
         await activate(guide.getByRole('button',{name:'跳过',exact:true}));
 
-        await reveal();await activate(shelf.getByRole('button',{name:'定位搜索框',exact:true}));
-        await input.waitFor();await assist.waitFor();assert.match(await assist.textContent(),/约3:16/);
+        await reveal();await activate(shelf.getByRole('button',{name:entryName,exact:true}));
+        await input.waitFor();
+        if(joined){
+          const books=finder.locator('.vf-directory');
+          await books.waitFor();
+          assert.equal(await books.locator('button[data-book]').count(),66);
+          assert.ok(await input.evaluate(e=>e===document.activeElement));
+          await input.fill('恩');assert.ok(!await books.isVisible());
+          await input.press('Backspace');await books.waitFor();
+          await input.evaluate(el=>{
+            el.dispatchEvent(new CompositionEvent('compositionstart'));
+            el.value='y';el.dispatchEvent(new InputEvent('input',{isComposing:true}));
+          });
+          assert.ok(!await books.isVisible());
+          await input.evaluate(el=>{el.value='';el.dispatchEvent(new CompositionEvent('compositionend'));});
+          await books.waitFor();
+          await input.fill('恩典');await finder.locator('#vf-assist-copy').tap();
+          assert.ok(!await input.evaluate(e=>e===document.activeElement),'tap outside the input releases the keyboard');
+          assert.equal(await input.inputValue(),'恩典');
+          await input.fill('');await books.waitFor();
+        }else{await assist.waitFor();assert.match(await assist.textContent(),/约3:16/);}
         assert.ok(!await submit.isVisible()&&!await scopes.isVisible());
         assert.equal(await finder.getAttribute('data-layout'),compact?'narrow':'wide');
         const field=await input.evaluate(el=>{
@@ -98,11 +118,14 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           await input.fill('创316');
           const guess=finder.getByRole('button',{name:'定位到 创世记 3:16',exact:true});
           await guess.waitFor();const before=await fieldTop();
-          assert.ok(await finder.evaluate((el,h)=>{
+          const candidate=await finder.evaluate(el=>{
             const r=el.getBoundingClientRect(),b=el.querySelector('.vf-address-candidate'),t=b.getBoundingClientRect(),
               x=t.x+t.width/2,y=t.y+t.height/2;
-            return r.top>=0&&r.bottom<=h&&t.height>=44&&b.contains(document.elementFromPoint(x,y));
-          },visibleHeight),'candidates and their real touch area stay above the simulated keyboard');
+            const hit=document.elementFromPoint(x,y);
+            return {top:r.top,bottom:r.bottom,height:t.height,y,hit:b.contains(hit),target:hit?.className};
+          });
+          assert.ok(candidate.top>=0&&candidate.bottom<=visibleHeight&&candidate.height>=44&&candidate.hit,
+            'candidates and their real touch area stay above the simulated keyboard: '+JSON.stringify(candidate));
           await shot('finder-address-candidates');
           await input.fill('创3 16 17');
           await finder.getByRole('button',{name:'打开经文：创世记 3:16',exact:true}).waitFor();

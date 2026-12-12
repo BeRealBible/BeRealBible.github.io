@@ -33,6 +33,9 @@ async function run(browser,entry,width,kind){
         inbox.push(req.postDataJSON());return r.fulfill({status:204,headers:cors});
       }
       if(u.origin===url.origin){
+        if(!remote&&req.method()==='GET'&&!u.search&&
+           ['/android/status-bar/visible','/android/status-bar/hidden','/android/qap-cache','/android/qap-refresh'].includes(u.pathname))
+          return r.fulfill({json:{state:'unchanged'}});
         // Only public reader assets can go to the server, never a question.
         // The two external result navigations below are fixtures as before.
         let location;try{location=decodeURIComponent(u.pathname)+' '+[...u.searchParams.values()].join(' ');}catch{location=u.href;}
@@ -48,11 +51,30 @@ async function run(browser,entry,width,kind){
     });
     const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{try{localStorage.setItem('paper:v25:first-guide:1','seen');}catch{}});
-    url.searchParams.set('ref','ACT.7:56');url.searchParams.set('curl','off');
+    if(kind==='footnote')url.searchParams.set('pdf','958');
+    else url.searchParams.set('ref','ACT.7:56');
+    url.searchParams.set('curl','off');
     await page.goto(url.href);await page.waitForSelector('html[data-rule-layout=ready]',{state:'attached',timeout:90000});
     let text;
     if(kind==='paper'){await page.evaluate(()=>document.querySelector('#fit-book').click());await page.waitForTimeout(350);
       text=page.locator('#stage .paper text[data-role=body][data-ref="7:56"]');}
+    else if(kind==='footnote'){
+      await page.evaluate(()=>document.querySelector('#fit-book').click());await page.waitForTimeout(350);
+      const cue=page.locator('[data-note-page="958"][data-note-ordinal="1"]').first();
+      await cue.click();await page.locator('#v25-citation-choice button').nth(1).click();
+      text=page.locator('#v25-scripture-preview .compare-slip__verse[data-cited]');
+      await text.first().scrollIntoViewIfNeeded();
+    }
+    else if(kind==='citation'||kind==='lookup'){
+      if(kind==='citation')assert.ok(await page.evaluate(ref=>V25ScriptureWindows.openCitation(
+        {locations:[{code:'ACT',ref}]},{anchor:document.querySelector('#right-paper')}),ref));
+      else{
+        await page.keyboard.press('Control+k');await page.locator('#vf-input').fill('徒7:56');
+        await page.locator('#vf-context [data-ref="7:56"]').click();
+      }
+      text=page.locator('#v25-scripture-preview .compare-slip__verse[data-ref="7:56"]');
+      await text.first().scrollIntoViewIfNeeded();
+    }
     else{assert.ok(await page.evaluate(ref=>V25ScriptureWindows.open({code:'ACT',ref}),ref));
       text=page.locator('.compare-slip:not([hidden]) .compare-slip__verse[data-ref="7:56"]');await text.first().scrollIntoViewIfNeeded();}
     const xy=await text.evaluateAll(ns=>{for(const el of ns)for(const r of el.getClientRects()){
@@ -65,7 +87,7 @@ async function run(browser,entry,width,kind){
       document.dispatchEvent(new Event('visibilitychange'));delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));});
     const search=page.locator('.paper-selection-tools [data-search]:visible');
     await hold();await search.waitFor();await away();assert.equal(await search.count(),0,'ordinary selection still clears');
-    await hold();await search.click();
+    await hold();await (mobile?search.tap():search.click());
     const form=page.getByRole('search',{name:'搜索所选经文'}),field=form.locator('textarea'),picker=form.locator('.paper-engine-trigger');
     assert.equal(await form.locator('.paper-search-actions button').count(),3,'only one action, cancel and engine menu');
     assert.equal(await form.locator('.paper-engine-split button[type=submit]').count(),1);
@@ -85,11 +107,12 @@ async function run(browser,entry,width,kind){
     async function submit(name,host,first){
       const action=form.getByRole('button',{name,exact:true});
       if(inboxMode)assert.ok((await picker.getAttribute('aria-label')).includes(host==='www.google.com'?'Google':'秘塔'));
-      const promise=ctx.waitForEvent('page',{timeout:10000});
-      await action.click();const result=await promise;
+      const promise=ctx.waitForEvent('page',{timeout:6000}).catch(()=>null);
+      await (mobile?action.tap():action.click());const result=await promise;
+      assert.ok(result,kind+' '+width+' 搜索未打开窗口，提问框仍在：'+await form.isVisible());
       await result.waitForURL(u=>u.hostname===host);await result.waitForLoadState();
       const u=new URL(result.url()),q=u.searchParams.get('q');
-      assert.equal(u.protocol,'https:');assert.match(q,/使徒行传 7:56 和合本/);assert.ok(q.endsWith(draft));
+      assert.equal(u.protocol,'https:');assert.match(q,kind==='footnote'?/利未记 .*和合本/:/使徒行传 7:56 和合本/);assert.ok(q.endsWith(draft));
       assert.equal(await result.evaluate(()=>window.opener),null);
       await result.bringToFront();await away();await result.close();await page.bringToFront();
       assert.equal(page.url(),urlAtStart);assert.equal(await page.locator('#stage').getAttribute('data-spread'),book);
@@ -114,6 +137,8 @@ async function run(browser,entry,width,kind){
   if(evidence)await fs.mkdir(evidence,{recursive:true});
   server=remote?null:await fixture();const entry=remote?target:'http://127.0.0.1:'+server.address().port+'/';
   browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});
-  for(const width of [1280,390])for(const kind of ['paper','float']){const r=await run(browser,entry,width,kind);results.push(r);console.log('PASS',JSON.stringify(r));}
+  for(const width of [1280,390])for(const kind of ['citation','footnote','lookup','float','paper']){
+    if(process.env.SEARCH_CASE && kind!==process.env.SEARCH_CASE)continue;
+    const r=await run(browser,entry,width,kind);results.push(r);console.log('PASS',JSON.stringify(r));}
   if(evidence)await fs.writeFile(path.join(evidence,'report.json'),JSON.stringify({target,results},null,2));
 }finally{await browser?.close();server?.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

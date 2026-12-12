@@ -40,8 +40,11 @@
     function render(id){
       const seq=order();step=seq.includes(id)?id:seq.at(-1);
       const i=seq.indexOf(step),[title,copy,draw]=steps[step];
+      const combined=step==='history'&&root.hasAttribute('data-phone-finder');
       root.dataset.guideStep=step;$('small').textContent=(i+1)+' / '+seq.length;
-      $('strong').textContent=title;$('p').textContent=copy;$('path').setAttribute('d',draw);
+      $('strong').textContent=combined?'底栏：目录与搜索、历史':title;
+      $('p').textContent=combined?'轻点纸页留白唤出底栏。点「目录」选书卷，也可直接输入经文坐标或关键词。清空输入就回到目录。「历史」找回读过的章。':copy;
+      $('path').setAttribute('d',draw);
       back.disabled=i===0;next.textContent=i===seq.length-1?'开始阅读':'下一步';
       slip.hidden=false;
     }

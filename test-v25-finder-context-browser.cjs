@@ -26,7 +26,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         const pose=()=>page.locator('#stage').evaluate(el=>['spread','x','y','scale'].map(k=>el.dataset[k]));
         const activate=locator=>touch?locator.tap():locator.click();
         const finder=page.getByRole('complementary',{name:'定位搜索框',exact:true}),input=finder.getByRole('searchbox',{name:'定位搜索框'});
-        const trigger=page.getByRole('button',{name:'定位搜索框',exact:true}),
+        const trigger=page.getByRole('button',{name:touch?'目录与搜索':'定位搜索框',exact:true}),
           clear=finder.getByRole('button',{name:'清空输入',exact:true}),
           end=finder.getByRole('button',{name:'结束检索',exact:true});
         const scopes=finder.locator('#vf-scopes'),context=finder.locator('#vf-context'),scroll=finder.locator('#vf-scroll');
@@ -35,7 +35,8 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await input.waitFor();
         assert.equal(await input.inputValue(),'');
         assert.ok(!await scopes.isVisible()&&!await context.isVisible(),'opening shows neither scopes nor a passage');
-        assert.ok(!await clear.isVisible()&&!await finder.locator('#vf-close').isVisible()&&await end.isVisible());
+        assert.ok(!await clear.isVisible()&&!await finder.locator('#vf-close').isVisible());
+        assert.ok(await (touch?finder.getByRole('button',{name:'关闭目录与搜索'}):end).isVisible());
         const main=await pose(),address='创世记 5:15';
         const candidatePreview=page.getByRole('complementary',{name:'搜索结果经文浮窗'}),
           candidate=finder.locator('#vf-list button strong'),addressBack=finder.getByRole('button',{name:'返回候选'});

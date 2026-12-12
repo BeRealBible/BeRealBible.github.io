@@ -230,7 +230,14 @@
       if(bar&&pickedRow)pick([pickedRow],true);
       else if(pickedRow&&!pickedRow.chapter){focusId=pickedRow.id;render();}
     });
-    return {render,reset,close(){reset();win.clearTimeout(noticeTimer);status.textContent='';}};
+    // The question card and its picker live outside the zoomed paper. A
+    // pointerdown on either still belongs to this exact scripture window.
+    function ownsQuestion(target){
+      if(!form||!bar)return false;
+      return bar.contains(target)||!!(target.closest?.('.paper-engine-menu')&&
+        bar.querySelector('.paper-engine-trigger[aria-expanded="true"]'));
+    }
+    return {render,reset,ownsQuestion,close(){reset();win.clearTimeout(noticeTimer);status.textContent='';}};
   }
   window.V25FloatSelection=Object.freeze({mount});
 })();
