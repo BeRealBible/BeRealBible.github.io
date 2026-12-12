@@ -56,6 +56,31 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,layout,finish,dialog
     if(!reading()||event.target===trigger||trigger.contains(event.target))return;
     if(!event.target.closest?.('.vf-field')&&document.activeElement===input)input.blur();
   },true);
+  // A swipe doesn't dispatch click. Release the IME on the first vertical
+  // movement, not on touchstart (a book tap must not move its own target).
+  // Keep native scrolling and momentum. If the IME consumed that first
+  // scroll, apply only the missed displacement to the remaining overflow.
+  let drag=null;
+  books.addEventListener('touchstart',e=>{
+    const t=e.touches[0];
+    drag=reading()&&document.activeElement===input&&e.touches.length===1?
+      {x:t.clientX,y:t.clientY,top:books.scrollTop,moved:false}:null;
+  },{passive:true});
+  books.addEventListener('touchmove',e=>{
+    if(!drag)return;
+    if(e.touches.length!==1||!reading()){drag=null;return;}
+    const t=e.touches[0],dy=drag.y-t.clientY;
+    if(!drag.moved&&Math.abs(dy)>Math.max(6,Math.abs(t.clientX-drag.x))){
+      drag.moved=true;input.blur();
+    }
+  },{passive:true});
+  books.addEventListener('touchend',e=>{
+    const start=drag;drag=null;
+    if(!start?.moved||!reading()||e.touches.length)return;
+    const dy=start.y-e.changedTouches[0].clientY;
+    if(books.scrollTop===start.top&&Math.abs(dy)>6)books.scrollTop=start.top+dy;
+  },{passive:true});
+  books.addEventListener('touchcancel',()=>{drag=null;},{passive:true});
   // Close the finder before the existing book button opens its actual edge menu.
   books.addEventListener('click',event=>{
     if(reading()&&event.target.closest?.('button[data-book]'))finish();

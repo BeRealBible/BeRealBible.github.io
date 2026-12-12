@@ -25,6 +25,8 @@
   // Only the physical web reader changes pace. Dragging still uses the
   // pointer's exact progress; only the automatic remainder is stretched.
   const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
+  // Follow the same phone layout as the joined directory, not the OS name.
+  const phoneWeb=()=>document.documentElement.hasAttribute('data-phone-finder');
   // Size the printed SVG at reading resolution on desktops too. Keeping a
   // permanent transform layer can enlarge tiles cached at the previous zoom.
   const layoutInk=(flatTouch||calmWeb)&&CSS.supports('zoom','1');
@@ -292,7 +294,7 @@
         }};
     };
     const from=material(fromSpread),to=toSpread===fromSpread?from:material(toSpread);
-    return {stage,book,from,to,indexArt:cutPlate,pose:openingPose(),getPose:openingPose,
+    return {stage,book,from,to,phone:phoneWeb(),indexArt:cutPlate,pose:openingPose(),getPose:openingPose,
       block:Material.transfer(fromSpread,toSpread,D.pages.length,FIRST_SPREAD),cover:C?.face(),
       initialRect:kind==='opening'?C?.initialRect:null,handoff:kind==='opening'?C?.handoff:()=>{}};
   }
@@ -544,10 +546,10 @@
     for(const type of ['pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(contact?.id===e.pointerId)contact=null;});
     button.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismiss();}});
   }
-  function placePaperShortcut(button,order,forward,cornerInset){
+  function placePaperShortcut(button,order,rightSide,lower,cornerInset){
     if(!button||button.hidden)return;
     const rect=stage.getBoundingClientRect(),vv=window.visualViewport;
-    if(button===columnShortcut)button.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(vv?.scale)||1)));
+    button.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(vv?.scale)||1)));
     const left=Math.max(rect.left,(vv?.offsetLeft||0)+8),right=Math.min(rect.right,(vv?.offsetLeft||0)+(vv?.width||innerWidth)-8);
     const top=Math.max(rect.top,(vv?.offsetTop||0)+8);
     let bottom=Math.min(rect.bottom,(vv?.offsetTop||0)+(vv?.height||innerHeight)-8);
@@ -562,8 +564,8 @@
       const p=paper.getBoundingClientRect(),l=Math.max(left,p.left+8),r=Math.min(right,p.right-8),t=Math.max(top,p.top+8),b=Math.min(bottom,p.bottom-8);
       if(r-l<w||b-t<h)continue;
       const inset=Math.min(cornerInset,Math.max(0,(b-t-h)*.18));
-      button.style.setProperty('--return-x',((forward?r-w:l)-rect.left)+'px');
-      button.style.setProperty('--return-y',((forward?b-h-inset:t+inset)-rect.top)+'px');
+      button.style.setProperty('--return-x',((rightSide?r-w:l)-rect.left)+'px');
+      button.style.setProperty('--return-y',((lower?b-h-inset:t+inset)-rect.top)+'px');
       button.style.visibility='';return;
     }
     button.style.visibility='hidden';
@@ -574,11 +576,17 @@
       adaptButton.style.setProperty('--adapt-y',(v.top+v.h/2)+'px');
       adaptButton.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(window.visualViewport?.scale)||1)));
     }
+    const phone=phoneWeb();
     if(startShortcut&&!startShortcut.hidden){
-      const forward=startShortcut.dataset.corner==='lower-right';
-      placePaperShortcut(startShortcut,forward?[1,0]:[0,1],forward,34);
+      const toStart=startShortcut.dataset.destination==='start',right=phone?!toStart:toStart;
+      startShortcut.dataset.corner=phone?(right?'lower-right':'lower-left'):(right?'lower-right':'upper-left');
+      startShortcut.classList.toggle('reading-tab',phone);
+      placePaperShortcut(startShortcut,right?[1,0]:[0,1],right,phone||toStart,phone?6:34);
     }
-    if(columnOffer)placePaperShortcut(columnShortcut,[columnOffer.from.side,1-columnOffer.from.side],columnOffer.direction>0,6);
+    if(columnOffer){
+      const right=columnOffer.direction>0;
+      placePaperShortcut(columnShortcut,[columnOffer.from.side,1-columnOffer.from.side],right,phone||right,6);
+    }
   }
   function watchShortcutBounds(){
     if(watchingShortcuts)return;
@@ -600,7 +608,7 @@
       watchShortcutBounds();
     }
     hideStartShortcut();startShortcutSpread=spread;startShortcut.hidden=false;
-    startShortcut.dataset.corner=forward?'lower-right':'upper-left';
+    startShortcut.dataset.destination=forward?'start':'end';
     startShortcut.textContent=forward?'↖ 回左上':'↘ 回右下';
     startShortcut.setAttribute('aria-label',forward?'回到左上角，从新跨页开始阅读':'回到上一跨页的右下角');
     startShortcut.activate=()=>{
@@ -750,7 +758,7 @@
     if(jumpState||fold||(!next&&(direction>0?spread>=MAX_SPREAD:spread<=FIRST_SPREAD)))return;
     if(!columnShortcut){
       columnShortcut=document.createElement('button');columnShortcut.type='button';
-      columnShortcut.id='next-column-shortcut';columnShortcut.className='spread-start-shortcut';
+      columnShortcut.id='next-column-shortcut';columnShortcut.className='spread-start-shortcut reading-tab';
       columnShortcut.hidden=true;stage.append(columnShortcut);
       const activate=()=>{
         const offer=columnOffer;hideColumnShortcut();
@@ -1363,7 +1371,17 @@
       return;
     }
     if(doubleShelfTap(e,g,end))return;
-    if(g.kind==='pending'&&g.linkTarget)return; // A native click opens the printed citation on a still tap.
+    if(g.kind==='pending'&&g.linkTarget){
+      // With native viewport zoom, a touch after a pan can deliver both
+      // pointer events but no click. Only activate a short, stationary tap
+      // ending on the same printed link, and fence any follow-up native click.
+      if(phoneWeb()&&window.visualViewport?.scale>1&&end.t-g.start.t<TEXT_HOLD_MS&&
+        document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-footnote-anchor]')===g.linkTarget){
+        suppressIndexClick={cuts:new Set([g.linkTarget]),until:performance.now()+700};
+        g.linkTarget.click();
+      }
+      return;
+    }
     if(g.kind==='pending'&&g.adaptHit){
       const button=adaptButton?.getBoundingClientRect();
       if(button&&!adaptButton.hidden&&end.t-g.start.t<TEXT_HOLD_MS&&e.clientX>=button.left&&e.clientX<=button.right&&
@@ -1562,7 +1580,10 @@
     const old=visibleFrame,v=refreshReadingFrame();
     if(old&&[ 'left','top','right','bottom' ].some(k=>Math.abs(old[k]-v[k])>.5)){
       hideColumnShortcut();stopCoast();if(startPanKind==='columnPan')cancelStartPan();
-      if(controllerReady&&!pointers.size&&!fold&&!jumpState&&!pageJump.activeForeedge&&!opening?.active&&!chapters?.isOpen()){
+      // A visual viewport narrowed only by the finder keyboard belongs to
+      // that sheet, not to the book behind it. Keep the reading pose fixed.
+      const editingSheet=phoneWeb()&&!$('verse-finder').hidden;
+      if(!editingSheet&&controllerReady&&!pointers.size&&!fold&&!jumpState&&!pageJump.activeForeedge&&!opening?.active&&!chapters?.isOpen()){
         const px=x,py=y;constrain();if(x!==px||y!==py)transform(true);
       }
     }

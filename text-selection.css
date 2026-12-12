@@ -61,6 +61,33 @@
 .paper-engine-menu button[aria-checked=true]::after{content:"✓"}
 .paper-engine-menu button:focus-visible,.paper-engine-trigger:focus-visible{outline:2px solid #876942;outline-offset:-2px}
 @media(pointer:coarse){.paper-search-actions button{min-height:44px}}
+
+/* The phone's question card and its detached engine list use the same paper,
+   ink and ruled field as the directory. Keep the editable text at 16px. */
+html[data-phone-finder] :is(.paper-selection-tools[data-search-open],.paper-engine-menu){
+  color:#60472f;border:1px solid #a9916885;border-radius:6px;
+  background:linear-gradient(100deg,#e6d7b8,#faf2dc 9px,#f8f0de 77%,#efe3c9);
+  box-shadow:1px 3px 10px #49351b29
+}
+html[data-phone-finder] .paper-selection-tools[data-search-open]{padding:8px 10px}
+html[data-phone-finder] .paper-search-form{gap:5px;font:14px/1.35 var(--ui,sans-serif)}
+html[data-phone-finder] .paper-search-form label{gap:4px;font-weight:500}
+html[data-phone-finder] .paper-search-form textarea{
+  min-height:54px;max-height:96px;padding:5px 8px;font:16px/21px var(--serif,serif);
+  color:#49351f;background:#fffbf1;border:1px solid #aa916c85;border-radius:4px
+}
+html[data-phone-finder] .paper-search-form textarea:focus{outline:1px solid #917956;outline-offset:-1px}
+html[data-phone-finder] .paper-search-actions{align-items:center;gap:6px}
+html[data-phone-finder] .paper-search-actions button{
+  min-height:34px;padding:2px 10px;color:#69492e;font-size:14px;background:transparent;border-radius:4px
+}
+html[data-phone-finder] .paper-engine-split{border:1px solid #aa916c99;border-radius:4px;background:#fff9eb}
+html[data-phone-finder] .paper-engine-split .paper-engine-trigger{
+  display:grid;width:38px;padding:0;border-radius:0;border-left:1px solid #aa916c66
+}
+html[data-phone-finder] .paper-search-form .paper-search-caution{padding-top:4px;line-height:1.4;color:#765d43}
+html[data-phone-finder] .paper-engine-menu button{min-height:36px;color:#60472f;border-radius:3px}
+html[data-phone-finder] .paper-engine-menu button[aria-checked=true]{background:#ddcaa766;color:#893d2b}
 @media(prefers-reduced-transparency:reduce){.paper-selection-tools{background:#fbf4df;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(forced-colors:active){
   .paper-ink-mark--saved>rect{fill:Highlight}

@@ -5,8 +5,8 @@
   'use strict';
   const W=480,H=704,PI=Math.PI,clamp=x=>Math.max(0,Math.min(1,x)),mix=(a,b,t)=>a+(b-a)*t;
   const ease=t=>(t=clamp(t),t*t*(3-2*t)), u=(t,a,b)=>ease((t-a)/(b-a));
-  const times=k=>k==='jump'?{pull:680,oldFlat:760,side:1830,splitStart:1880,splitEnd:2470,openStart:2530,flat:3720,focus:3810,end:5010}
-    :{pull:0,oldFlat:0,side:0,splitStart:0,splitEnd:0,openStart:100,flat:1730,focus:1900,end:3030};
+  const times=(k,phone=false)=>k==='jump'?{pull:680,oldFlat:760,side:1830,splitStart:1880,splitEnd:2470,openStart:2530,flat:3720,focus:3810,end:5010}
+    :{pull:0,oldFlat:0,side:0,splitStart:0,splitEnd:0,openStart:100,flat:1730,focus:1900,end:phone?3300:3030};
   const n=v=>+v.toFixed(6), translate=(x,y)=>'translate('+n(x)+'px,'+n(y)+'px)';
   // Matching transform functions interpolate directly. A decomposed matrix
   // turning edge-on can otherwise grow a paper-sized spike near det=0.
@@ -24,7 +24,7 @@
   function play(o){
     const {stage,book,from,to,indexArt,kind='opening'}=o,doc=stage?.ownerDocument,wnd=doc?.defaultView;
     if(!book||!from||!to||!indexArt?.canvas||!o.cover||!wnd?.Element?.prototype.animate)return;
-    const isJump=kind==='jump',T=times(kind),D=indexArt.paperWidth||148,total=to.totalSheets;
+    const isJump=kind==='jump',T=times(kind,o.phone),D=indexArt.paperWidth||148,total=to.totalSheets;
     if(!(total>0)||from.totalSheets!==total||!o.pose?.scale)return;
     const desk=book.parentElement;
     if(!desk||!stage.contains(desk)||wnd.getComputedStyle(stage).getPropertyValue('--v25-fe-rig').trim()!=='ready')return;

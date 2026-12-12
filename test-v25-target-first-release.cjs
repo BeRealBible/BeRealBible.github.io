@@ -26,6 +26,9 @@ async function run(){
    if(phase&&t.at(-1)?.phase!==phase)t.push({phase,book:e.dataset.book,density:parseFloat(getComputedStyle(document.querySelector('#book')).zoom),spread:e.dataset.spread});}).observe(document,{subtree:true,attributes:true,attributeFilter:['data-v25-foreedge-phase']});},{mobile});
   await f.goto(u.href,{waitUntil:'domcontentloaded'});
   await f.waitForFunction(()=>window.promoteTrace.some(x=>x.phase==='unfold'),null,{timeout:75000});
+  const clocks=await f.evaluate(()=>Object.fromEntries(document.getAnimations()
+    .filter(a=>a.id.startsWith('v25-foreedge-cue-')).map(a=>[a.id.slice('v25-foreedge-cue-'.length),a.effect.getTiming().duration])));
+  assert.deepEqual([clocks.open,clocks.flat,clocks.focus,clocks.end-clocks.focus],[100,1730,1900,mobile?1400:1130]);
   assert.deepEqual(packs,[8],'first open should require only the ink at the bookmark');
   await f.waitForFunction(()=>window.promoteTrace.some(x=>x.phase==='focus')&&!document.querySelector('.v25-foreedge-film'));
   const trace=await f.evaluate(()=>window.promoteTrace);

@@ -71,7 +71,7 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
   inset:var(--adapt-y,50%) auto auto var(--adapt-x,50%);
   transform:translate(-50%,-50%) scale(var(--column-ui-factor,1));min-height:44px;
 }
-.stage>#next-column-shortcut[data-v25-reading-direction]:not([hidden]){
+.stage>.spread-start-shortcut.reading-tab:not([hidden]){
   inset:var(--return-y,0px) auto auto var(--return-x,0px);
   /* The book camera is independent. Native pinch does zoom this layer:
      convert to screen units before placement, keeping the usable target
@@ -84,27 +84,27 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
   font-size:calc(.75rem * var(--column-ui-factor,1));font-weight:500;
   --tab-paper:#fdf9eff5;--tab-line:#bba58399;
 }
-.stage>#next-column-shortcut[data-v25-reading-direction]:not([hidden])::before{
+.stage>.spread-start-shortcut.reading-tab:not([hidden])::before{
   content:"";position:absolute;z-index:-1;pointer-events:none;
   box-sizing:border-box;inset:0 calc(2 * var(--tab-px));margin:auto 0;height:max(1.35em,calc(22 * var(--tab-px)));
   border:1px solid var(--tab-line);border-radius:calc(5 * var(--tab-px));background:var(--tab-paper);
 }
-.stage>#next-column-shortcut[data-v25-reading-direction]:focus-visible:not([hidden]){
+.stage>.spread-start-shortcut.reading-tab:focus-visible:not([hidden]){
   outline:0;--tab-paper:#fffaf0;--tab-line:#9b805c;
 }
-.stage>#next-column-shortcut[data-v25-reading-direction]:focus-visible:not([hidden])::before{
+.stage>.spread-start-shortcut.reading-tab:focus-visible:not([hidden])::before{
   outline:2px solid #816948;outline-offset:1px;
 }
 @media(hover:hover){
-  .stage>#next-column-shortcut[data-v25-reading-direction]:hover:not([hidden]){
+  .stage>.spread-start-shortcut.reading-tab:hover:not([hidden]){
     --tab-paper:#fffaf0;--tab-line:#9b805c;
   }
 }
-.stage>#spread-start-shortcut[data-corner]:not([hidden]){
+.stage>#spread-start-shortcut[data-corner]:not(.reading-tab):not([hidden]){
   inset:var(--return-y,0px) auto auto var(--return-x,0px);
   min-height:42px;padding:0 10px;border-color:#b79a6e45;
   background:#fcf7e9f5;color:#7a6249;box-shadow:0 1px 2px #55402712;
 }
-.stage>#spread-start-shortcut[data-corner]:is(:hover,:focus-visible):not([hidden]){
+.stage>#spread-start-shortcut[data-corner]:not(.reading-tab):is(:hover,:focus-visible):not([hidden]){
   border-color:#a3855f74;background:#fffaf0;color:#664e36;
 }

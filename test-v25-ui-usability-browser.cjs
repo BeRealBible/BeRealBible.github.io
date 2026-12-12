@@ -62,14 +62,14 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
                 hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
             })};
         });
-        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?[]:['定位']),'目录','比例','历史','设置','全屏']);
+        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['定位','目录','比例']),'历史','设置','全屏']);
         assert.ok(rail.tools.every(t=>t.width>=32&&t.height>=40&&t.contained&&t.hit),JSON.stringify(rail));
         assert.ok(rail.scrolls&&rail.historyWidth>=72,'still room to see and scroll the recent-reading chips');
         assert.deepEqual(await camera(),pose,'the larger controls are still an overlay');
         await shot('toolbar');
         await shelf.getByRole('button',{name:entryName,exact:true}).focus();
         await page.keyboard.press('Tab');
-        assert.ok(await shelf.locator(joined?'.pcz-button':'.rh-directory').evaluate(el=>document.activeElement===el),
+        assert.ok(await shelf.locator(joined?'[aria-label="浏览历史"]':'.rh-directory').evaluate(el=>document.activeElement===el),
           'no hidden duplicate enters the tab order');
 
         await activate(shelf.getByRole('button',{name:'阅读设置'}));
@@ -87,6 +87,34 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           await books.waitFor();
           assert.equal(await books.locator('button[data-book]').count(),66);
           assert.ok(await input.evaluate(e=>e===document.activeElement));
+          // Begin on a book while the IME still owns focus. No preliminary tap.
+          await page.evaluate(h=>window.setTestKeyboard(h),shortTouch?168:296);
+          const scroll=books.locator('.v25-book-directory__scroll');
+          const point=await scroll.evaluate(el=>{
+            const b=el.getBoundingClientRect(),x=b.left+b.width*.55,y=b.bottom-18;
+            return {x,y,dy:Math.min(116,b.height-35),target:document.elementFromPoint(x,y)?.closest('[data-book]')?.dataset.book,
+              range:el.scrollHeight-el.clientHeight,top:el.scrollTop};
+          });
+          assert.ok(point.range>30&&point.target&&point.top===0,JSON.stringify(point));
+          // On the small portrait phone model an IME consuming the native
+          // scroll. Other cases must continue to use real browser scrolling.
+          if(width===320)await scroll.evaluate(el=>{
+            const trap=e=>e.preventDefault();
+            el.addEventListener('touchmove',trap,{passive:false});
+            el.addEventListener('touchend',()=>el.removeEventListener('touchmove',trap),{once:true});
+          });
+          const session=await ctx.newCDPSession(page);
+          const finger=(type,dy=0)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:point.x,y:point.y-dy}]});
+          await finger('touchStart');
+          for(const d of [.14,.36,.63,.88,1])await finger('touchMove',point.dy*d);
+          await finger('touchEnd');await session.detach();
+          await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+          const initialDrag=await scroll.evaluate(el=>({scroll:el.scrollTop,focus:document.activeElement.id,open:!!el.getClientRects().length}));
+          assert.ok(initialDrag.open&&initialDrag.scroll>20&&initialDrag.focus!=='vf-input',JSON.stringify({point,initialDrag}));
+          assert.deepEqual(await camera(),pose,'first drag stays in directory');
+          await shot('finder-scroll');
+          await page.evaluate(()=>window.setTestKeyboard(0));
+          await input.tap();
           await input.fill('恩');assert.ok(!await books.isVisible());
           await input.press('Backspace');await books.waitFor();
           await input.evaluate(el=>{
@@ -107,6 +135,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           const r=el.getBoundingClientRect();
           return {width:r.width,height:r.height,text:parseFloat(getComputedStyle(el).fontSize)*r.height/el.offsetHeight};
         });
+        if(joined)assert.ok(field.height>=35&&field.height<=38&&field.text>=16,JSON.stringify(field));
         if(compact){
           assert.ok(field.height>=32&&field.width>=85&&field.text>=13.9,JSON.stringify(field));
         }

@@ -94,6 +94,7 @@ const near=(a,b,eps=1)=>assert.ok(Math.abs(a-b)<=eps,`${a} is not within ${eps} 
           return {paper,inView:r.left>=stage.left&&r.top>=stage.top&&r.right<=stage.right&&r.bottom<=stage.bottom&&
             r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,
             hits:document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===el,
+            tag:getComputedStyle(el,'::before').backgroundColor,height:r.height,
             aboveShelf:r.bottom<=shelf.top-5,color:css.backgroundColor,right:r.right,left:r.left,top:r.top,bottom:r.bottom};
         });
         async function clickReturn(side){
@@ -116,9 +117,12 @@ const near=(a,b,eps=1)=>assert.ok(Math.abs(a-b)<=eps,`${a} is not within ${eps} 
           assert.ok(!await button.isVisible());
         }
         await zoom();await turn('ArrowRight',2);await button.waitFor();
-        assert.equal(await button.getAttribute('data-corner'),'lower-right');assert.match(await button.textContent(),/回左上/);
+        assert.equal(await button.getAttribute('data-corner'),touch?'lower-left':'lower-right');assert.match(await button.textContent(),/回左上/);
         const forward=await containment();assert.ok(forward.paper&&forward.inView&&forward.hits);
-        assert.equal(forward.color,'rgba(252, 247, 233, 0.96)');
+        if(touch){
+          assert.equal(forward.tag,'rgba(253, 249, 239, 0.96)');
+          assert.ok(forward.height===44&&forward.bottom>height*.72&&forward.left<width/2,JSON.stringify(forward));
+        }else assert.equal(forward.color,'rgba(252, 247, 233, 0.96)');
         await page.evaluate(()=>PaperImmersion.showChrome());await frames();
         const raised=await containment();assert.ok(raised.paper&&raised.inView&&raised.aboveShelf&&raised.hits);
         if(process.env.V25_PAN_SCREENSHOTS){
@@ -127,8 +131,12 @@ const near=(a,b,eps=1)=>assert.ok(Math.abs(a-b)<=eps,`${a} is not within ${eps} 
         }
         await clickReturn('start');
         await turn('ArrowLeft',-2);await button.waitFor();
-        assert.equal(await button.getAttribute('data-corner'),'upper-left');assert.match(await button.textContent(),/回右下/);
-        const reverse=await containment();assert.ok(reverse.paper&&reverse.inView&&reverse.hits&&reverse.top<forward.top&&reverse.left<forward.left);
+        assert.equal(await button.getAttribute('data-corner'),touch?'lower-right':'upper-left');assert.match(await button.textContent(),/回右下/);
+        const reverse=await containment();assert.ok(reverse.paper&&reverse.inView&&reverse.hits);
+        if(touch){
+          assert.equal(reverse.tag,forward.tag);
+          assert.ok(reverse.height===44&&reverse.bottom>height*.72&&reverse.right>width/2,JSON.stringify(reverse));
+        }else assert.ok(reverse.top<forward.top&&reverse.left<forward.left);
         if(process.env.V25_PAN_SCREENSHOTS)await page.screenshot({path:path.join(process.env.V25_PAN_SCREENSHOTS,`${width}-return-end.png`)});
         await clickReturn('end');
         if(touch&&!reduce){

@@ -99,6 +99,11 @@ async function run(browser,entry,width,kind){
       assert.doesNotMatch(await form.innerText(),/提交给本站|仅搜索|完整问题将保存|本站保存问题原文|发给|发送给|请勿填写姓名/);
     };
     await uniqueCaution();
+    if(mobile&&await page.locator('html[data-phone-finder]').count()){
+      const actionHeight=await form.locator('.paper-engine-split').evaluate(el=>el.getBoundingClientRect().height);
+      assert.ok(actionHeight>=34&&actionHeight<=38,'compact split action, got '+actionHeight);
+      assert.ok(await field.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
+    }
     const inboxMode=(await form.getAttribute('data-question-inbox'))!==null;
     if(official)assert.ok(inboxMode,'public root must use the single-action inbox, not a legacy or disabled fallback');
     await field.fill(draft);assert.equal(calls.length,0);assert.equal(inbox.length,0);
