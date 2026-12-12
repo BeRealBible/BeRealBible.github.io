@@ -103,6 +103,8 @@ async function run(browser,width,height){
       if(await shelf()==='visible')assert.ok(box.aboveShelf);
     }
     const landed=async(lane,direction,spread)=>{
+      assert.equal(await page.locator('.edge-chapters:not([hidden])').count(),0,
+        'a shortcut release must not also click a newly exposed index tab');
       const p=await pos();assert.equal(p.spread,spread);near(p.s,initial.s,.0002);
       const x=p.x+(lane.left+lane.right)/2*p.s;
       assert.ok(x>width*.27&&x<width*.75,'the requested column is centred in the reading area');

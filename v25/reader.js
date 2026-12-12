@@ -521,6 +521,14 @@
       readingSide=side;render({reusePages:true});transform();save();advanceHistory();onCommit?.();
     });
   }
+  // Touch activates a paper tab on pointerup. The tab then moves or disappears
+  // before the browser sends its click, which can land on a newly exposed
+  // book-index button. Consume just that contact, never the next real tap.
+  let handledTap=null;
+  function consumeTabTap(e){
+    e.preventDefault();
+    handledTap={id:e.pointerId,x:e.clientX,y:e.clientY,until:performance.now()+700};
+  }
   function bindPaperAction(button,activate,dismiss){
     // A real touch tap can follow a captured swipe before the browser resumes
     // synthetic clicks. Use the short, in-bounds release and suppress its duplicate.
@@ -540,7 +548,7 @@
       if(contact?.id!==e.pointerId)return;
       const short=!moved(e);contact=null;const r=button.getBoundingClientRect();
       if(short&&!button.hidden&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
-        e.preventDefault();activate();
+        consumeTabTap(e);activate();
       }
     });
     for(const type of ['pointercancel','lostpointercapture'])button.addEventListener(type,e=>{if(contact?.id===e.pointerId)contact=null;});
@@ -1196,6 +1204,7 @@
   window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
   document.addEventListener('visibilitychange',resetShelfTap);
   function pointerDown(e){
+    handledTap=null;
     paperIntent++;
     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
@@ -1385,14 +1394,14 @@
     if(g.kind==='pending'&&g.adaptHit){
       const button=adaptButton?.getBoundingClientRect();
       if(button&&!adaptButton.hidden&&end.t-g.start.t<TEXT_HOLD_MS&&e.clientX>=button.left&&e.clientX<=button.right&&
-         e.clientY>=button.top&&e.clientY<=button.bottom)adaptColumn();
+         e.clientY>=button.top&&e.clientY<=button.bottom){consumeTabTap(e);adaptColumn();}
       return;
     }
     if(g.kind==='pending'&&g.columnHit){
       const r=columnShortcut.getBoundingClientRect();
       if(!columnShortcut.hidden&&end.t-g.start.t<TEXT_HOLD_MS&&
         e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
-        e.preventDefault();columnShortcut.activate();
+        consumeTabTap(e);columnShortcut.activate();
       }
       return;
     }
@@ -1444,6 +1453,10 @@
   stage.addEventListener('pointerdown',pointerDown,true);stage.addEventListener('pointermove',pointerMove);
   stage.addEventListener('pointerup',e=>pointerUp(e),true);stage.addEventListener('pointercancel',e=>pointerUp(e,true),true);
   stage.addEventListener('click',e=>{
+    if(handledTap&&e.detail!==0&&performance.now()<=handledTap.until&&
+      (e.pointerId===handledTap.id||(!e.pointerType&&Math.hypot(e.clientX-handledTap.x,e.clientY-handledTap.y)<8))){
+      handledTap=null;e.preventDefault();e.stopPropagation();return;
+    }
     if(!fold&&!jumpState&&!chapters?.isOpen()&&e.detail===0){
       const badge=e.target?.closest?.('[data-chapter-total]');if(badge){study?.openChapterBadge(badge);return;}
     }
