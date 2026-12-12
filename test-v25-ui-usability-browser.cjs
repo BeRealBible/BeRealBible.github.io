@@ -10,12 +10,21 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
   if(shots)await fs.mkdir(shots,{recursive:true});
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});
   try{
-    for(const {width,height,touch=false} of [{width:1280,height:840},{width:390,height:844,touch:true},
-      {width:320,height:700,touch:true},{width:844,height:390,touch:true},{width:1024,height:768,touch:true}]){
-      const shortTouch=touch&&width>=640&&height<=540,compact=width<640||shortTouch;
-      const ctx=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
+    for(const {width,height,touch=false,userAgent,desktop=false} of [{width:320,height:700,touch:true},
+      {width:390,height:844,touch:true},{width:844,height:390,touch:true},{width:1024,height:768,touch:true},
+      {width:822,height:902,touch:true,userAgent:'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36'},
+      {width:1180,height:810,touch:true,desktop:true,userAgent:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36'},
+      {width:1280,height:840}]){
+      const joined=touch&&!desktop,shortTouch=joined&&width>=640&&height<=540;
+      const ctx=await browser.newContext({viewport:{width,height},userAgent,isMobile:joined,hasTouch:touch,reducedMotion:'reduce'});
       try{
-        if(touch&&compact)await ctx.addInitScript(()=>{
+        // Chromium's touch emulation drops the mouse. A convertible still
+        // has a fine pointer alongside its touch screen.
+        if(desktop)await ctx.addInitScript(()=>{
+          const native=window.matchMedia.bind(window);
+          window.matchMedia=query=>native(query.replace(/\(any-pointer:\s*fine\)/g,'(min-width: 0px)'));
+        });
+        if(joined)await ctx.addInitScript(()=>{
           const native=window.visualViewport,vv=new EventTarget();let keyboardHeight=0;
           for(const key of ['width','scale','offsetLeft','offsetTop','pageLeft','pageTop'])
             Object.defineProperty(vv,key,{get:()=>native[key]});
@@ -42,7 +51,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         const reveal=async()=>{await page.evaluate(()=>PaperImmersion.showChrome());await shelf.waitFor();};
         const next=guide.getByRole('button',{name:'下一步',exact:true});
         await guide.waitFor();await activate(next);
-        const joined=touch&&compact,entryName=joined?'目录与搜索':'定位搜索框';
+        const entryName=joined?'目录与搜索':'定位搜索框';
         assert.match(await guide.locator('.pg-body').textContent(),joined?/「目录」选书卷.*关键词.*「历史」找回/:/「定位」找经文.*「目录」选书卷.*「历史」找回/);
         await activate(next);
         assert.match(await guide.locator('.pg-body').textContent(),/朱红字.*「在主书查看」/);
@@ -88,7 +97,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           assert.equal(await books.locator('button[data-book]').count(),66);
           assert.ok(await input.evaluate(e=>e===document.activeElement));
           // Begin on a book while the IME still owns focus. No preliminary tap.
-          await page.evaluate(h=>window.setTestKeyboard(h),shortTouch?168:296);
+          await page.evaluate(h=>window.setTestKeyboard(h),width>=660?168:296);
           const scroll=books.locator('.v25-book-directory__scroll');
           const point=await scroll.evaluate(el=>{
             const b=el.getBoundingClientRect(),x=b.left+b.width*.55,y=b.bottom-18;
@@ -96,8 +105,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
               range:el.scrollHeight-el.clientHeight,top:el.scrollTop};
           });
           assert.ok(point.range>30&&point.target&&point.top===0,JSON.stringify(point));
-          // On the small portrait phone model an IME consuming the native
-          // scroll. Other cases must continue to use real browser scrolling.
+          // Model an IME consuming the first native scroll on the small phone.
           if(width===320)await scroll.evaluate(el=>{
             const trap=e=>e.preventDefault();
             el.addEventListener('touchmove',trap,{passive:false});
@@ -111,17 +119,27 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           const fixed=await geometry();
           await input.evaluate(el=>el.addEventListener('blur',()=>el.dataset.lostFocus='yes',{once:true}));
           const finger=(type,dy=0)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:point.x,y:point.y-dy}]});
+          const follow=async d=>{
+            const dy=point.dy*d;
+            await finger('touchMove',dy);
+            const top=await scroll.evaluate(el=>new Promise(done=>requestAnimationFrame(()=>done(el.scrollTop))));
+            const expected=Math.min(point.range,dy);
+            assert.ok(Math.abs(top-expected)<3,'before release: '+JSON.stringify({width,dy,top,expected}));
+          };
           await finger('touchStart');
-          for(const d of [.14,.36,.63,.88,1])await finger('touchMove',point.dy*d);
+          await finger('touchMove',point.dy*.14);
+          for(const d of [.42,.7,.52,.88,1])await follow(d);
           await finger('touchEnd');
           await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
           const initialDrag=await scroll.evaluate(el=>({scroll:el.scrollTop,focus:document.activeElement.id,open:!!el.getClientRects().length}));
           assert.ok(initialDrag.open&&initialDrag.scroll>20&&initialDrag.focus==='vf-input',JSON.stringify({point,initialDrag}));
+          assert.ok(Math.abs(initialDrag.scroll-Math.min(point.range,point.dy))<3,'lifting does not add a second displacement');
           assert.deepEqual(await geometry(),fixed,'opening swipe does not move the finder or caret');
           assert.deepEqual(await camera(),pose,'first drag stays in directory');
           await shot('finder-scroll');
           await finger('touchStart',point.dy);
-          for(const d of [.84,.62,.4,.15,0])await finger('touchMove',point.dy*d);
+          await finger('touchMove',point.dy*.84);
+          for(const d of [.56,.25,0])await follow(d);
           await finger('touchEnd');await session.detach();
           await page.waitForFunction(top=>document.querySelector('.vf-directory .v25-book-directory__scroll').scrollTop<top-10,initialDrag.scroll);
           assert.deepEqual(await geometry(),fixed,'reverse swipe keeps the same keyboard and finder geometry');
@@ -141,21 +159,20 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           assert.deepEqual(await input.evaluate(e=>[e===document.activeElement,e.selectionStart,e.selectionEnd]),[true,1,1]);
           await page.touchscreen.tap(10,12);
           assert.ok(await finder.isVisible()&&!await input.evaluate(e=>e===document.activeElement),'paper tap dismisses only the keyboard');
+          assert.equal(await $('html').getAttribute('data-reader-chrome'),'hidden','paper tap must not cover the directory with the shelf');
           assert.equal(await input.inputValue(),'恩典');
           await input.fill('');await books.waitFor();
         }else{await assist.waitFor();assert.match(await assist.textContent(),/约3:16/);}
         assert.ok(!await submit.isVisible()&&!await scopes.isVisible());
-        assert.equal(await finder.getAttribute('data-layout'),compact?'narrow':'wide');
+        assert.equal(await finder.getAttribute('data-layout'),joined?'narrow':'wide');
         const field=await input.evaluate(el=>{
           const r=el.getBoundingClientRect();
           return {width:r.width,height:r.height,text:parseFloat(getComputedStyle(el).fontSize)*r.height/el.offsetHeight};
         });
         if(joined)assert.ok(field.height>=35&&field.height<=38&&field.text>=16,JSON.stringify(field));
-        if(compact){
-          assert.ok(field.height>=32&&field.width>=85&&field.text>=13.9,JSON.stringify(field));
-        }
+        if(joined)assert.ok(field.width>=85,JSON.stringify(field));
         await shot('finder-hint');
-        if(touch&&compact){
+        if(joined){
           const visibleHeight=shortTouch?180:Math.floor(height*.61),
             fieldTop=()=>input.evaluate(el=>el.getBoundingClientRect().top);
           await page.evaluate(h=>window.setTestKeyboard(h),visibleHeight);
@@ -218,6 +235,33 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         await assist.waitFor();assert.match(await assist.textContent(),/换个短词/);assert.ok(!await widen.isVisible());
         assert.ok(await input.evaluate(node=>node===document.activeElement),'a global miss keeps the reader ready to edit');
         assert.deepEqual(await camera(),pose,'search remains a preview until the reader deliberately navigates');
+        if(width===390){
+          await input.fill('CSJ');await input.evaluate(el=>el.setSelectionRange(1,1));
+          const field=await input.elementHandle();
+          await page.setViewportSize({width:884,height:832});
+          await page.waitForFunction(()=>document.querySelector('#verse-finder').clientWidth>600,null,{timeout:4000});
+          assert.ok(await field.evaluate(el=>el===document.activeElement&&el.value==='CSJ'&&el.selectionStart===1));
+          assert.ok(await finder.evaluate(el=>el.hasAttribute('data-docked')));
+          assert.equal(await shelf.locator('.rh-directory,.pcz-control').evaluateAll(items=>items.every(el=>!el.getClientRects().length)),true);
+          await input.fill('');await finder.locator('.vf-directory').waitFor();
+          const columns=()=>finder.locator('#v25-book-directory-groups').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+          assert.equal(await columns(),11);
+          assert.ok(await finder.locator('[data-book="REV"]').evaluate(el=>{
+            const r=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+          }),'last book can be tapped while unfolded');
+          await shot('unfolded-directory');
+          await page.setViewportSize({width,height});
+          await page.waitForFunction(()=>document.querySelector('#verse-finder').clientWidth<450,null,{timeout:4000});
+          assert.equal(await columns(),6);
+          assert.ok(await field.evaluate(el=>el===document.activeElement));
+          assert.equal(await finder.locator('button[data-book]').count(),66);
+          await finder.locator('[data-book="GEN"]').tap();
+          await finder.waitFor({state:'hidden',timeout:3000});
+        }else if(!joined){
+          await page.setViewportSize({width:390,height:844});
+          assert.ok(!await $('html').evaluate(el=>el.hasAttribute('data-phone-finder')),'a narrow mouse window stays PC');
+        }
         assert.deepEqual(errors,[]);
         console.log(`PASS ${width}×${height}: labels, guide and search recovery; input ${field.height.toFixed(1)}px, effective input font ${field.text.toFixed(1)}px, history ${rail.historyWidth.toFixed(0)}px`);
       }finally{await ctx.close();}

@@ -83,7 +83,7 @@ async function run(browser,width,height,touch,wide){
 
     // Open the same screen-sized locator at different physical book scales.
     const input=$('#vf-input'),finder=$('#verse-finder');
-    const joined=touch&&width<640;
+    const joined=touch;
     const open=async()=>{await chrome();await activate($('#reading-history').getByRole('button',{name:joined?'目录与搜索':'定位搜索框',exact:true}));await input.waitFor();};
     const metrics=()=>input.evaluate(el=>{
       const panel=el.closest('#verse-finder'),r=el.getBoundingClientRect(),pr=panel.getBoundingClientRect();

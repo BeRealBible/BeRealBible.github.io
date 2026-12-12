@@ -34,7 +34,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.4:1');
           const d=document.getElementById('stage').dataset;
           return {camera:[d.spread,d.book,d.x,d.y,d.scale],history:PAPER_READER_STORAGE.getItem('paper-bible-v25-compare-trails-v1')};
         });
-        const joined=touch&&(width<640||height<=520);
+        const joined=touch;
         const before=await state(),activate=el=>touch?el.tap():el.click(),dialog=page.locator(joined?'#verse-finder .vf-directory':'#v25-book-directory'),
           content=dialog.locator('.v25-book-directory__scroll');
         await page.evaluate(()=>PaperImmersion.showChrome());

@@ -97,7 +97,7 @@ async function run(browser,width,height){
       });
       assert.ok(box.hit&&box.inside,JSON.stringify(box));
       assert.equal(box.moving,false,'position must not lag behind the paper or toolbar');
-      if(width<640)assert.ok(box.bottom>height*.68,'both directions must stay near the bottom: '+JSON.stringify(box));
+      assert.ok(box.bottom>height*.68,'both directions must stay near the bottom: '+JSON.stringify(box));
       assert.equal(box.background,'rgba(253, 249, 239, 0.96)');
       assert.ok(box.height>=43&&box.height<=45&&box.inkHeight>=20&&box.inkHeight<=24,'compact label with a separate touch target');
       if(await shelf()==='visible')assert.ok(box.aboveShelf);

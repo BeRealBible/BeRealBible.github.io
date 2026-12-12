@@ -25,7 +25,7 @@
   // Only the physical web reader changes pace. Dragging still uses the
   // pointer's exact progress; only the automatic remainder is stretched.
   const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
-  // Follow the same phone layout as the joined directory, not the OS name.
+  // Use the same interaction profile as the finder even after unfolding.
   const phoneWeb=()=>document.documentElement.hasAttribute('data-phone-finder');
   // Size the printed SVG at reading resolution on desktops too. Keeping a
   // permanent transform layer can enlarge tiles cached at the previous zoom.
@@ -1379,6 +1379,10 @@
       }
       return;
     }
+    // PaperDock already used this tap to dismiss the keyboard. If the
+    // sheet is still up, don't also reveal the shelf over its last row
+    // or select the verse underneath it.
+    if(g.kind==='pending'&&phoneWeb()&&!$('verse-finder').hidden){resetShelfTap();return;}
     if(doubleShelfTap(e,g,end))return;
     if(g.kind==='pending'&&g.linkTarget){
       // With native viewport zoom, a touch after a pan can deliver both
