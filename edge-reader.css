@@ -73,6 +73,9 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 }
 .stage>.spread-start-shortcut.reading-tab:not([hidden]){
   inset:var(--return-y,0px) auto auto var(--return-x,0px);
+  /* Position and hit area must follow the visible paper in the same frame,
+     including when the history rail appears during a boundary stroke. */
+  transition:none;
   /* The book camera is independent. Native pinch does zoom this layer:
      convert to screen units before placement, keeping the usable target
      44px tall without painting a 44px pill. Font size honors the root size. */
