@@ -55,6 +55,25 @@
     const paper=g.depth?`<path class="pe-paper-mass" d="${band(sx,sy)}" fill="url(#${id}-paper)"/>${marks}<path class="pe-paper-rim" d="M0 2 L0 ${HEIGHT-7} Q0 ${HEIGHT} 5 ${HEIGHT} L${WIDTH} ${HEIGHT}" fill="none" stroke="#fffdf6" stroke-opacity=".72" stroke-width=".3"/>`:'';
     return `<svg class="paper-edge-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" aria-hidden="true" focusable="false" data-paper-depth="${f(g.depth)}" data-side-extent="${f(sx)}" data-bottom-extent="${f(sy)}">${defs}<g${mirror}>${leather}${paper}</g></svg>`;
   }
+  // In the indexed book the two side cuts and the leather case are already
+  // present. Only the exposed foot of the stock belongs under this face.
+  // Keep both beds tangent at the same sewn edge, regardless of the split.
+  function boundFoot(side,depth){
+    const g=geometry(side,depth),h=.7+3.8*g.depth/MAX_DEPTH;
+    if(!g.depth)return '';
+    const mirror=side==='right'?' transform="translate(480 0) scale(-1 1)"':'';
+    const contour=t=>{
+      const outer=f(1+h*t),spine=f(1+.7*t);
+      return `M0 0 Q0 ${outer} 5 ${outer} H305 C398 ${outer} 447 ${spine} 480 ${spine}`;
+    };
+    const layer=(t,color)=>`<path d="${contour(t)} V0 Z" fill="${color}"/>`;
+    let marks='';
+    const count=Math.ceil(h*1.5);
+    for(let i=1;i<count;i++){
+      marks+=`<path d="${contour((i+noise(i)*.16)/count)}" fill="none" stroke="${i%2?'#fff9e9':'#978363'}" stroke-width=".26" stroke-opacity=".56"/>`;
+    }
+    return `<svg class="bound-foot" data-side="${side}" data-paper-depth="${f(g.depth)}" data-bottom-extent="${f(h)}" viewBox="0 0 480 7" preserveAspectRatio="none" aria-hidden="true"><g${mirror}>${layer(1,'#b3a285')}${layer(.9,'#ded1b7')}${layer(.54,'#e8dfcb')}${marks}</g></svg>`;
+  }
   function create(host,side){
     geometry(side,0);host.classList.add('paper-edge-host');
     let key=null;
@@ -66,5 +85,5 @@
       return g;
     },destroy(){host.innerHTML='';key=null;}};
   }
-  return {geometry,render,create,WIDTH,HEIGHT,MAX_DEPTH};
+  return {geometry,render,boundFoot,create,WIDTH,HEIGHT,MAX_DEPTH};
 });

@@ -6,7 +6,8 @@
   border:1px solid #30241c;border-radius:8px;box-sizing:border-box;
 }
 #stage[data-fixed-binding]:not([data-v25-opening]) .v25-front-binding{display:none}
-#stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover::before{
+#stage[data-fixed-binding]:not([data-v25-opening]) #reference-cover::before,
+.v25-cut-binding::before{
   content:"";position:absolute;inset:4px;border-radius:4px;background:linear-gradient(160deg,#e1d4bc,#d9c8ad);
 }
 .paper-immersive #stage[data-fixed-binding]:not([data-v25-opening]) #desk-surface>#reference-cover.d-desk-case{
@@ -18,7 +19,15 @@
 }
 #stage.v25-fixed-turn #book :is(.left-half,.right-half,.gutter,#edge-index-host){visibility:hidden}
 #stage.v25-fixed-turn .v25-cut-shot{background:none!important}
-#stage.v25-fixed-turn .v25-cut-world .d-foot{position:absolute;top:0;z-index:0;clip-path:inset(703px 0 -7px 0)}
+#stage .natural-paper-edge,#stage .v25-cut-world .d-foot{clip-path:none}
+#stage .v25-cut-world .d-foot{z-index:0}
+.paper-edge-host .bound-foot{position:absolute;top:703px;height:7px;display:block}
+.bound-foot[data-side="left"]{right:0;width:calc(100% + var(--edge-left-extent))}
+.bound-foot[data-side="right"]{left:0;width:calc(100% + var(--edge-right-extent))}
+.v25-cut-binding{
+  position:absolute;top:-6px;bottom:-10px;left:calc(-7px - var(--edge-left-extent));right:calc(-7px - var(--edge-right-extent));
+  border:1px solid #35261e;border-radius:9px;
+}
 /* These two leather faces belong to the real book and remain when it is open. */
 .paper-immersive #reference-cover{
   left:480px;border-left:0;border-radius:0 9px 9px 0;
@@ -31,7 +40,7 @@
     - var(--binding-close-edge) * (1 - var(--v25-open-cover-open,1)));
   border:1px solid #35261e;border-right:0;border-radius:9px 0 0 9px;
 }
-:is(.paper-immersive #reference-cover,.v25-front-binding){
+:is(.paper-immersive #reference-cover,.v25-front-binding,.v25-cut-binding){
   background:
     linear-gradient(176deg,#8061493d,transparent 32%,#1d140f30 84%,#160d0880),
     var(--v25-binding-grain,none) center / 100% 100% no-repeat #37271e;
@@ -46,6 +55,14 @@
   box-shadow:inset 0 0 1px #39270e6b;
 }
 .v25-binding-title{display:none}
+#stage:not([data-fixed-binding]):not([data-v25-opening]) .v25-front-binding::before,
+#stage:not([data-fixed-binding]):not([data-v25-opening]) #reference-cover::before{
+  content:"";position:absolute;inset:4px 0 4px 4px;border-radius:4px 0 0 4px;
+  background:linear-gradient(160deg,#e1d4bc,#d9c8ad);box-shadow:none
+}
+#stage:not([data-fixed-binding]):not([data-v25-opening]) #reference-cover::before{
+  inset:4px 4px 4px 0;border-radius:0 4px 4px 0
+}
 .edge-index__leaf{display:contents}
 
 .stage[data-v25-opening="transform"] #book{pointer-events:none;will-change:auto}

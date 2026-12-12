@@ -315,7 +315,7 @@
       };
       const shell=doc.createElement('div'),world=doc.createElement('div');
       shell.className='v25-cut-shot';shell.setAttribute('aria-hidden','true');shell.inert=true;
-      shell.style.cssText='position:absolute;inset:0;z-index:29;overflow:hidden;pointer-events:none;background:#e8e1d4';
+      shell.style.cssText='position:absolute;inset:0;z-index:29;overflow:hidden;pointer-events:none;background:inherit';
       world.className='v25-cut-world';world.style.cssText='position:absolute;left:0;top:0;width:960px;height:704px;transform-origin:0 0;pointer-events:none;will-change:transform';
       shell.append(world,view);
       function clipToCase(b){
@@ -325,6 +325,11 @@
         shell.style.clipPath='inset('+T+'px '+(w-R)+'px '+(h-H)+'px '+L+'px round '+(3*b.scale)+'px)';
       }
       if(board)clipToCase(board);
+      else{
+        // The travelling case encloses the entire book, including the index.
+        // It must not become a frame between the printed faces and their cuts.
+        const binding=doc.createElement('div');binding.className='v25-cut-binding';world.append(binding);
+      }
       // Use the actual edge-index controller/markup. Left and right refer to
       // different split points while sheets are airborne; one global "current
       // spread" would duplicate those sheets (and their printed index).
@@ -407,7 +412,8 @@
         const outer=side>0?Math.max(attach,Z):Math.min(attach,X);
         if(outer===attach)return; // Hidden behind the opaque printed face.
         c.save();c.beginPath();c.rect(Math.min(outer,attach),Y,Math.abs(outer-attach),B.H);c.clip();
-        const grad=c.createLinearGradient(attach,0,outer,0);grad.addColorStop(0,'#d8cbb5');grad.addColorStop(.35,'#eee3cd');grad.addColorStop(1,'#cebea4');
+        // A lifted index is a continuation of the sheet, not a bevel.
+        const grad=c.createLinearGradient(attach,0,outer,0);grad.addColorStop(0,'#fbf7ec');grad.addColorStop(.92,'#f5ecd9');grad.addColorStop(1,'#dfd2b9');
         c.fillStyle=grad;c.fillRect(Math.min(attach,outer),Y,Math.abs(outer-attach),B.H);
         for(const m of cut.marks){
           const width=m.w*k;if(width*view.width/w*a.scale<.25)continue;
@@ -419,21 +425,21 @@
         const shoulder=shoulders[side]=doc.createElement('div');shoulder.className='v25-bed-shoulder';
         shoulder.style.cssText='position:absolute;top:0;height:704px;pointer-events:none;background:repeating-linear-gradient(90deg,#ad947621 0 .7px,transparent .8px 3px),linear-gradient(90deg,#e4d8c1,#f2e9d7);';
         world.append(shoulder);
-        if(board){
-          const foot=feet[side]=doc.createElement('div');
-          foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
-        }
+        const foot=feet[side]=doc.createElement('div');
+        foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
         const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
         const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread});
         compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
       }
       function updateBeds(state,p,axis){
+        world.style.setProperty('--edge-left-extent',(axis-outerL(p))+'px');
+        world.style.setProperty('--edge-right-extent',(outerR(p)-960-axis)+'px');
         for(const side of ['left','right']){
           const sheets=state[side+'Sheets'];
           if(lastSheets[side]!==sheets){
             lastSheets[side]=sheets;holders[side].hidden=!sheets;
-            if(board)feet[side].innerHTML=win.PaperEdges.render(side,sheets*block.sheetDepth,.16);
+            feet[side].innerHTML=win.PaperEdges.boundFoot(side,sheets*block.sheetDepth);
             bedBounds[side]=models[side].update({spread:firstSpread+2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
           }
           // A stationary leaf is fixed to its own pile, NOT to the approximate
@@ -492,14 +498,15 @@
         world.style.transform='matrix('+cam.scale+',0,0,'+cam.scale+','+cam.x+','+cam.y+')';
         c.setTransform(view.width/w,0,0,view.height/h,0,0);c.clearRect(0,0,w,h);
         c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
-        if(!board){c.fillStyle='#654f3c';c.fillRect(-6,-5,972,716);}
         image(c,faces[0]);image(c,faces[1],B.W);
         const print=(ctx,back,l,lo,hi)=>{
           const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
         };
         // Ink on a moving cut is drawn as part of its paper, not as an overlay
         // over every sheet. Later, nearer paper can therefore occlude it.
-        B.drawRiffle(c,block,board?{...state,leftDepth:0,rightDepth:0,layers:[]}:{...state,layers:[]},print);
+        // The beds are the live side index and feet. Canvas owns only the
+        // printed surfaces and airborne sheets, never a second set of walls.
+        B.drawRiffle(c,block,{...state,leftDepth:0,rightDepth:0,layers:[]},print);
         const flight=state.layers.filter(l=>l.p>0&&l.p<1).sort((a,b)=>Math.abs(b.p-.5)-Math.abs(a.p-.5));
         for(const l of flight){
           const g=B.geometry({direction:dir,totalSheets:block.totalSheets,movingSheets:l.sheets,movingDepth:l.depth},l.p,!!board);

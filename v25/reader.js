@@ -183,8 +183,9 @@
   function applyMaterial(material=Material.compute(spread,D.pages.length,D.books,FIRST_SPREAD)){
     for(const side of ['left','right']){
       const depth=material[side+'Depth'];
-      // Continuous, uncut paper edges. No repeated grooves or printed strata.
-      $(side+'-paper-edges').innerHTML=window.PaperEdges.render(side,depth,boardLayout() ? .16 : .85);
+      // The initial render can precede measurement. The paper profile is
+      // independent of the viewport and shared with a directory turn.
+      $(side+'-paper-edges').innerHTML=window.PaperEdges.boundFoot(side,depth);
     }
   }
   function markSearchInk(){
