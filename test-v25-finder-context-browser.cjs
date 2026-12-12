@@ -162,7 +162,8 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.ok(!await context.isVisible()&&!await scopes.isVisible(),'the toolbar does not locate two addresses at once');
         assert.equal(await finder.locator('#vf-list button').count(),0);
         const enter=()=>touch?input.evaluate(el=>el.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true}))):input.press('Enter');
-        for(const [raw,heading] of [['创世纪','创世记 1:1'],['米家书','弥迦书 1:1'],['米家书6:8','弥迦书 6:8']]){
+        for(const [raw,heading] of [['创世纪','创世记 1:1'],['米家书','弥迦书 1:1'],['米家书6:8','弥迦书 6:8'],
+          ['CSJ','创世记 1:1'],['csJ 1:2','创世记 1:2'],['yhfy3:16','约翰福音 3:16']]){
           await input.fill(raw);await enter();
           await context.getByRole('button',{name:'打开经文：'+heading,exact:true}).waitFor();
           assert.equal(await finder.locator('#vf-status').textContent(),heading);

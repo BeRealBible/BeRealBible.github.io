@@ -51,21 +51,33 @@
   // Spoken/typed book names belong to the explicit address input. Leave the
   // prose citation scanner conservative so an alias is not a new inline link.
   function addressNames(source,canonical){
-    const names=new Map(),standard=new Map();
+    const names=new Map(),standard=new Map(),initials=new Map();
     const index=(to,key,code)=>{
       if(!key)return;
       if(!to.has(key))to.set(key,new Set());
       to.get(key).add(code);
     };
     const add=(name,code,to=names)=>index(to,bookKey(name),code);
+    // Limit initials to the actual titles, shorts and common stems. In
+    // particular, don't generate extra collisions from every spoken alias.
+    const letters='a埃哀阿 b伯巴比彼 c创出传 d得代道但底多大 e耳珥俄二 f番福弗腓 g歌谷该哥各 h何鸿哈翰后 j记及纪结迦基加 k可 l利路列历拉理罗林立来录 m民命母米摩弥玛马门 n尼拿那 p篇 q前启 s世数申书士师撒上斯诗赛司使所三示 t帖太徒提 w未王 x下希西行 y约亚以言雅耶音一犹 z志箴';
+    const letter=new Map(letters.split(' ').flatMap(([first,...chars])=>chars.map(c=>[c,first])));
+    function abbreviate(name,code){
+      if(!name||name.length<2)return;
+      const chars=Array.from(name,c=>letter.get(c));
+      if(chars.every(Boolean))index(initials,chars.join(''),code);
+      if(name==='使徒行传')index(initials,'stxz',code); // 行传 xíng zhuàn
+    }
     for(const [name,code] of canonical){add(name,code,standard);add(name,code);}
-    for(const {name,code} of source.books){
+    for(const {name,short,code} of source.books){
       const base=name.replace(/书$/u,'').replace(/福音$/u,'').replace(/[记纪志](?=[上下]?$)/u,'');
+      for(const form of [name,short,base])abbreviate(form,code);
       add(base,code);
       if(!name.endsWith('书')){add(name+'书',code);if(base.length>=2)add(base+'书',code);}
       if(/[上下前后]$/u.test(base)){
         // Keep the division when supplied; an undivided title is a group.
         const group=base.slice(0,-1),fullStem=name.replace(/(?:[上下]|[前后]书)$/u,'');
+        abbreviate(group,code);abbreviate(fullStem,code);
         add(group,code);add(group+'书',code);add(fullStem,code);
         const first=/[上前]$/u.test(base),num=first?'一':'二',digit=first?'1':'2';
         // Require an explicit unit: “列王2:3” is a chapter and verse,
@@ -98,6 +110,8 @@
     let sounds;
     function bookSounds(value,hasChapter){
       const key=bookKey(value);
+      const abbreviation=initials.get(key.replace(/\s+/gu,''));
+      if(abbreviation)return [...abbreviation];
       if(key.length<2||key.length>12||!/^[\p{Script=Han}\d]+$/u.test(key)||names.has(key))return [];
       if(!sounds){
         sounds=new Map();

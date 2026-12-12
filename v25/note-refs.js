@@ -349,7 +349,7 @@
             partial:codes.length>1||!!result.partial,
             // A guessed spelling can preview a note replacement but may
             // never silently confirm it in the address-only pencil field.
-            addressInput:!options.editing&&(!!tail||name.length>=3)}));
+            addressInput:!options.editing&&(!!tail||name.length>=3||/[a-z]/iu.test(name))}));
         });
       }
       return [];

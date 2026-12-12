@@ -46,6 +46,26 @@ assert.equal(parser.finder('米家书6:8',{editing:true})[0].addressInput,false,
 assert.equal(keys('米家书6:8'),null);
 assert.equal(names.scan('读历代智下7:14').length,0,'no new inline links in prose');
 assert.equal(names.bookCode('米家书'),undefined,'phonetics do not extend the exact name table');
+const initials='csj cajj lwj msj smj ysyj ssj ldj smejs smejx lwjs lwjx ldzs ldzx yslj nxmj ystj ybj sp zy cds yg ysys ylms ylmag yxjs dyls hxas yes amss ebdys yns mjs nhs hbgs xfys hgs sjlys mljs mtfy mkfy ljfy yhfy stxz lms gldqs gldhs jlts yfss flbs glxs tslnjqs tslnjhs tmtqs tmths tds flms xbls ygs bdqs bdhs yhys yhes yhss yds qsl'.split(' ');
+assert.equal(initials.length,source.books.length);
+for(const [i,book] of source.books.entries()){
+  for(const query of [initials[i].toUpperCase(),initials[i]+'1:1']){
+    const rows=parser.finder(query,{pasted:true});
+    assert.ok(rows.some(row=>row.addressInput&&key(row.anchors[0])===book.code+'.1:1-1'),query+' → '+book.name);
+  }
+}
+for(const input of ['ＣＳＪ　１：２','C s J 1 2','CsJ第一章第二节'])assert.deepEqual(finder(input),[['GEN.1:2-2',false,null]]);
+assert.deepEqual(finder('csj316'),finder('创316'));
+assert.deepEqual(finder('LDZ'),finder('历代智'));
+assert.deepEqual(finder('ldzx7:14'),finder('历代志下7:14'));
+assert.deepEqual(finder('lwj').map(([k,p])=>[k,p]),[['LEV.1:1-1',true],['1KI.1:1-1',true],['2KI.1:1-1',true]]);
+assert.deepEqual(finder('YHFY3:16'),finder('JHN3:16'));
+assert.deepEqual(finder('SP 23:1'),finder('诗篇23:1'));
+assert.deepEqual(finder('stxc2:1'),finder('stxz2:1'));
+assert.deepEqual(finder('CSJ51:1'),[]);
+assert.deepEqual(finder('CSJxyz'),[]);
+assert.equal(keys('CSJ1:1'),null,'initials only apply inside an explicit search');
+assert.equal(names.scan('CSJ1:1').length,0);
 for(const [value,expected] of [
   ['创316',[['GEN.3:16-16',false,null],['GEN.31:6-6',false,null]]],
   ['创3132',[['GEN.31:32-32',false,null]]],['创31',[['GEN.31',false,null]]],
