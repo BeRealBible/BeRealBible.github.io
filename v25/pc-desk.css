@@ -24,7 +24,10 @@ html[data-reader-chrome=visible] .pd-seat[data-active]::after,
   content:'';position:absolute;inset:-3px;border-radius:8px;border:2px solid #c48a39;box-shadow:0 0 0 1px #fff0b48c,0 0 8px #aa671845;pointer-events:none}
 .pd-more{position:absolute;z-index:1;top:0;left:61%;transform:translate(-50%,-50%);pointer-events:auto;
   width:28px;height:19px;padding:0;border:1px solid #ac8b60;border-radius:20px;background:#fff8e9;
-  color:#6b482d;box-shadow:0 2px 4px #38231029;font:700 16px/14px system-ui;letter-spacing:1px;cursor:pointer;opacity:0;transition:opacity .12s}
+  color:#6b482d;box-shadow:0 2px 4px #38231029;display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .12s}
+.pd-more svg,.pd-action svg,.pd-actions svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;
+  stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.pd-more svg{stroke-width:4}
 .pd-seat[data-pd-slot="1"] .pd-more{top:100%;left:39%}
 .pd-seat[data-pd-slot="2"] .pd-more{top:50%;left:100%}
 .pd-seat[data-pd-slot="3"] .pd-more{top:50%;left:0}
@@ -32,11 +35,15 @@ html[data-reader-chrome=visible] .pd-seat[data-active]::after,
 html[data-reader-chrome=visible] .pd-more,.pd-seat:hover .pd-more,.pd-more:focus-visible,.pd-more[aria-expanded=true],.pd-more:hover,
 #desk-surface:has(#book:hover) .pd-seat[data-active] .pd-more{opacity:1}
 .pd-more:hover,.pd-more[aria-expanded=true]{background:#ffe2af}
-.pd-menu{position:fixed;z-index:85;min-width:144px;max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto;
-  padding:5px;border:1px solid #a8895e;border-radius:7px;background:linear-gradient(100deg,#f5e8cd,#fff9eb);box-shadow:0 6px 21px #30231336;color:#483424;font:14px/1.4 var(--ui,sans-serif)}
-.pd-title{display:block;color:#896343;font:500 12px/1.4 var(--ui,sans-serif);padding:5px 8px 7px;border-bottom:1px solid #b59a694d}
+.pd-menu{position:fixed;z-index:85;min-width:152px;max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto;
+  padding:5px;border:1px solid #ad916cb3;border-radius:10px;background:#fcf5e8;box-shadow:0 6px 21px #30231336;color:#483424;font:13px/1.4 var(--ui,sans-serif)}
+.pd-title{display:block;color:#896343;font:500 12px/1.4 var(--ui,sans-serif);padding:5px 8px 7px;margin-bottom:3px;border-bottom:1px solid #b59a694d}
 .pd-action,.pd-actions button{padding:7px 9px;font:inherit;color:inherit;border:0;background:none;border-radius:4px;text-align:left;cursor:pointer}
-.pd-action{display:block;width:100%}
+.pd-action{display:flex;align-items:center;gap:10px;width:100%}
+.pd-action svg,.pd-actions svg{color:#795331}
+.pd-action[data-action=swap]::after{content:'';width:5px;height:5px;border:solid #866b4d;border-width:1.4px 1.4px 0 0;transform:rotate(45deg);margin-left:auto}
+.pd-action:is([data-action=close],[data-action=back]){position:relative;margin-top:7px}
+.pd-action:is([data-action=close],[data-action=back])::before{content:'';position:absolute;inset:-4px 6px auto;border-top:1px solid #b59a694d}
 .pd-action:hover,.pd-action:focus-visible,.pd-actions button:hover{background:#b787422e}
 .pd-actions{display:flex;gap:4px;justify-content:space-between;margin-top:6px;border-top:1px solid #b59a694d;font:12px/1.3 var(--ui,sans-serif)}
-.pd-actions button{padding:6px 5px;white-space:nowrap}
+.pd-actions button{display:flex;flex:1;flex-direction:column;gap:4px;align-items:center;padding:6px 3px;white-space:nowrap}

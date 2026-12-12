@@ -53,6 +53,43 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
     const boxes=await Promise.all([0,1,2,3,4].map(i=>slot(i).boundingBox()));
     assert.ok(boxes[1].y<boxes[0].y&&boxes[2].x<boxes[0].x&&boxes[3].x>boxes[0].x&&boxes[4].y>boxes[0].y);
     assert.ok(boxes.every(b=>b.x>=0&&b.y>=0&&b.x+b.width<=1440&&b.y+b.height<=920));
+    const hasIcons=async selector=>{
+      const buttons=$(selector);
+      assert.ok(await buttons.count()>0);
+      assert.ok(await buttons.evaluateAll(bs=>bs.every(b=>b.querySelector('svg[aria-hidden=true] path')&&
+        (b.getAttribute('aria-label')||b.textContent.trim()))),'icons and accessible names: '+selector);
+    };
+    const pan=async(dx,dy)=>{
+      const before=await slot(0).boundingBox();
+      const scale=await stage.getAttribute('data-scale');
+      await p.mouse.wheel(dx,dy);
+      await p.waitForFunction(({before,scale})=>{
+        const r=document.querySelector('[data-pd-slot="0"]').getBoundingClientRect();
+        return Math.abs(r.x-before.x)+Math.abs(r.y-before.y)>1||document.querySelector('#stage').dataset.scale!==scale;
+      },{before,scale});
+      assert.equal(await stage.getAttribute('data-scale'),scale,'plain wheel must never zoom');
+      const after=await slot(0).boundingBox();
+      assert.ok(Math.abs(after.x-before.x+dx)<1&&Math.abs(after.y-before.y+dy)<1,'both axes follow the swipe');
+    };
+    await p.mouse.move(720,440);
+    await pan(0,-62);await pan(0,62);await pan(60,0);await pan(-60,0);
+    await pan(19,-32);await pan(-19,32);
+    const tab=await p.evaluate(()=>{
+      for(const el of document.querySelectorAll('#book .edge-index__group:not([hidden]):enabled')){
+        const r=el.getBoundingClientRect(),x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
+        if(el.contains(document.elementFromPoint(x,y)))return {x,y};
+      }
+    });
+    assert.ok(tab,'a real exposed index tab is reachable');
+    await p.mouse.move(tab.x,tab.y);await pan(0,30);await pan(0,-30);
+    assert.equal(await $('.edge-chapters:not([hidden])').count(),0);
+    await hasIcons('.pd-more');
+    await menu(1);await shot('desk-menu');
+    assert.deepEqual(await $('.pd-action').allTextContents(),['交换位置','在浮窗打开','关闭此书','关闭其他']);
+    await hasIcons('.pd-action');
+    await action('交换位置');await hasIcons('.pd-action');await action('返回');
+    await p.keyboard.press('Escape');
+    console.log('PASS both axes and diagonal pad scrolling pan without zoom; icon menus');
     await select(3);await current('JHN');await ready(5);
     const stable=await Promise.all([0,1,2,3,4].map(i=>slot(i).boundingBox()));
     for(const [i,b] of boxes.entries())assert.ok(Math.abs(b.x-stable[i].x)<1&&Math.abs(b.y-stable[i].y)<1);
@@ -83,10 +120,27 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
     await menu(0);await action('关闭此书');await current('REV');
     assert.deepEqual(await layout(),['r5',null,null,null,null]);
     await menu(0);assert.ok(!await $('.pd-menu').getByText('关闭此书').isVisible());
+    assert.equal(await $('.pd-menu').getByText('关闭其他').count(),0);
     await action('另开一本');await ready(2);
     const pair=await layout();assert.equal(pair[0],'r5');assert.ok(pair[1]&&pair[1]!=='r5');
     assert.deepEqual(errors,[]);
     console.log('PASS sixth floats; exchange, close, reload, up-left-right-down promotion, independent copy');
+    await seed(5);await ready(5);
+    const bookmarks=async()=>(await records()).items.sort((a,b)=>a.id.localeCompare(b.id));
+    const original=await bookmarks();
+    await menu(2);await action('关闭其他');await current('PSA');
+    assert.equal((await records()).activeId,'r3');
+    assert.deepEqual(await layout(),['r3',null,null,null,null]);
+    assert.deepEqual(await bookmarks(),original);
+    await open();await current('PSA');
+    assert.deepEqual(await layout(),['r3',null,null,null,null]);
+    await history('r1');await current('GEN');
+    await chrome();await $('.pcz-button').click();await hasIcons('.pd-actions button');await shot('desk-zoom');
+    await $('.pd-actions').getByText('全书桌').click();
+    await menu(1);await action('关闭其他');
+    assert.deepEqual(await layout(),['r1',null,null,null,null]);
+    assert.deepEqual(await bookmarks(),original);
+    console.log('PASS close others keeps the chosen book, including an inactive one, without deleting history');
     for(const n of [2,3,4]){
       await seed(n);await ready(n);
       assert.deepEqual(await layout(),Array.from({length:5},(_,i)=>i<n?'r'+(i+1):null));
@@ -138,9 +192,18 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
     await ready(3);
     const size=+(await stage.getAttribute('data-scale'));
     const b=await slot(1).boundingBox();await p.mouse.move(b.x+b.width/2,b.y+b.height/2);
-    await p.mouse.wheel(0,-155);
-    await p.waitForFunction(n=>+document.querySelector('#stage').dataset.scale>n*1.3,size);
+    const session=await ctx.newCDPSession(p);
+    const pinch=scaleFactor=>session.send('Input.synthesizePinchGesture',{
+      x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2),scaleFactor,gestureSourceType:'mouse'
+    });
+    await pinch(1.8);
+    await p.waitForFunction(n=>+document.querySelector('#stage').dataset.scale>n*1.1,size);
+    const grown=+(await stage.getAttribute('data-scale'));
+    await pan(0,-45);await pan(0,45);
+    await pinch(.6);
+    await p.waitForFunction(n=>+document.querySelector('#stage').dataset.scale<n*.95,grown);
+    assert.equal(await p.evaluate(()=>visualViewport.scale),1,'pinch targets the books, not the browser');
     assert.deepEqual(errors,[]);
-    console.log('PASS normal opening, history camera, directory A, keyboard page turn, overview and wheel zoom');
+    console.log('PASS normal opening, history camera, directory A, page turn, overview and trackpad pinch in/out');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

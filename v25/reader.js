@@ -1560,21 +1560,24 @@
   stage.addEventListener('wheel',e=>{
     if(jumpState||chapters?.isOpen()){wheelBurst=null;e.preventDefault();return;}
     const overIndex=!!e.target?.closest?.('.edge-index');
-    if(!overIndex&&e.target?.closest?.('button,dialog,.paper-selection-tools'))return;
+    if(!overIndex&&!e.target?.closest?.('.pd-more')&&e.target?.closest?.('button,dialog,.paper-selection-tools'))return;
     const at=relative(e),unit=e.deltaMode===1?16:e.deltaMode===2?view.h:1,
       dx=(e.deltaX||0)*unit,dy=(e.deltaY||0)*unit;
-    // A trackpad pinch (or Ctrl+wheel) belongs to the same book even when
-    // its focal point is a native book-index button. Never zoom the browser.
-    if(e.ctrlKey||e.metaKey||table?.multiple()&&Math.abs(dy)>Math.abs(dx)){
+    // Chromium reports trackpad pinch as a modified wheel. Never infer a
+    // pinch from the direction, speed or size of a two-finger scroll.
+    if(e.ctrlKey||e.metaKey){
       e.preventDefault();wheelBurst=null;if(fold||pointers.size||!dy)return;
       const next=clamp(scale*Math.exp(-dy*.003),minScale(),MAX_SCALE);
       zoom(next,at,!overIndex);
       return;
     }
-    e.preventDefault();if(overIndex||pointers.size){wheelBurst=null;return;}
+    e.preventDefault();
+    const canPan=scale>fitScale+.00001||table?.multiple();
+    if(pointers.size||(overIndex&&!(table&&canPan))){wheelBurst=null;return;}
     stopCoast();hideColumnShortcut();cancelStartPan();
-    if(scale>fitScale+.00001||table?.multiple()){
+    if(canPan){
       if(fold){wheelBurst=null;return;}
+      table?.closeMenu();
       if(panTo(x-dx,y-dy)){save();table?.auto();}wheelStroke(e,dx,dy);return;
     }
     if(!onPaper((at.x-x)/scale,(at.y-y)/scale))return;

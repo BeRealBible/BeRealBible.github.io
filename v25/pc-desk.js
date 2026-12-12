@@ -10,6 +10,27 @@
     const n=document.createElement(tag);n.className=cls;if(text)n.textContent=text;
     if(tag==='button')n.type='button';parent.append(n);return n;
   };
+  const paths={
+    more:'M5 12h.01M12 12h.01M19 12h.01',
+    swap:'M3 7h17l-4-4M21 17H4l4 4',
+    copy:'M4 4h10a2 2 0 0 1 2 2v3M4 4v14a2 2 0 0 0 2 2h9M4 4h3v16M12 14h10m-5-5v10',
+    float:'M13 5H4v15h15v-9M11 13 21 3m-7 0h7v7',
+    close:'M6 6l12 12M6 18 18 6',
+    others:'M5 8H3v13h13v-2M8 3h13v13H8zM12 7l5 5m0-5-5 5',
+    back:'M9 5 3 11l6 6M3 11h12a6 6 0 0 1 6 6v2',
+    desk:'M9 2h6v5H9zM9 17h6v5H9zM1 9.5h6v5H1zM9 9.5h6v5H9zM17 9.5h6v5h-6z',
+    book:'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14',
+    center:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M9 9h6v6H9z',
+    up:'M12 20V4m-7 7 7-7 7 7',left:'M20 12H4m7-7-7 7 7 7',
+    right:'M4 12h16m-7-7 7 7-7 7',down:'M12 4v16m-7-7 7 7 7-7'
+  };
+  function button(parent,cls,icon,text){
+    const b=el('button',cls,parent,text),ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d',paths[icon]);svg.append(path);b.prepend(svg);
+    return b;
+  }
   window.V25PcDesk=({stage,surface,history,storage,initial,liveId,camera,activate,overview,fit,
     paint,float,feedback,delivery,canSwitch,interrupt,first,last})=>{
     const scope=window.V25Account?.usingProfile&&window.V25Account.notesScope;
@@ -84,10 +105,10 @@
     function createFrame(i){
       const node=el('div','pd-seat',surface);node.dataset.pdSlot=String(i);
       const skin=el('div','pd-skin',node);skin.hidden=true;
-      const button=el('button','pd-more',node,'···');
-      button.setAttribute('aria-expanded','false');button.setAttribute('aria-haspopup','true');
-      button.onclick=()=>owner===i?closeMenu():showMenu(i);
-      return {node,button,skin};
+      const more=button(node,'pd-more','more');
+      more.setAttribute('aria-expanded','false');more.setAttribute('aria-haspopup','true');
+      more.onclick=()=>owner===i?closeMenu():showMenu(i);
+      return {node,button:more,skin};
     }
     function load(row){
       const spread=row.page&~1;
@@ -187,6 +208,13 @@
         else if(!r.area)auto();
       }
     }
+    function closeOthers(i){
+      const keep=slots[i];
+      if(!keep||!multiple())return;
+      // Use the menu owner, not the currently focused book. Wait for its
+      // pages before removing any seats, then persist just the final layout.
+      switchTo(i,{update:()=>{slots.fill(null);slots[0]=keep;},done:fit});
+    }
     function swap(i,j){
       if(!slots[i]||!slots[j]||i===j)return;
       cancel();interrupt();
@@ -230,18 +258,23 @@
       anchor.setAttribute('aria-expanded','true');
       menu.replaceChildren();menu.hidden=false;
       el('strong','pd-title',menu,exchange?'交换位置':places[i]+' · '+label(row));
-      const item=(name,fn)=>{
-        const b=el('button','pd-action',menu,name);
+      const item=(icon,name,fn)=>{
+        const b=button(menu,'pd-action',icon,name);
+        b.dataset.action=icon;
         b.onclick=()=>{closeMenu();fn();};return b;
       };
       if(exchange){
-        slots.forEach((other,j)=>{if(other&&i!==j)item(places[j]+' · '+label(other),()=>swap(i,j));});
-        item('返回',()=>showMenu(i));
+        const directions=['center','up','left','right','down'];
+        slots.forEach((other,j)=>{if(other&&i!==j)item(directions[j],places[j]+' · '+label(other),()=>swap(i,j));});
+        item('back','返回',()=>showMenu(i));
       }else{
-        if(i!==active)item('切换到此书',()=>switchTo(i,{center:true}));
-        if(multiple())item('交换位置',()=>showMenu(i,true));
-        item(slots.includes(null)?'另开一本':'在浮窗打开',()=>addCopy(i));
-        if(multiple())item('关闭此书',()=>remove(i));
+        if(multiple())item('swap','交换位置',()=>showMenu(i,true));
+        if(slots.includes(null))item('copy','另开一本',()=>addCopy(i));
+        else item('float','在浮窗打开',()=>addCopy(i));
+        if(multiple()){
+          item('close','关闭此书',()=>remove(i));
+          item('others','关闭其他',()=>closeOthers(i));
+        }
       }
       const a=anchor.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
       menu.style.left=clamp(a.left+a.width/2-w/2,6,innerWidth-w-6)+'px';
@@ -256,8 +289,8 @@
     const zoomPanel=document.getElementById('pcz-panel');
     if(zoomPanel){
       const actions=el('div','pd-actions',zoomPanel);
-      for(const [name,fn] of [['全书桌',overview],['当前书',fit],['另开一本',()=>addCopy(active)]]){
-        const btn=el('button','',actions,name);
+      for(const [icon,name,fn] of [['desk','全书桌',overview],['book','当前书',fit],['copy','另开一本',()=>addCopy(active)]]){
+        const btn=button(actions,'',icon,name);
         btn.onclick=()=>{document.querySelector('.pcz-button').click();fn();};
       }
     }
@@ -276,7 +309,7 @@
         }
       }
     }).observe(document.getElementById('rh-recent'),{childList:true});
-    return {start:changed,layout,auto,navigate,cancel,multiple,bounds,constrain,restored,
+    return {start:changed,layout,auto,navigate,cancel,closeMenu,multiple,bounds,constrain,restored,
       initial:()=>slots[active],
       update(row){
         if(!row)return;
