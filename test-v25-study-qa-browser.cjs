@@ -64,11 +64,13 @@ async function run(browser,width){
     const verseTag=(id)=>citation.locator('[data-verse-id="'+id+'"]');
     async function configure(enabled){
       await page.evaluate(()=>PaperImmersion.showChrome());
-      await page.getByRole('button',{name:'阅读设置',exact:true}).click();
+      const gear=page.getByRole('button',{name:'设置',exact:true});
+      assert.equal(await gear.getAttribute('title'),'设置');
+      await gear.click();
       await settings.waitFor();
       const toggle=settings.getByRole('switch');
       if(await toggle.isChecked()!==enabled)await toggle.click();
-      await settings.getByRole('button',{name:'关闭阅读设置'}).click();
+      await settings.getByRole('button',{name:'关闭设置',exact:true}).click();
       await page.evaluate(()=>PaperImmersion.hideChrome());
     }
     async function zoomBadgeSmoke(){

@@ -10,6 +10,30 @@ const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json
 const users={alice:['27426463-0000-0000-0000-000000000001','alice@example.test'],bob:['27426463-0000-0000-0000-000000000002','bob@example.test']};
 const rows=new Map(),metadata=new Map(),calls=[],positions='paper-bible-position-v1',mark='paper-bible-highlights-v1:library:GEN.1:2~mark~verse';
 let failPrefs=false;
+// Same RPC, separate permission domains: an account deck never grants access to reading history.
+const memoryEdition='memory-v1',guestDeck='paper:v25:memory:1:guest';
+const guestCards=JSON.stringify([{code:'GEN',ref:'1:1–2',pinned:true,count:4}]);
+const memoryCall=c=>c.method===syncRPC&&c.payload?.edition_key===memoryEdition;
+const readingCalls=()=>calls.filter(c=>c.method===syncRPC&&!memoryCall(c));
+function checkExchange(payload){
+  assert.deepEqual(Object.keys(payload).sort(),['changes','edition_key','guest_import']);
+  const {edition_key:edition,changes,guest_import:imports}=payload;
+  assert.match(edition,/^[a-z0-9_-]{1,64}$/);
+  if(edition===memoryEdition)assert.deepEqual(imports,{},'背经同步不能导入游客记录');
+  for(const data of [changes,imports]){
+    assert.ok(data&&typeof data==='object'&&!Array.isArray(data));
+    for(const [key,value] of Object.entries(data)){
+      assert.equal(typeof value,'string');
+      assert.ok(key.endsWith(':'+edition),'记录只能写入所属版本');
+      if(edition===memoryEdition){
+        assert.match(key,/^paper-bible-v25-trails-v1:memory:(?:pin:)?[A-Z0-9]{3}\.[1-9]\d{0,2}:[1-9]\d{0,2}(?:–[1-9]\d{0,2})?:memory-v1$/);
+      }else{
+        assert.match(key,/^paper-bible-(?:position|highlights|reading-history|v25-(?:compare-)?trails)-v1:/);
+        assert.ok(!key.startsWith('paper-bible-v25-trails-v1:memory:'),'不能把背经卡片混入阅读档');
+      }
+    }
+  }
+}
 const refreshes=new Map();let nextRefresh=0;
 function mockSession(who){
   const refresh='fake-refresh-'+ ++nextRefresh;refreshes.set(refresh,who);
@@ -47,6 +71,7 @@ async function context(browser,configured,{width=1260,offline=false,storageState
       }
       if(url.pathname===noteListRPC)return respond([]);
       if(url.pathname!==syncRPC)return respond({},404);
+      checkExchange(payload);
       const key=auth+':'+payload.edition_key;
       const next={...payload.guest_import,...rows.get(key),...payload.changes};rows.set(key,next);
       return respond(next);
@@ -78,7 +103,7 @@ async function syncButton(page,{bad=false}={}){
   if(!await page.locator('#study-settings').isVisible())await page.locator('.rh-settings').evaluate(b=>b.click());
   await control(page,'sync').click();
   await page.waitForFunction(bad=>!document.querySelector('#paper-account-sync').disabled&&
-    document.querySelector('#paper-personal-sync-status').textContent.startsWith(bad?'未全部同步':'已同步：笔记、设置'),bad);
+    document.querySelector('#paper-personal-sync-status').textContent.startsWith(bad?'未全部同步':'已同步：笔记、设置、背经卡片'),bad);
 }
 async function login(page,email,{badCode=false}={}){
   await control(page,'email').fill(email);
@@ -88,7 +113,16 @@ async function login(page,email,{badCode=false}={}){
     await code.fill('000000');await verify.click();
     await page.getByText('验证码不正确或已过期。').waitFor();
   }
-  await code.fill('123456');await verify.click();
+  await code.fill('123456');
+  // Observe this page's own login, before opening a profile or pressing manual sync.
+  const [deck]=await Promise.all([
+    page.waitForResponse(r=>r.url()===api+syncRPC&&r.request().method()==='POST'&&
+      r.request().postDataJSON()?.edition_key===memoryEdition,{timeout:15000}),
+    verify.click()
+  ]);
+  assert.ok(deck.ok(),'登录必须自动同步独立背经档');
+  const who=deck.request().headers().authorization?.replace(/^Bearer /,'');
+  assert.equal(users[who]?.[1],email,'自动背经请求属于当前登录账号');
   await control(page,'enable').waitFor();assert.equal(await control(page,'import').isChecked(),false);
 }
 async function changeProfile(page,id){
@@ -104,20 +138,20 @@ async function record(page,key,value){
 }
 async function reopenedLogin(browser){
   // A new browser context gets only persisted storage, never the previous
-  // pages' sessionStorage. Verify the notes-only path, without opting in.
+  // pages' sessionStorage. Verify account data without opting in to reading records.
   const original=await context(browser,true,{width:390});
   await original.page.goto(pageURL);await ready(original.page);await panel(original.page);await login(original.page,users.alice[1]);
   const profileDisk=await original.c.storageState();await original.c.close();
   const restored=await context(browser,true,{width:390,storageState:profileDisk});
   const sibling=await restored.c.newPage(),otherErrors=[];sibling.on('pageerror',e=>otherErrors.push(e.message));
   const count=method=>calls.filter(c=>c.method===method).length;
-  const verifies=count('/auth/v1/verify'),reading=count(syncRPC);
+  const verifies=count('/auth/v1/verify'),reading=readingCalls().length;
   await Promise.all([restored.page.goto(pageURL),sibling.goto(pageURL)]);await Promise.all([ready(restored.page),ready(sibling)]);
   const scope=p=>p.evaluate(()=>({notes:V25Account.notesScope,reading:V25Account.usingProfile}));
   assert.deepEqual(await scope(restored.page),{notes:new URL(api).hostname+':'+users.alice[0],reading:false});
   assert.deepEqual(await scope(sibling),await scope(restored.page));
   assert.equal(count('/auth/v1/verify'),verifies,'closing the phone page does not require a new code');
-  assert.equal(count(syncRPC),reading,'remembering a login does not opt in to reading sync');
+  assert.equal(readingCalls().length,reading,'remembering a login does not opt in to reading sync');
   const expire=()=>restored.page.evaluate(key=>{
     const record=JSON.parse(localStorage.getItem(key));record.session.expiry=Date.now()/1000-30;
     window.expiredFixture=JSON.stringify(record);localStorage.setItem(key,window.expiredFixture);
@@ -145,7 +179,7 @@ async function reopenedLogin(browser){
   await restored.page.reload();await ready(restored.page);
   assert.deepEqual(await scope(restored.page),{notes:null,reading:false},'a late refresh cannot restore a logged-out session');
   assert.deepEqual([...original.errors,...restored.errors,...otherErrors],[]);await restored.c.close();
-  console.log('V25 browser: persistent phone login, refresh locking, cross-tab logout and no implicit sync passed');
+  console.log('V25 browser: persistent phone login, refresh locking, cross-tab logout and no implicit reading sync passed');
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BROWSER_EXE,headless:true});
@@ -162,11 +196,15 @@ async function reopenedLogin(browser){
     const cloudPos=await page.evaluate(()=>{
       const d=window.V25OriginalData,p=d.lookup('JHN','3:16');return JSON.stringify({bookName:'约翰福音',ref:'3:16',page:p,spread:p&~1,edition:d.edition,explicitRef:true});
     });
+    await page.evaluate(([key,value])=>localStorage.setItem(key,value),[guestDeck,guestCards]);
+    assert.equal(calls.filter(memoryCall).length,0,'游客不请求账号背经档');
     await panel(page);await login(page,users.alice[1],{badCode:true});
-    assert.equal(calls.filter(c=>c.method===syncRPC).length,0,'Signing in alone must not upload or fetch reading records');
+    assert.deepEqual(calls.find(memoryCall).payload.changes,{},'登录不能上传游客背经卡片');
+    assert.deepEqual(rows.get('alice:'+memoryEdition),{});
+    assert.equal(readingCalls().length,0,'Signing in alone must not upload or fetch reading records');
     await page.evaluate(()=>{V25Preferences.set('engine','wenxin');V25Preferences.set('opening','float');V25Preferences.set('marks','0');});
     await syncButton(page);assert.deepEqual(metadata.get('alice'),{paper_v25_pref_engine:'wenxin',paper_v25_pref_opening:'float',paper_v25_pref_marks:'0'});
-    assert.equal(calls.filter(c=>c.method===syncRPC).length,0,'syncing preferences and notes is not consent to merge guest reading history');
+    assert.equal(readingCalls().length,0,'syncing preferences, notes and cards is not consent to merge guest reading history');
     failPrefs=true;await syncButton(page,{bad:true});failPrefs=false;
     await control(page,'open').click();
     const migrationKeys=await page.evaluate(()=>{
@@ -177,7 +215,8 @@ async function reopenedLogin(browser){
     assert.deepEqual(await page.evaluate(saved=>saved.map(([k])=>localStorage.getItem(k)),migrationKeys),[null,null],
       'starting the independent account reading profile must not complete either guest mark migration');
     await page.evaluate(saved=>{for(const [k,v] of saved)if(v!==null)localStorage.setItem(k,v);},migrationKeys);
-    const first=calls.find(c=>c.method===syncRPC);
+    const first=readingCalls()[0];
+    assert.equal(first.payload.edition_key,JSON.parse(cloudPos).edition);
     assert.deepEqual(first.payload.guest_import,{});assert.deepEqual(first.payload.changes,{});
     assert.equal(await record(page,mark),null,'Guest marks must not leak to Alice');
     await record(page,positions,cloudPos);await record(page,mark,'1');
@@ -204,7 +243,11 @@ async function reopenedLogin(browser){
     await panel(page);await login(page,users.bob[1]);
     assert.equal(await page.evaluate(()=>V25Preferences.get('engine')),'metaso','Alice settings cannot leak into Bob');
     await control(page,'import').check();await changeProfile(page,'enable');
-    const bob=calls.find(c=>c.method===syncRPC&&c.user==='bob');
+    const bob=readingCalls().find(c=>c.user==='bob');
+    assert.equal(bob.payload.edition_key,first.payload.edition_key);
+    assert.deepEqual(rows.get('bob:'+memoryEdition),{},'导入游客阅读记录不授权导入游客背经卡片');
+    assert.deepEqual(rows.get('alice:'+memoryEdition),{});
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),guestDeck),guestCards,'账号切换不改写游客卡片');
     assert.equal(bob.payload.guest_import[mark+':'+first.payload.edition_key],'1');
     assert.equal(bob.payload.guest_import[positions+':'+first.payload.edition_key],guestPos);
     assert.equal(cloud()[mark+':'+first.payload.edition_key],'0');

@@ -210,7 +210,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         await tools(gen).waitFor({state:'detached'});
         await page.evaluate(()=>document.querySelector('.rh-settings').click());
         await settings.locator('#study-engine-choice button').click();await menu.getByRole('menuitemradio',{name:'腾讯元宝'}).click();
-        await settings.getByRole('button',{name:'关闭阅读设置'}).click();
+        await settings.getByRole('button',{name:'关闭设置',exact:true}).click();
         await input(gen,'2:1',true);await task(gen,'search').click();
         assert.equal(await tools(gen).locator('button[type=submit]').textContent(),'腾讯元宝 搜索');
         await question.fill('上下文？');await tools(gen).locator('button[type=submit]').click();

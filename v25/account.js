@@ -288,6 +288,10 @@
       clearTimeout(timer);timer=setTimeout(background,ms);
     }
     function readerReady(){
+      // Account-only passage bookmarks; never activate the opt-in reading
+      // profile. Check the same identity and session epoch as private notes.
+      win.V25MemorySync?.bind((scope,edits,seeds)=>
+        notesCall(scope,access=>client.exchange(access,'memory-v1',edits,seeds)));
       active=enabled&&!!profile;
       $('open').hidden=false;$('sync').hidden=false;render();
       if(active){background();win.setInterval(background,60000);}
@@ -314,6 +318,7 @@
         ['设置',async()=>{if(await win.V25Preferences?.sync()!==true)throw Error('设置尚未就绪');}]];
       if(enabled)tasks.push(['阅读记录',()=>sync()]);
       status('正在同步…');
+      tasks.splice(2,0,['背经卡片',async()=>{if(await win.V25MemorySync?.sync()!==true)throw Error('背经卡片尚未就绪');}]);
       const work=Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));allFlight=work;render();
       try{const results=await work,errors=results.flatMap((r,i)=>r.status==='rejected'?[tasks[i][0]+'（'+r.reason.message+'）']:[]);
         status(errors.length?'未全部同步：'+errors.join('、')+'。':'已同步：'+tasks.map(([k])=>k).join('、')+'。');

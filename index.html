@@ -40,9 +40,9 @@
   <script src="v25/chapters.js?v=index-25&h=7cd469e55028" defer></script>
   <link rel="stylesheet" href="reading-history.css?v=index-25&h=6eb001600012">
   <link rel="stylesheet" href="text-selection.css?v=index-25&h=da9b5a285a0f">
-  <script src="v25/history.js?v=index-25&h=c6cc5697b851" defer></script>
+  <script src="v25/history.js?v=index-25&h=38cfc291d6b8" defer></script>
   <script src="v25/preferences.js?v=index-25&h=d2b77a2cb565" defer></script>
-  <script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=3725c26fe594"></script>
+  <script defer src="v25/account-config.js?v=index-25&h=0ec6186e6e1c"></script><script defer src="v25/account.js?v=index-25&h=1f855085f600"></script>
   <script id="paper-question-inbox" data-enabled="true" src="v25/question-inbox.js?v=index-25&h=5b0837493275" defer></script>
   <script src="text-selection.js?v=index-25&h=603e3ae63243" defer></script>
   <link rel="stylesheet" href="book-desk.css?v=index-25&h=a4f58a5689e4">
@@ -73,7 +73,8 @@
 <script defer src="v25/phone-finder.js?v=index-25&h=54eb72056b01"></script>
 <link rel="stylesheet" href="v25/guide.css?v=index-25&h=436284d53c7f"><script defer src="v25/guide.js?v=index-25&h=632cdb6d0840"></script>
 <link rel="stylesheet" href="v25/memory-cards.css?v=index-25&h=9e9c3bb0481e"><script defer src="v25/memory-cards.js?v=index-25&h=4d065abd3d76"></script>
-<link rel="stylesheet" href="v25/memory-web.css?v=index-25&h=93fb48ca7e48"><script defer src="v25/memory-web.js?v=index-25&h=f0b34d6ca8eb"></script>
+<script defer src="v25/memory-sync.js?v=index-25&h=cb5b4f4c1fa7"></script>
+<link rel="stylesheet" href="v25/memory-web.css?v=index-25&h=93fb48ca7e48"><script defer src="v25/memory-web.js?v=index-25&h=5ac6194c734d"></script>
 <script defer src="v25/float-selection.js?v=index-25&h=1d4d5f0f4fed"></script>
 <link rel="stylesheet" href="v25/compare.css?v=index-25&h=5c41f1e3f4f4"><script defer src="v25/compare.js?v=index-25&h=092d45f90cf8"></script>
 <script defer src="v25/citation-links.js?v=index-25&h=cf0e6c2dac3d"></script><link rel="stylesheet" href="v25/citation-links.css?v=index-25&h=aa3c65478250">
@@ -182,8 +183,8 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
 <dialog id="study-settings" class="study-qa study-qa--settings" aria-labelledby="study-settings-heading">
   <header class="study-qa__header">
     <div class="eyebrow">BeRealBible · 偏好</div>
-    <h2 id="study-settings-heading">阅读设置</h2>
-    <button type="button" class="dialog-close" data-close aria-label="关闭阅读设置">×</button>
+    <h2 id="study-settings-heading">设置</h2>
+    <button type="button" class="dialog-close" data-close aria-label="关闭设置">×</button>
   </header>
   <div class="study-qa__settings">
     <label><span>显示经文资料标记</span><input type="checkbox" id="study-marks-enabled" role="switch" aria-describedby="study-marks-help"></label>
@@ -191,7 +192,7 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
     <div class="study-pref-row"><span>默认提问引擎</span><span id="study-engine-choice"></span></div>
     <div id="study-index-opening" class="index-opening"></div>
     <button id="paper-account-open" type="button" aria-haspopup="dialog" hidden>账号</button>
-    <button id="paper-account-sync" type="button" hidden>同步笔记和设置</button>
+    <button id="paper-account-sync" type="button" hidden>同步笔记、设置和背经卡片</button>
     <p id="paper-personal-sync-status" role="status" aria-live="polite"></p>
     <button id="paper-guide-replay" class="pg-replay" type="button" hidden>重看阅读指引</button>
   </div>
@@ -225,7 +226,7 @@ html:not([data-rule-layout="unavailable"]) #reader-rule-loading a{display:none}
     <section id="paper-account-profile" hidden>
       <p>已登录：<span id="paper-account-address"></span></p>
       <div id="paper-account-consent">
-        <p>登录后，私人笔记和阅读设置会同步到自己的账号。还可启用账号阅读档，备份阅读位置、历史、置顶书签和经文高亮。提问内容和搜索词不进入个人同步；正式站会单独保存主动搜索的问题原文。</p>
+        <p>登录后，私人笔记、设置和背经卡片会自动同步。相同选段只保留一张，游客卡片只保存在本机。还可启用账号阅读档，备份阅读位置、历史、置顶书签和经文高亮。提问内容和搜索词不进入个人同步；正式站会单独保存主动搜索的问题原文。</p>
         <label class="paper-account-import"><input id="paper-account-import" type="checkbox"> 也导入此浏览器原有的游客记录（云端已有的记录优先）。</label>
         <button id="paper-account-enable" type="button" data-account-action>启用账号阅读档</button>
       </div>

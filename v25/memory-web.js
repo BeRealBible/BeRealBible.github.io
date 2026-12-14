@@ -9,15 +9,7 @@
   const floatIcon=icon(window.PaperTextSelection.FLOAT_ICON);
   const scope=()=>'paper:v25:memory:1:'+(window.V25Account?.notesScope||'guest');
 
-  // Read the same v1 records on every edit, not the subset in a random round.
-  function records(){
-    const rows=JSON.parse(localStorage.getItem(scope())||'[]');
-    if(!Array.isArray(rows)||rows.some(r=>!r||typeof r.code!=='string'||
-      !/^\d{1,3}:\d{1,3}(?:–\d{1,3})?$/.test(r.ref)||!Number.isSafeInteger(r.count)||r.count<0))
-      throw Error('Invalid deck');
-    return rows;
-  }
-  function save(rows){localStorage.setItem(scope(),JSON.stringify(rows));}
+  const {records,save}=window.V25MemorySync;
 
   // Keep each printed baseline, including stanza spacing. Only the gap
   // between the last baseline of one column and the next one is synthetic.
@@ -163,7 +155,13 @@
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings}){
-    const print=strip(paper);
+    const print=strip(paper),verified=new Set();
+    window.V25MemorySync.connect(row=>{
+      const id=row.code+'.'+row.ref;
+      if(verified.has(id))return true;
+      if(selection(scripture,[row])?.id!==id)return false;
+      verified.add(id);return true;
+    });
     const more=document.createElement('dialog'),dialog=document.createElement('dialog'),back=document.createElement('button');
     more.id='memory-more';more.setAttribute('aria-label','更多');
     const cardsIcon=icon('M6 3h12M4 6h16M2 9h20v12H2zM9 9v7l3-2 3 2V9');
@@ -182,7 +180,7 @@
           '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
-          '<button role="menuitem" data-settings>阅读设置</button>',
+          '<button role="menuitem" data-settings>设置</button>',
           '<button role="menuitem" data-close-deck>返回读经</button></div>',
         '<div class="mw-manage" hidden role="group" aria-label="管理背经卡片">',
           '<button data-cancel-manage>取消</button><span data-picked aria-live="polite"></span>',
@@ -777,6 +775,7 @@
       if(!document.activeElement?.closest('.compare-slip'))focus(stage);
     });
     function enter(fresh){
+      window.V25MemorySync.sync().catch(()=>{});
       forget();window.PaperImmersion?.hideChrome();
       if(fresh){session=scope();filters.reset();listReturn=null;}
       dialog.showModal();
@@ -793,6 +792,32 @@
       more.style.right=Math.max(8,innerWidth-rect.right)+'px';
       more.style.bottom=Math.max(8,innerHeight-rect.top+6)+'px';more.showModal();
     }
+    // Keep a live list current, but never interrupt a swipe, a selection
+    // or a preview. An active random round must not be dealt again.
+    let refreshTimer;
+    function reconcileDeck(){
+      clearTimeout(refreshTimer);
+      if(!dialog.open||session!==scope())return;
+      if(managing()||pressed!==null||motion||drag||hold||dialog.querySelector('.compare-slip')){
+        refreshTimer=setTimeout(reconcileDeck,350);return;
+      }
+      const current=deck[at]?.id,top=list.scrollTop,cards=studying();
+      let all;
+      try{all=readDeck(records());}catch{notice('未能读取背经卡片');return;}
+      if(order.value==='walk'&&deck.length){
+        const byId=new Map(all.map(c=>[c.id,c]));
+        deck=deck.map(c=>byId.get(c.id)).filter(Boolean);
+      }else deck=recent(all);
+      const index=deck.findIndex(c=>c.id===current);
+      at=index>=0?index:Math.max(0,Math.min(at,deck.length-1));
+      selected=deck.find(c=>c.id===selected?.id)||null;lastTap=null;
+      if(cards&&!deck.length){showList();return;}
+      if(cards&&index<0){openCard(at);return;}
+      counter();$('[data-cards]').disabled=!deck.length;
+      if(cards){active().card=deck[at];refreshSides();}
+      else{renderList();list.scrollTop=top;markRows();}
+    }
+    window.addEventListener('paper-memory-changed',reconcileDeck);
     window.addEventListener('paper-note-scope-changed',()=>{
       cancelHold();leaveManage();more.close();dialog.close();forget();clearSlides();session=null;deck=[];notice();
     });

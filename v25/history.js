@@ -298,7 +298,7 @@
       directory.append(toolLabel('目录'));shelf.prepend(directory);
     }
     if(compact&&onSettings){
-      const gear=button('rh-toggle rh-settings','','阅读设置',onSettings);
+      const gear=button('rh-toggle rh-settings','','设置',onSettings);
       gear.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.4 4.3 10 2.8h4l.6 1.5 1.5.9 1.6-.3 2 3.5-1 1.2v1.8l1 1.2-2 3.5-1.6-.3-1.5.9-.6 1.5h-4l-.6-1.5-1.5-.9-1.6.3-2-3.5 1-1.2V9.6l-1-1.2 2-3.5 1.6.3 1.5-.9Z" transform="translate(0 1.5)"/><circle cx="12" cy="12" r="3"/></svg>';
       gear.append(toolLabel('设置'));shelf.append(gear);
     }

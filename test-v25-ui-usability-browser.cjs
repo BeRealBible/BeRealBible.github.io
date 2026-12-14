@@ -81,7 +81,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         assert.ok(await shelf.locator(joined?'[aria-label="浏览历史"]':'.pcz-button').evaluate(el=>document.activeElement===el),
           'no hidden duplicate enters the tab order');
 
-        await activate(shelf.getByRole('button',{name:'阅读设置'}));
+        await activate(shelf.getByRole('button',{name:'设置',exact:true}));
         await settings.waitFor();
         await activate(settings.getByRole('button',{name:'重看阅读指引',exact:true}));
         await guide.waitFor();assert.equal(await $('html').getAttribute('data-guide-step'),'turn');
