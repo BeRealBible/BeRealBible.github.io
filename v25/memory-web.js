@@ -182,7 +182,6 @@
           '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
-          '<button role="menuitem" data-recenter>回到选段</button>',
           '<button role="menuitem" data-settings>阅读设置</button>',
           '<button role="menuitem" data-close-deck>返回读经</button></div>',
         '<div class="mw-manage" hidden role="group" aria-label="管理背经卡片">',
@@ -203,7 +202,6 @@
     let deck=[],at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     const studying=()=>dialog.open&&!stageCards.hidden;
     const managing=()=>!manage.hidden;
-    const progress=c=>c.count?'已背会 '+c.count+' 次':'待背';
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
     const forget=()=>{back.hidden=true;anchor=null;};
     function offerReturn(loc){
@@ -230,15 +228,6 @@
         }
       }catch{tell('未能保存背经卡片，请检查本机存储');return false;}
       tell('已加入背经卡片 · 从「更多」查看');return true;
-    }
-    function confirm(card,delta){
-      try{
-        const all=records(),saved=all.find(r=>r.code===card.code&&r.ref===card.ref);
-        if(session===scope()&&saved&&saved.count+delta>=0){
-          saved.count+=delta;save(all);card.count=saved.count;return true;
-        }
-      }catch{}
-      notice('未能保存，请重新打开背经卡片');return false;
     }
     function hideExtra(restore=false){
       extra.hidden=true;moreButton.setAttribute('aria-expanded','false');
@@ -305,9 +294,6 @@
     },true);
     window.V25OverlayBack.register(extra,{layer:4,dismiss:()=>hideExtra(true)});
     $('[data-settings]').onclick=()=>{hideExtra();openSettings();};
-    $('[data-recenter]').onclick=()=>{
-      hideExtra();showTools();const s=active();s.saved=null;align(s);focus(s.scroll);
-    };
     function counter(){
       $('[data-mw-counter]').textContent=(at+1)+' / '+deck.length;
       $('[data-total]').textContent='共 '+deck.length+' 张';
@@ -317,7 +303,7 @@
       dialog.toggleAttribute('data-study-mode',cards);
       hideExtra();showTools();
       list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
-      stageCards.hidden=$('[data-list]').hidden=$('[data-recenter]').hidden=$('[data-mw-counter]').hidden=!cards;
+      stageCards.hidden=$('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
       $('[data-cards]').disabled=!deck.length;
       small.disabled=!cards;
       counter();window.V25OverlayBack.sync();
@@ -333,7 +319,21 @@
       }
       small.disabled=managing()||(!studying()&&!selected);
     }
-    function choose(index){
+    // Select on the first click without waiting. A second tap on the same
+    // row opens that specific card, even on touch browsers without dblclick.
+    let lastTap=null;
+    function choose(index,e){
+      const previous=lastTap;
+      lastTap=null;
+      if(!managing()&&e.detail>0){
+        const type=e.pointerType||'mouse';
+        if(previous?.item===e.currentTarget&&previous.type===type&&
+           (e.detail===2||e.timeStamp-previous.time<=350)&&
+           Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<=(type==='mouse'?12:30)){
+          openCard(index);return;
+        }
+        lastTap={item:e.currentTarget,type,time:e.timeStamp,x:e.clientX,y:e.clientY};
+      }
       const card=deck[index],wasVisible=dialog.hasAttribute('data-tools');
       showTools();
       if(managing()){
@@ -356,17 +356,16 @@
       for(const [index,card] of deck.entries()){
         const entry=document.createElement('div'),item=document.createElement('button');
         entry.setAttribute('role','listitem');item.className='mc-item';item.dataset.index=index;
-        item.innerHTML='<span class="mc-caption"><strong></strong><span></span></span><span class="mc-mini"></span>';
+        item.innerHTML='<span class="mc-caption"><strong></strong></span><span class="mc-mini"></span>';
         const label=item.querySelector('strong');
         label.textContent=card.label;
         if(card.pinned){
           item.setAttribute('data-pinned','');label.insertAdjacentHTML('beforeend',pinIcon);
         }
-        item.querySelector('.mc-caption span').textContent=card.count?progress(card):'';
         const verse=card.rows.map(r=>r.text).join('');
         item.querySelector('.mc-mini').textContent=verse;
-        item.setAttribute('aria-label',card.label+'，'+(card.pinned?'已置顶，':'')+progress(card)+'，'+verse);
-        item.onclick=()=>choose(index);
+        item.setAttribute('aria-label',card.label+'，'+(card.pinned?'已置顶，':'')+verse);
+        item.onclick=e=>choose(index,e);
         entry.append(item);fragment.append(entry);
       }
       list.append(fragment);markRows();
@@ -383,7 +382,9 @@
     function readDeck(rows){
       return rows.map(r=>{
         const c=selection(scripture,[r]);if(!c)throw Error('Unknown citation');
-        return {...c,count:r.count,pinned:r.pinned===true};
+        // Legacy counts stay in storage. Until statistics resume, give every
+        // card the same weight in the shared walk sampler.
+        return {...c,count:0,pinned:r.pinned===true};
       });
     }
     const recent=cards=>cards.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
@@ -461,7 +462,7 @@
       if(!picked.size||!managing())return;
       const one=picked.size===1?deck.find(c=>picked.has(c.id)):null;
       $('#mw-question').textContent=one?'删除这张背经卡片？':'删除选中的 '+picked.size+' 张卡片？';
-      $('#mw-details').textContent=(one?one.label+' 的':'')+'背会记录将一并删除，无法恢复。';
+      $('#mw-details').textContent=(one?one.label+' · ':'')+'删除后无法恢复。';
       confirmBox.showModal();focus($('[data-cancel-delete]'));
     };
     $('[data-cancel-delete]').onclick=()=>confirmBox.close();
@@ -473,6 +474,7 @@
     function cancelHold(){if(hold)clearTimeout(hold.timer);hold=null;}
     shell.addEventListener('pointerdown',e=>{
       cancelHold();
+      if(!e.isPrimary||e.button!==0||!lastTap?.item.contains(e.target))lastTap=null;
       if(!e.isPrimary||e.button!==0)return;
       held=false;
       if(motion||managing()||e.target.closest('.mw-scroll button'))return;
@@ -491,6 +493,8 @@
     for(const type of ['pointerup','pointercancel','lostpointercapture'])
       window.addEventListener(type,cancelHold,true);
     shell.addEventListener('scroll',cancelHold,true);
+    list.addEventListener('scroll',()=>{lastTap=null;},{passive:true});
+    list.addEventListener('pointercancel',()=>{lastTap=null;});
     shell.addEventListener('click',e=>{
       if(held&&e.detail&&e.target.closest('.mc-item,.mw-leaf')){
         held=false;e.preventDefault();e.stopImmediatePropagation();
@@ -597,7 +601,7 @@
     function settle(dir,x=0,y=0,toss=false){
       if(!studying()||motion||!active())return;
       const old=active(),card=old.card;
-      if(toss&&(!old.view||!confirm(card,1))){toss=false;dir=0;}
+      if(toss&&!old.view){toss=false;dir=0;}
       if(!toss&&deck.length===1)dir=0;
       if(dir)preload(dir);
       // As the old page flies past the upper edge, leave a second copy in
@@ -631,7 +635,7 @@
             place(s,next);return true;
           });
           counter();focus(active().scroll);
-          if(toss)notice(card.label+' · '+progress(card),card);
+          if(toss)notice(card.label+' · 已背会',card);
         }else{
           slides=slides.filter(s=>{if(Math.abs(s.place)<2)return true;s.node.remove();return false;});
         }
@@ -716,7 +720,7 @@
       }
     });
     $('[data-undo]').onclick=()=>{
-      const card=undo;if(!card||motion||!confirm(card,-1))return;
+      const card=undo;if(!card||motion)return;
       notice();
       if(deck.length>1&&deck[cycle(at-1)]===card)settle(-1);
       else if(deck[at]!==card)openCard(deck.indexOf(card));
@@ -768,7 +772,7 @@
     }
     dialog.addEventListener('close',()=>{
       if(dialog.open)return;
-      clearTimeout(hideTimer);pressed=null;keyboard=false;
+      clearTimeout(hideTimer);pressed=null;keyboard=false;lastTap=null;
       cancelHold();leaveManage();hideExtra();dismissPreview();clearSlides();list.replaceChildren();filters.close();notice();
       if(!document.activeElement?.closest('.compare-slip'))focus(stage);
     });
