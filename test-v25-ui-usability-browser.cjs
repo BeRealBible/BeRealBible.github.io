@@ -71,7 +71,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
                 hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
             })};
         });
-        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['目录','比例']),'历史','设置','全屏']);
+        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['目录','比例']),'历史','设置','更多','全屏']);
         assert.ok(rail.tools.every(t=>t.width>=32&&t.height>=40&&t.contained&&t.hit),JSON.stringify(rail));
         assert.ok(rail.scrolls&&rail.historyWidth>=72,'still room to see and scroll the recent-reading chips');
         assert.deepEqual(await camera(),pose,'the larger controls are still an overlay');

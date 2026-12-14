@@ -437,5 +437,15 @@
     }
     await Promise.all(jobs);invalidate();
   }
-  root.PaperPage={...old,svg,paint,paintImpression,titleForFace,preparePhysicalFonts,warmLeafMetrics,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
+  // Excerpt readers reuse the corrected ink (including inserted punctuation)
+  // without changing the page model or rebuilding words from OCR.
+  function excerptInk(i){
+    const v=model(i);if(!v)return null;
+    const rows=root.V25LiveRows.infer(v.p[3],v.tags);
+    const print=c=>text(c,i);
+    return {words:v.words,rows,fit:v.f,slot:c=>
+      (v.extraText.get(c.index)||none).map(print).join('')+print(c)+
+      (v.extraAfter.get(c.index)||none).map(print).join('')};
+  }
+  root.PaperPage={...old,excerptInk,svg,paint,paintImpression,titleForFace,preparePhysicalFonts,warmLeafMetrics,clearPhysicalMetrics:invalidate,commands:(p,i,bs)=>physical(p,i)?(model(i)?.words||[]):old.commands(p,i,bs)};
 })();

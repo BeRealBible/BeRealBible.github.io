@@ -191,7 +191,7 @@
       current:()=>{pull();return current;},canUndo:()=>Boolean(removed)};
   }
   function label(e){return (e.bookName||e.bookCode||'书页')+(e.ref?' '+e.ref:(!e.bookName&&!e.bookCode?' '+(e.page+1):''));}
-  function create({host,storage,pageCount,onNavigate,onFloat,onSettings,onDirectory,mountFullscreen,byChapter=false,books=[]}){
+  function create({host,storage,pageCount,onNavigate,onFloat,onSettings,onMore,onDirectory,mountFullscreen,byChapter=false,books=[]}){
     if(!host?.ownerDocument||typeof onNavigate!=='function')throw TypeError('History needs a shelf host and navigation callback');
     const doc=host.ownerDocument,model=createModel({storage,pageCount,byChapter,books}),win=doc.defaultView;
     const key=byChapter?COMPARE_KEY:KEY;
@@ -301,6 +301,12 @@
       const gear=button('rh-toggle rh-settings','','阅读设置',onSettings);
       gear.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.4 4.3 10 2.8h4l.6 1.5 1.5.9 1.6-.3 2 3.5-1 1.2v1.8l1 1.2-2 3.5-1.6-.3-1.5.9-.6 1.5h-4l-.6-1.5-1.5-.9-1.6.3-2-3.5 1-1.2V9.6l-1-1.2 2-3.5 1.6.3 1.5-.9Z" transform="translate(0 1.5)"/><circle cx="12" cy="12" r="3"/></svg>';
       gear.append(toolLabel('设置'));shelf.append(gear);
+    }
+    if(compact&&onMore){
+      const more=button('rh-toggle rh-more','','更多',onMore);
+      more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-controls','memory-more');
+      more.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="4" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="20" cy="12" r="1.6"/></svg>';
+      more.append(toolLabel('更多'));shelf.append(more);
     }
     if(compact&&mountFullscreen){
       const fullscreen=el('button','rh-toggle rh-fullscreen');fullscreen.type='button';

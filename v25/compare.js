@@ -440,7 +440,7 @@
       ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
-  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,onBegin,onStudy,hasStudy,onWriteNote,onHide}){
+  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,onBegin,memory,onStudy,hasStudy,onWriteNote,onHide}){
     const doc=stage.ownerDocument,win=doc.defaultView,home=doc.createElement('div'),dock=doc.createElement('div');
     const limitNote=doc.createElement('div');
     home.id='v25-compare-layer';dock.id='v25-compare-tabs';
@@ -457,7 +457,7 @@
     const getZoom=()=>slipScale(Number(stage.dataset.scale),canZoom&&wide.matches);
     let clock=0,citationAnchor=null;
     const opts={stage,scripture,getZoom};
-    const pickingFor=(reader,onFloat)=>marks&&{marks,onStudy,hasStudy,onWriteNote,onFloat,
+    const pickingFor=(reader,onFloat)=>marks&&{marks,memory,onStudy,hasStudy,onWriteNote,onFloat,
       begin(){onBegin?.();clearSelection(reader());}};
     const preview=createWindow({...opts,id:'v25-scripture-preview',role:'preview',
       select:pickingFor(()=>preview,(locs,notice)=>openSelection(locs,notice,true))});

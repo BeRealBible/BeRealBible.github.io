@@ -101,7 +101,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.ok(await task(act,'copy').isEnabled(),'other actions stay available');
         const hasNotes=await task(act,'note').count()===1;
         assert.deepEqual(await tools(act).locator('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),
-          ['复制','网页搜索','高亮','另开对照',...(hasNotes?['写笔记','查看资料']:['经文问答']),'退出']);
+          ['复制','网页搜索','高亮','另开对照','加入背经卡片',...(hasNotes?['写笔记','查看资料']:['经文问答']),'退出']);
         assert.ok(await tools(act).locator(':scope > button').evaluateAll(nodes=>
           nodes.every(n=>n.getBoundingClientRect().top===nodes[0].getBoundingClientRect().top)));
         assert.deepEqual(await position(),main);
@@ -149,6 +149,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.equal(await tools(gen).count(),1,'chapter rolling must retain the toolbar');
         await input(gen,'2:1');
         assert.deepEqual(await selected(gen).then(v=>v.sort()),['1:30','1:31','2:1']);
+        assert.ok(!await task(gen,'memorize').isVisible(),'跨章不提供加入背经卡片');
         await page.evaluate(()=>document.getElementById('zoom-in').click());
         assert.deepEqual((await selected(gen)).sort(),['1:30','1:31','2:1']);
         await task(gen,'copy').click();await tools(gen).waitFor({state:'detached'});
@@ -164,9 +165,10 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.deepEqual(await page.evaluate(()=>searchTest),[]);
         const question=tools(gen).locator('textarea'),engine=tools(gen).locator('.paper-engine-trigger');
         const h=()=>question.evaluate(e=>({height:e.offsetHeight,scroll:e.scrollHeight,inner:e.clientHeight}));
-        assert.equal((await h()).height,62);await question.fill('一\n二\n三');assert.equal((await h()).height,84);
-        await question.fill('一\n二\n三\n四\n五\n六');const tall=await h();assert.equal(tall.height,106);assert.ok(tall.scroll>tall.inner);
-        await question.fill('这一节讲了什么？');assert.equal((await h()).height,62);
+        const two=mobile?54:62;
+        assert.equal((await h()).height,two);await question.fill('一\n二\n三');assert.equal((await h()).height,mobile?75:84);
+        await question.fill('一\n二\n三\n四\n五\n六');const tall=await h();assert.equal(tall.height,mobile?96:106);assert.ok(tall.scroll>tall.inner);
+        await question.fill('这一节讲了什么？');assert.equal((await h()).height,two);
         assert.ok(await tools(gen).getByText(/广义福音派/).isVisible());
         assert.ok(await tools(gen).evaluate(el=>{const r=el.getBoundingClientRect(),a=el.querySelector('label').getBoundingClientRect(),b=el.querySelector('.paper-search-caution').getBoundingClientRect();
           return r.top>=0&&r.bottom<=innerHeight&&a.top>=r.top&&b.bottom<=r.bottom;}),'label, question and warning fit without clipping the small scripture window');

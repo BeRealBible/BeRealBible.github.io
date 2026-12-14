@@ -240,6 +240,7 @@
       });
       selection?.refresh?.();markSearchInk();
     }
+    memory?.moved(readingLocation());
     const b=currentBook(),p=readingPage(),ref=readingLocation().ref||'1:1',last=preciseRef?.page===readingLocation().page?ref:p.end||ref;
     $('book-name').textContent=b.name;
     $('chapter-name').textContent=ref.split(':')[0]===last.split(':')[0]?`第 ${ref.split(':')[0]} 章`:`${ref.split(':')[0]}–${last.split(':')[0]} 章`;
@@ -1000,6 +1001,7 @@
       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
       constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
       searchAnchor=requested?.search?preciseRef:null;
+      if(requested?.fromMemory)memory?.offerReturn(readingLocation());
       const location=readingLocation();
       // Desktop navigation turns the current physical copy; it never
       // steals a matching chapter's seat or allocates a sixth book.
@@ -1038,13 +1040,19 @@
   const openStudy=study&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus));
   const hasStudy=study&&((locations,chapters)=>study.hasAny(studyObjects(locations,chapters)));
   const onWriteNote=study?.notesEnabled&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus,'write'));
-  compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,
+  const memory=window.V25MemoryCards?.mount({stage,paper,scripture,
+    openPreview:(locs,options)=>compare.openPreview(locs,options),
+    closePreview:reason=>compare.preview.close(reason),
+    read:({page,code,ref})=>jump(page,null,null,{bookCode:code,ref,search:true,fromMemory:true}),
+    current:readingLocation});
+  compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,memory,
     onStudy:openStudy,hasStudy,onWriteNote,onHide:container=>finder?.closeNote(container),
     marks:()=>selection?.verseHighlights,onBegin:()=>selection?.reset({keepFocus:true}),
     onRead:loc=>history?.visitFloat(loc),onJump:({page,code,ref})=>{
       if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true});
     }});
   history=window.PaperReadingHistory?.create({host:$('reading-history'),storage,books:window.BIBLE_SOURCE.books,pageCount:LAST_PAGE+1,byChapter:true,
+    onMore:memory&&(()=>{interrupt();memory.more();}),
     onSettings:study&&(()=>{interrupt();study.openSettings();}),
     onDirectory:quickDirectory&&window.V25BookGroups&&openBookDirectory,
     mountFullscreen:window.PaperImmersion?.bindFullscreen,
@@ -1053,7 +1061,7 @@
       if(table)table.navigate({...entry,id});
       else jump(page,null,id,entry,id);
     }});
-  selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,crossPage:true,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
+  selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,crossPage:true,memory,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
     onBegin:compare.clearSelection,onMarksChange:compare.refreshHighlights,
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
   if(onWriteNote)window.addEventListener('paper-note-scope-changed',()=>{

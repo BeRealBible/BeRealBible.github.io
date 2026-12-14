@@ -44,7 +44,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
           const keys=[...el.querySelectorAll(':scope > button')].map(n=>n.getBoundingClientRect());
           return {fitted:b.left>=stage.left&&b.right<=stage.right&&b.top>=stage.top&&b.bottom<=stage.bottom,
             docked:el.hasAttribute('data-docked'),visible:ink.length,
-            singleRow:keys.length===(el.querySelector('[data-note]')?7:6)&&el.querySelector('[data-study]')!==null&&keys.every((k,i)=>k.top===keys[0].top&&k.width>=39&&k.width<=41&&k.height>=43&&
+            singleRow:keys.length===(el.querySelector('[data-note]')?8:7)&&!!el.querySelector('[data-memorize]:not([hidden])')&&el.querySelector('[data-study]')!==null&&keys.every((k,i)=>k.top===keys[0].top&&k.width>=39&&k.width<=41&&k.height>=43&&
               (!i||k.left>=keys[i-1].right-.5)),gap:ink.length?Math.max(ink[0].top-b.bottom,b.top-ink[0].bottom):null};
         });
         assert.ok(layout.fitted&&layout.singleRow,JSON.stringify(layout));
@@ -167,6 +167,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       assert.equal(await bar.locator('[data-highlight] [data-pen-glow]').count(),1);
       if(mobile)await compactToolbar({near:true});
       await mark('1:29',9);await mark('1:28',9);
+      assert.ok(!await bar.locator('[data-memorize]').isVisible(),'不能只取不连续选区的第一段加入背经');
       await bar.locator('[data-float]').click({timeout:4500});await float.waitFor();
       assert.deepEqual(await float.locator('[data-cited]').evaluateAll(rows=>rows.map(row=>row.dataset.ref)),['1:28','1:29']);
       await oneLine(float);
@@ -180,6 +181,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       await turn(true,10);await bar.waitFor();assert.equal(await bar.getAttribute('data-pages'),'1');
       if(mobile)await compactToolbar();
       await mark('2:1',10);assert.equal(await bar.getAttribute('data-pages'),'2');
+      assert.ok(!await bar.locator('[data-memorize]').isVisible(),'跨章不提供背经操作');
       await page.evaluate(()=>document.getElementById('zoom-in').click());
       await fit();assert.equal(await bar.getAttribute('data-pages'),'2');
       await turn(false,8);assert.equal(await $('.paper-ink-mark--selected').count(),1);

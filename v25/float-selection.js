@@ -1,7 +1,7 @@
 /* The floating reader selects canonical verses, never line breaks or SVG ink. */
 (() => {
   'use strict';
-  function mount({panel,scroll,scripture,marks,current,begin,onFloat,onStudy,hasStudy,onWriteNote,active=()=>true}){
+  function mount({panel,scroll,scripture,marks,current,begin,memory,onFloat,onStudy,hasStudy,onWriteNote,active=()=>true}){
     const doc=panel.ownerDocument,win=doc.defaultView,tools=win.PaperTextSelection;
     const picked=new Map();
     let detachBar=null,detachQuestion=null;
@@ -65,6 +65,7 @@
       const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(checked);
       pen.disabled=!reader||hasChapter;pen.setAttribute('aria-pressed',String(saved));
       for(const action of ['copy','search','float'])bar.querySelector('[data-'+action+']').disabled=hasChapter;
+      if(memory)bar.querySelector('[data-memorize]').hidden=hasChapter||!memory.accepts(locs());
       if(onStudy)tools.setStudyAvailable(bar.querySelector('[data-study]'),hasStudy(locs(),chapterObjects()));
       if(onWriteNote)bar.querySelector('[data-note]').disabled=!picked.size;
       tools.actionLabel(pen,saved?'取消高亮':'高亮');
@@ -85,7 +86,9 @@
     function prepare(){
       if(bar)return;
       begin();
-      bar=tools.makeToolbar(doc,{copy,search,highlight,float:another,note:onWriteNote&&writeNote,study:onStudy&&study,exit:()=>reset(true)},'浮窗经文选区','另开对照');
+      bar=tools.makeToolbar(doc,{copy,search,highlight,
+        memorize:memory&&(()=>{if(!chapterObjects().length&&memory.add(locs(),tell))reset(true);}),
+        float:another,note:onWriteNote&&writeNote,study:onStudy&&study,exit:()=>reset(true)},'浮窗经文选区','另开对照');
       bar.dataset.floating='';
       panel.dataset.selecting='';
       panel.insertBefore(bar,scroll);
