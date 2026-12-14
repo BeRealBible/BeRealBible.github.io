@@ -382,8 +382,10 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await tool('close-deck');await page.reload({timeout:90000});await ready();await open();
         assert.deepEqual(await names(),firstFive,'重启后仍按最新显示相同的五张');
         assert.equal(await summary(),'共 12 张 · 最新 5 张');
-        await choose(3);await tool('again');
+        await choose(3);
         assert.deepEqual(await names(),firstFive.slice(0,3),'最新模式点数量不切换到漫步');
+        await tool('again');
+        assert.deepEqual(await names(),originalDeck.slice(3,6).map(c=>'创世记 '+c.ref),'最新换一组按添加顺序接续');
         await choose(0);assert.equal(await $('.mc-item').count(),12);
         if(!mobile){
           // Cross the original five-second deadline but not the new one.
@@ -531,6 +533,24 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await summary(),'共 7 张 · 漫步 0 张','本轮删除不清空全库');
         await tool('again');assert.equal(await $('.mc-item').count(),3);
         await choose('recent');assert.equal(await summary(),'共 7 张 · 最新 3 张');
+        // The random deletions above leave seven records in their original insertion order.
+        const seven=await saved(),firstBatch=await names(),byAge=seven.map(c=>'创世记 '+c.ref);
+        assert.deepEqual([...firstBatch].sort(),byAge.slice(0,3).sort(),'最新从前三张开始，允许批内置顶');
+        await tool('again');
+        assert.deepEqual(await names(),byAge.slice(3,6),'第二批不能与第一批重复');
+        assert.match(await summary(),/共\s*7\s*张.*4\D+6/,'顶部说明全库数量及当前批次范围');
+        await longPress(item(2));await click('.mw-manage [data-pin]');await endManage();
+        const secondBatch=[byAge[5],byAge[3],byAge[4]];
+        assert.deepEqual(await names(),secondBatch,'置顶第六张只在本批提前，不重置批次');
+        await openRow(1);await tool('again');await waitCard();
+        assert.equal(await label(),byAge[6],'卡片模式接续同一批次，到下一组首张');
+        await tool('list');assert.deepEqual(await names(),byAge.slice(6),'末批不借第一批的卡补足');
+        assert.match(await summary(),/共\s*7\s*张.*第\s*7\s*张/,'末批仅一张时不显示重复的起止序号');
+        await tool('again');assert.deepEqual(await names(),firstBatch,'末批后才循环回最新三张');
+        await tool('again');assert.deepEqual(await names(),secondBatch,'循环后仍先分批，再批内置顶');
+        await tool('close-deck');await open();
+        assert.deepEqual(await names(),firstBatch,'重新进入记住最新和数量，不记住批次');
+        assert.deepEqual((await saved()).map(c=>c.ref),seven.map(c=>c.ref),'换组不改全库添加顺序');
         await choose(10);assert.equal(await summary(),'共 7 张 · 最新 7 张');
         await tool('close-deck');await open();
         assert.equal(await $(menu+' [data-limit][aria-checked=true]').getAttribute('data-limit'),'10');

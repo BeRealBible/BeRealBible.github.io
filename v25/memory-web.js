@@ -211,6 +211,9 @@
     const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]');
     const manage=$('.mw-manage'),confirmBox=$('#mw-confirm'),picked=new Set();
     let deck=[],total=0,at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
+    // Session only: switching layouts and returning from the book keep the
+    // current batch, whereas opening from More starts at the newest card.
+    let batchStart=0;
     const studying=()=>dialog.open&&!stageCards.hidden;
     const managing=()=>!manage.hidden;
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
@@ -304,6 +307,13 @@
       const library='共 '+total+' 张',progress=(at+1)+' / '+deck.length;
       const random=order.value==='walk',mode=random?'漫步':'最新';
       const limited=total>0&&(filters.limit>0||deck.length!==total);
+      if(batchStart){
+        const range=deck.length===1?String(batchStart+1):(batchStart+1)+'–'+(batchStart+deck.length);
+        const group=library+' · 第 '+range+' 张';
+        $('[data-total]').textContent=group;
+        $('[data-mw-counter]').textContent=group+' · '+progress;
+        return;
+      }
       const prefix=library+' · '+mode+' ';
       $('[data-total]').textContent=limited?prefix+deck.length+' 张':library+(random?' · 自由漫步':'');
       $('[data-mw-counter]').textContent=limited?prefix+progress:progress;
@@ -397,11 +407,13 @@
         return {...c,count:0,pinned:r.pinned===true};
       });
     }
-    // Records are newest first. Pick the latest N before placing any
-    // pins first, so an older pin never displaces a newly added card.
+    // Page the newest-first records before sorting pins within a batch.
+    // Pinning must not pull a card out of a later batch or repeat it.
     function project(all,fresh=false){
       if(order.value!=='walk'){
-        const shown=filters.limit?all.slice(0,filters.limit):all;
+        // A deletion or sync may have removed the entire last batch.
+        if(batchStart>=all.length)batchStart=0;
+        const shown=filters.limit?all.slice(batchStart,batchStart+filters.limit):all;
         return shown.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
       }
       if(fresh||!total)return walk(all,filters.limit);
@@ -409,12 +421,13 @@
       const byId=new Map(all.map(c=>[c.id,c]));
       return deck.map(c=>byId.get(c.id)).filter(Boolean);
     }
-    function deal(cards=false){
+    function deal(cards=false,advance=false){
       at=0;selected=null;
       try{
         const all=readDeck(records());
+        batchStart=advance&&order.value==='recent'?batchStart+filters.limit:0;
         deck=project(all,true);total=all.length;
-      }catch{deck=[];total=0;showList();notice('无法读取本机背经卡片');return;}
+      }catch{deck=[];total=0;batchStart=0;showList();notice('无法读取本机背经卡片');return;}
       if(cards&&deck.length)openCard(0);else showList();
     }
 
@@ -442,6 +455,7 @@
     // filtered round as the user's library. Commit before changing the UI.
     function updatePicked(remove){
       if(!managing()||!picked.size||session!==scope())return;
+      const oldStart=batchStart;
       const cards=studying(),current=deck[at],pin=deck.some(c=>picked.has(c.id)&&!c.pinned);
       let updated,remaining;
       try{
@@ -456,6 +470,7 @@
         updated=project(full);
         save(rows);
       }catch{
+        batchStart=oldStart;
         if(confirmBox.open)confirmBox.close();
         notice('未能保存，请刷新列表后重试');return;
       }
@@ -749,8 +764,13 @@
     $('[data-again]').onclick=()=>{
       if(motion||drag)return;
       filters.close(true);
-      deal(studying());
-      if(deck.length)notice(order.value==='walk'?'已重新抽取':'已刷新');
+      if(order.value==='recent'&&deck.length===total){
+        if(total)notice('已显示全部卡片');
+        return;
+      }
+      deal(studying(),true);
+      if(deck.length&&order.value==='walk')notice('已重新抽取');
+      else if(deck.length&&!batchStart)notice('已回到第一组');
     };
     $('[data-list]').onclick=()=>showList(true);
     $('[data-cards]').onclick=()=>openCard(at);
@@ -819,7 +839,9 @@
     // Keep a live list current, but never interrupt a swipe, a selection
     // or a preview. An active random round must not be dealt again.
     let refreshTimer;
-    function reconcileDeck(){
+    function reconcileDeck(event){
+      // A saved range edit creates a new card at the head of the library.
+      if(event?.detail?.showLatest)batchStart=0;
       clearTimeout(refreshTimer);
       if(!dialog.open||session!==scope())return;
       if(managing()||pressed!==null||motion||drag||hold||dialog.querySelector('.compare-slip')){
