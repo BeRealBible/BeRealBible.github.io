@@ -48,7 +48,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       }),'背经应独立占满整个视口');
       const camera=()=>$('#stage').evaluate(n=>['book','spread','scale','x','y'].map(k=>n.dataset[k]));
       const item=index=>'.mc-item[data-index="'+index+'"]',pressed='.mc-item[aria-pressed=true]';
-      const floatButton=$(nav+' [data-float]'),manage=$('#memory-deck .mw-manage');
+      const editButton=$(nav+' [data-edit]'),floatButton=$(nav+' [data-float]'),manage=$('#memory-deck .mw-manage');
       const assertNoCount=async selector=>{
         const labels=await $(selector).evaluateAll(nodes=>nodes.flatMap(n=>[
           n.textContent,n.getAttribute('aria-label'),n.title,
@@ -60,14 +60,15 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       const assertTools=async layout=>{
         const positions=await $(nav+' button:visible').evaluateAll(nodes=>nodes.map(n=>{
           const r=n.getBoundingClientRect();
-          return {name:['cards','list','order','float','more'].find(k=>n.hasAttribute('data-'+k)),x:Math.round(r.left+r.width/2)};
+          return {name:['cards','list','order','edit','float','more'].find(k=>n.hasAttribute('data-'+k)),x:Math.round(r.left+r.width/2)};
         }).sort((a,b)=>a.x-b.x));
-        assert.deepEqual(positions.map(p=>p.name),[layout,'order','float','more'],'底栏仅保留四个固定工具位');
+        assert.deepEqual(positions.map(p=>p.name),[layout,'order','edit','float','more'],'列表和卡片共用五个固定工具位');
+        assert.equal(await editButton.innerText(),'编辑');
         const centers=positions.map(p=>p.x);
         if(!slots)slots=centers;
         assert.deepEqual(centers,slots,'切换布局时工具位置不能变化');
         assert.equal(await $(nav+' :is([data-close-deck],[data-limit],[data-again])').count(),0,
-          '读经应在更多内，刷新、漫步数量应在排序菜单内');
+          '读经应在更多内，换一组、显示数量应在排序菜单内');
       };
       const open=async()=>{
         await page.evaluate(()=>PaperImmersion.showChrome());await click('.rh-more');await click('#memory-more button');
@@ -87,7 +88,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.ok(await toolsVisible(),'轻点只显示或延长工具栏，不反向隐藏：'+zone);
       };
       const tool=async name=>{
-        if(!await toolsVisible())await showTools(await $(scroll).isVisible()?scroll:'.mc-top');
+        if(!await toolsVisible())await showTools(await $(scroll).isVisible()?scroll:'.mc-top h2');
         if(name==='close-deck'){
           await click(nav+' [data-more]');await click('.mw-more [data-close-deck]');
         }else if(name==='again'){
@@ -115,7 +116,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           const selected=getComputedStyle(n),other=getComputedStyle(document.querySelector('.mc-item[aria-pressed=false]'));
           return selected.borderColor!==other.borderColor||selected.boxShadow!==other.boxShadow||selected.outline!==other.outline;
         }),'单击后应有选中外框');
-        assert.ok(await floatButton.isEnabled(),'选中后可以打开小窗');
+        assert.ok(await floatButton.isEnabled()&&await editButton.isEnabled(),'单击选中后才可以编辑或打开小窗');
       };
       const openRow=async index=>{
         await selectRow(index);
@@ -154,28 +155,39 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await toolsVisible(),visible,'滚动、拖动、取消和翻卡不唤起隐藏的工具，也不立即收起已显示的工具');
         assert.ok(!await manage.isVisible(),'滑动不触发长按管理');
       };
-      const choose=async value=>{
-        const button=$(nav+' button[data-order]'),before=await button.evaluate(n=>n.value);
-        await tool('order');await $(menu).waitFor();
-        const again=$(menu+' .mw-sizes + [data-again]');
-        assert.ok(await again.isVisible(),'换一组位于漫步数量下方');
-        assert.equal(await again.innerText(),'换一组');
-        if(!mobile&&value==='walk'){
-          await idle();
-          assert.ok(await toolsVisible()&&await $(menu).isVisible(),'正在选择菜单时，闲置不能收起工具或菜单');
-        }
+      const menuNear=async button=>{
+        await $(menu).waitFor();
         const box=await $(menu).boundingBox(),anchor=await button.boundingBox();
         assert.ok(box.width<=260&&box.height<=265&&box.x>=0&&box.x+box.width<=width+1&&box.y>=0&&box.y+box.height<=844,
           '顺序和数量共用一个就近小菜单，不能铺满屏幕或超出视口');
         assert.ok(Math.min(Math.abs(box.y-anchor.y-anchor.height),Math.abs(box.y+box.height-anchor.y))<18&&
           box.x<anchor.x+anchor.width&&box.x+box.width>anchor.x,'菜单紧挨当前触发器');
-        assert.equal(await $(menu+' [data-value][aria-checked=true]').getAttribute('data-value'),before);
+        assert.equal(await $(menu+' .mw-sizes + [data-again]').innerText(),'换一组');
+        assert.equal(await $(menu+' [data-done]').innerText(),'完成');
+        assert.equal(await $(menu+' [data-value=walk]').innerText(),'随机');
         for(const quantity of [0,3,5,10])assert.ok(await $(menu+' [data-limit="'+quantity+'"]').isVisible());
+      };
+      const draft=async value=>{
+        const option=menu+' [data-'+(typeof value==='number'?'limit':'value')+'="'+value+'"]';
+        await click(option);
+        assert.ok(await $(menu).isVisible(),'点选模式或数量不立即关闭菜单');
+        assert.equal(await $(option).getAttribute('aria-checked'),'true');
+      };
+      const finish=async(action='done')=>{
+        await click(menu+' [data-'+action+']');await $(menu).waitFor({state:'hidden'});
+      };
+      const choose=async value=>{
+        const button=$(nav+' button[data-order]'),before=await button.evaluate(n=>n.value);
+        await tool('order');await menuNear(button);
+        if(!mobile&&value==='walk'){
+          await idle();
+          assert.ok(await toolsVisible()&&await $(menu).isVisible(),'正在选择菜单时，闲置不能收起工具或菜单');
+        }
+        assert.equal(await $(menu+' [data-value][aria-checked=true]').getAttribute('data-value'),before);
         if(value==='walk')await shot('order');
         if(value===5)await shot('quantity');
-        const limited=typeof value==='number';
-        await click(menu+' [data-'+(limited?'limit':'value')+'="'+value+'"]');await $(menu).waitFor({state:'hidden'});
-        assert.equal(await button.evaluate(n=>n.value),limited?before:value);
+        await draft(value);await finish();
+        assert.equal(await button.evaluate(n=>n.value),typeof value==='number'?before:value);
       };
       try{
         await page.addInitScript(()=>localStorage.setItem('paper:v25:first-guide:1','seen'));
@@ -219,7 +231,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await $('.mc-item').count(),12);
         assert.equal(await $('.mc-caption strong').first().textContent(),'创世记 3:6–8');
         assert.equal(await $(pressed).count(),0);
-        assert.ok(await floatButton.isDisabled(),'列表未选中时小窗入口禁用');
+        assert.ok(await floatButton.isDisabled()&&await editButton.isDisabled(),'列表未选中时编辑和小窗入口都禁用');
         assert.equal(await $('.mc-mini :is(svg,.mc-red)').count(),0,'列表应展示普通文字，不绘制原纸或红色上下文');
         await assertNoCount('.mc-item,.mc-caption');
         assert.ok(await $('.mc-item').evaluateAll(rows=>rows.every(n=>!/已背会|待背/.test(n.textContent+' '+n.getAttribute('aria-label')))),
@@ -251,7 +263,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         }
         assert.equal(await label(),'创世记 3:6–8');
         assert.equal(await $(foot+' [data-float]').count(),0,'出处条不常驻浮窗按钮');
-        await assertTools('list');assert.ok(await floatButton.isEnabled());
+        await assertTools('list');assert.ok(await floatButton.isEnabled()&&await editButton.isEnabled(),'卡片模式可直接编辑或开小窗');
         await shot('tools');await showTools(scroll);
         await showTools(foot);await showTools(scroll);
         await swipe(0,-80);
@@ -363,7 +375,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           await page.setViewportSize({width,height:844});await page.waitForTimeout(400);
         }
         await tool('list');await choose('walk');
-        assert.equal(await $('.mc-item').count(),12,'自由漫步默认不限');
+        assert.equal(await $('.mc-item').count(),12,'随机默认不限');
         for(const limit of [10,5,3,0]){
           await choose(limit);assert.equal(await $('.mc-item').count(),limit||12);
         }
@@ -371,19 +383,41 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         const summary=()=>$('[data-total]').innerText();
         await choose(3);await tool('again');await shot('walk');
         assert.equal(new Set(await names()).size,3,'同轮不重复');
-        assert.equal(await summary(),'共 12 张 · 漫步 3 张');
+        assert.equal(await summary(),'共 12 张 · 随机 3 张');
         await openRow(0);
-        assert.equal(await $('[data-mw-counter]').innerText(),'共 12 张 · 漫步 1 / 3');
+        assert.equal(await $('[data-mw-counter]').innerText(),'共 12 张 · 随机 1 / 3');
+        const view=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('paper:v25:memory-view:1:guest')));
+        const beforeDraft=await label(),previousView=await view();
+        await click('[data-mw-counter]');await menuNear($('[data-mw-counter]'));
+        await draft('recent');await draft(5);
+        assert.equal(await label(),beforeDraft,'暂选模式和数量时不换卡');
+        assert.equal(await $('[data-mw-counter]').innerText(),'共 12 张 · 随机 1 / 3');
+        assert.deepEqual(await view(),previousView,'完成前不写入本机');
+        await finish();await waitCard();
+        assert.equal(await $('[data-mw-counter]').innerText(),'共 12 张 · 最新 1 / 5');
+        assert.deepEqual(await view(),{order:'recent',limit:5});
+        await tool('list');
+        const beforeOutside=await names();
+        await click('[data-total]');await menuNear($('[data-total]'));
+        await draft('walk');await draft(3);
+        assert.deepEqual(await names(),beforeOutside,'暂选时不重排列表');
+        assert.deepEqual(await view(),{order:'recent',limit:5});
+        const heading=await $('.mc-top h2').boundingBox();
+        await tapPoint(heading.x+heading.width/2,heading.y+heading.height/2);
+        await $(menu).waitFor({state:'hidden'});
+        assert.equal(await summary(),'共 12 张 · 随机 3 张','轻点菜单外同时应用模式和数量');
+        assert.deepEqual(await view(),{order:'walk',limit:3});
         await tool('close-deck');await open();
-        assert.equal(await summary(),'共 12 张 · 漫步 3 张','重新从更多进入应回列表并保留漫步数量');
-        await choose('recent');await choose(5);
+        assert.equal(await summary(),'共 12 张 · 随机 3 张','重新从更多进入应回列表并保留随机数量');
+        await tool('order');await draft('recent');await draft(5);await finish('again');
+        assert.deepEqual(await names(),originalDeck.slice(0,5).map(c=>'创世记 '+c.ref),'修改后直接换一组不应跳过第一组');
         assert.equal(await summary(),'共 12 张 · 最新 5 张');
         const firstFive=await names();assert.equal(firstFive.length,5);
         await tool('close-deck');await page.reload({timeout:90000});await ready();await open();
         assert.deepEqual(await names(),firstFive,'重启后仍按最新显示相同的五张');
         assert.equal(await summary(),'共 12 张 · 最新 5 张');
         await choose(3);
-        assert.deepEqual(await names(),firstFive.slice(0,3),'最新模式点数量不切换到漫步');
+        assert.deepEqual(await names(),firstFive.slice(0,3),'最新模式点数量不切换到随机');
         await tool('again');
         assert.deepEqual(await names(),originalDeck.slice(3,6).map(c=>'创世记 '+c.ref),'最新换一组按添加顺序接续');
         await choose(0);assert.equal(await $('.mc-item').count(),12);
@@ -404,7 +438,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await click(item(8));
         assert.ok(await $('.mc-list').isVisible()&&!await manage.isVisible(),'两次间隔较长的轻点不是双击');
         assert.equal(await $(pressed).count(),0,'再次轻点原项取消单选');
-        assert.ok(await floatButton.isDisabled());
+        assert.ok(await floatButton.isDisabled()&&await editButton.isDisabled(),'再次轻点取消单选时编辑和小窗一同禁用');
         await page.waitForTimeout(520);
         await selectRow(8);
         const listY=()=>$('.mc-list').evaluate(n=>n.scrollTop),prior=await listY();
@@ -452,6 +486,8 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           const target=$(selector);await target.evaluate(n=>n.scrollIntoView({block:'center'}));
           const b=await target.boundingBox();
           await gesture(b.x+b.width/2,b.y+b.height/2,0,0,true);await manage.waitFor();await page.waitForTimeout(180);
+          assert.equal(await manage.locator('[data-save-range]').isVisible(),selector===scroll,
+            '卡片长按进入编辑，列表长按只管理卡片');
           for(const key of ['cancel-manage','pin','delete'])assert.ok(await manage.locator('[data-'+key+']').isVisible(),key);
         };
         const endManage=async()=>{
@@ -493,7 +529,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.ok(await toolsVisible(),'滑动列表不立即收起工具');
         await openRow(2);await longPress(scroll);await shot('card-manage');
         await endManage();assert.deepEqual(await saved(),beforeManage,'取消卡片管理不修改卡组');
-        if(await $(current).isVisible())await tool('list');
+        assert.ok(await $(current).isVisible(),'退出编辑仍停留在卡片');await tool('list');
         await pickPair(mobile);await shot('multi');await click('.mw-manage [data-pin]');await endManage();
         const pinned=async()=>(await saved()).filter(c=>c.pinned===true).map(c=>c.ref).sort();
         assert.deepEqual(await pinned(),['1:1','1:3']);
@@ -528,9 +564,9 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal((await saved()).length,9);await tool('list');assert.equal(await $('.mc-item').count(),2);
         await longPress(item(0));await $(item(1)).evaluate(n=>n.scrollIntoView({block:'center'}));
         await click(item(1));await removePicked();
-        assert.equal((await saved()).length,7);await $('.mc-empty').waitFor();assert.ok(await floatButton.isDisabled());
+        assert.equal((await saved()).length,7);await $('.mc-empty').waitFor();assert.ok(await floatButton.isDisabled()&&await editButton.isDisabled());
         assert.match(await $('.mc-empty').innerText(),/点「换一组」重新抽取/);
-        assert.equal(await summary(),'共 7 张 · 漫步 0 张','本轮删除不清空全库');
+        assert.equal(await summary(),'共 7 张 · 随机 0 张','本轮删除不清空全库');
         await tool('again');assert.equal(await $('.mc-item').count(),3);
         await choose('recent');assert.equal(await summary(),'共 7 张 · 最新 3 张');
         // The random deletions above leave seven records in their original insertion order.
@@ -578,7 +614,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         console.log('PASS 跨栏、跨页与诗行缩进（原纸单位）',offsets);
         await shot('ink');await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、换一组菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}

@@ -87,34 +87,47 @@
     };
   }
 
-  // Both layouts share the same order and round. Picking a size starts a
-  // walk directly, without a second popup or a change of layout.
-  function menu(shell,deal){
+  // All three anchors share one draft. The active deck and persisted view
+  // only change on completion, so choosing order and size costs one deal.
+  function menu(shell,deal,again,wake){
     const popup=document.createElement('div'),trigger=shell.querySelector('[data-order]');
+    const anchors=[trigger,shell.querySelector('[data-total]'),shell.querySelector('[data-mw-counter]')];
     popup.className='mw-menu';popup.id='mw-options';popup.hidden=true;
-    popup.setAttribute('role','menu');popup.setAttribute('aria-label','背经顺序');
+    popup.setAttribute('role','menu');popup.setAttribute('aria-label','背经顺序与数量');
     shell.append(popup);
-    let limit=0;
-    function close(restore=false){
-      if(popup.hidden)return;
-      popup.hidden=true;trigger.setAttribute('aria-expanded','false');
-      if(restore)focus(trigger);
-    }
+    let limit=0,draft,anchor;
+    const label=value=>value==='walk'?'随机':'最新';
     function set(value,n){
       limit=n;trigger.value=value;
-      const label=value==='walk'?'自由漫步':'最新';
-      trigger.querySelector('span').textContent=n?(value==='walk'?'漫步':'最新')+'·'+n:label;
-      trigger.setAttribute('aria-label',label+'，'+(n?n+' 张':'不限'));
+      trigger.querySelector('span').textContent=label(value)+(n?'·'+n:'');
+      trigger.setAttribute('aria-label',label(value)+'，'+(n?n+' 张':'不限'));
+    }
+    function mark(){
       for(const item of choices){
-        const selected=item.hasAttribute('data-limit')?+item.dataset.limit===n:item.dataset.value===value;
+        const selected=item.hasAttribute('data-limit')?+item.dataset.limit===draft.limit:item.dataset.value===draft.order;
         item.setAttribute('aria-checked',String(selected));
       }
+    }
+    function close(restore=false){
+      if(popup.hidden)return;
+      popup.hidden=true;anchor.setAttribute('aria-expanded','false');
+      if(restore)focus(anchor);
+    }
+    function finish(redraw=false){
+      const {order,limit:n}=draft,changed=order!==trigger.value||n!==limit;
+      close(true);
+      if(changed){
+        set(order,n);
+        try{localStorage.setItem(viewKey(),JSON.stringify(draft));}catch{}
+        deal();
+      }else if(redraw)again();
+      wake();
     }
     const sizes=document.createElement('div');sizes.className='mw-sizes';
     sizes.setAttribute('role','group');sizes.setAttribute('aria-label','显示数量');
     for(const value of ['recent','walk']){
       const item=document.createElement('button');item.dataset.value=value;
-      item.textContent=value==='walk'?'自由漫步':'最新';popup.append(item);
+      item.textContent=label(value);popup.append(item);
     }
     popup.append(sizes);
     for(const n of limits){
@@ -125,36 +138,46 @@
     for(const item of choices){
       item.setAttribute('role','menuitemradio');
       item.onclick=()=>{
-        const value=item.dataset.value||trigger.value,n=Number(item.dataset.limit??limit);
-        const changed=value!==trigger.value||n!==limit;
-        set(value,n);close(true);
-        if(!changed)return;
-        try{localStorage.setItem(viewKey(),JSON.stringify({order:value,limit:n}));}catch{}
-        deal();
+        if(item.dataset.value)draft.order=item.dataset.value;
+        else draft.limit=Number(item.dataset.limit);
+        mark();
       };
     }
-    const refresh=document.createElement('button');
-    refresh.dataset.again='';refresh.setAttribute('role','menuitem');
+    const refresh=document.createElement('button'),done=document.createElement('button');
+    refresh.dataset.again='';done.dataset.done='';
+    refresh.setAttribute('role','menuitem');done.setAttribute('role','menuitem');
     refresh.innerHTML='换一组'+icon('M3 10a9 9 0 0 1 15-4l2 3M20 3v6h-6M21 14a9 9 0 0 1-15 4l-2-3M4 21v-6h6');
-    popup.append(refresh);
-    const items=[...choices,refresh];
-    trigger.onclick=()=>{
-      if(!popup.hidden)return close(true);
-      trigger.setAttribute('aria-expanded','true');popup.hidden=false;
-      const r=trigger.getBoundingClientRect(),b=shell.getBoundingClientRect();
-      popup.style.left=clamp(r.left+r.width/2-b.left-popup.offsetWidth/2,6,b.width-popup.offsetWidth-6)+'px';
-      focus(popup.querySelector('[data-value][aria-checked=true]'));
-    };
+    done.textContent='完成';popup.append(refresh,done);
+    refresh.onclick=()=>finish(true);done.onclick=()=>finish();
+    const items=[...choices,refresh,done];
+    for(const button of anchors){
+      button.setAttribute('aria-expanded','false');button.setAttribute('aria-haspopup','menu');
+      button.setAttribute('aria-controls',popup.id);
+      button.onclick=()=>{
+        if(!popup.hidden)return finish();
+        wake();anchor=button;draft={order:trigger.value,limit};mark();
+        anchor.setAttribute('aria-expanded','true');popup.hidden=false;
+        const r=anchor.getBoundingClientRect(),b=shell.getBoundingClientRect();
+        const y=anchor===trigger?r.top-b.top-popup.offsetHeight-5:r.bottom-b.top+5;
+        popup.style.top=clamp(y,6,b.height-popup.offsetHeight-6)+'px';
+        popup.style.left=clamp(r.left+r.width/2-b.left-popup.offsetWidth/2,6,b.width-popup.offsetWidth-6)+'px';
+        focus(popup.querySelector('[data-value][aria-checked=true]'));
+      };
+    }
     popup.onkeydown=e=>{
       const n=items.indexOf(e.target);
-      if(e.key==='Tab')return close(true);
+      if(e.key==='Tab')return finish();
       if(!['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
       e.preventDefault();e.stopPropagation();
       const delta=e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1;
       focus(e.key==='Home'?items[0]:e.key==='End'?items.at(-1):items[(n+delta+items.length)%items.length]);
     };
-    shell.addEventListener('pointerdown',e=>{
-      if(!trigger.contains(e.target)&&!popup.contains(e.target))close();
+    // Consume the outside tap: it may replace the card under the pointer.
+    const outside=e=>!popup.hidden&&!popup.contains(e.target)&&!anchors.some(b=>b.contains(e.target));
+    shell.addEventListener('pointerdown',e=>{if(outside(e))e.stopImmediatePropagation();},true);
+    shell.addEventListener('click',e=>{
+      if(!outside(e))return;
+      e.preventDefault();e.stopImmediatePropagation();finish();
     },true);
     window.addEventListener('resize',()=>close());
     window.V25OverlayBack.register(popup,{layer:3,dismiss:()=>close(true)});
@@ -163,6 +186,7 @@
       let view;
       try{view=JSON.parse(localStorage.getItem(viewKey()));}catch{}
       set(view?.order==='walk'?'walk':'recent',limits.includes(view?.limit)?view.limit:0);
+      draft={order:trigger.value,limit};mark();
     }
     return {close,restore,get limit(){return limit;},get open(){return !popup.hidden;}};
   }
@@ -182,14 +206,15 @@
     dialog.id='memory-deck';dialog.className='mw';dialog.setAttribute('aria-label','背经卡片');
     dialog.innerHTML=[
       '<div class="mc-shell">',
-        '<div class="mc-top"><h2>背经卡片</h2><span data-total></span></div>',
+        '<div class="mc-top"><h2>背经卡片</h2><button data-total title="选择顺序和数量"></button></div>',
         '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
         '<div class="mc-study" aria-label="背经卡片" role="group" hidden></div>',
-        '<span data-mw-counter aria-live="polite" hidden></span>',
+        '<button data-mw-counter aria-live="polite" title="选择顺序和数量" hidden></button>',
         '<nav class="mw-nav" aria-label="背经工具栏">',
           '<button data-cards>'+cardsIcon+'卡片</button>',
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
           '<button data-order aria-expanded="false" aria-haspopup="menu" aria-controls="mw-options">'+icon('M5 6h15M5 12h10M5 18h5M17 16l3 3 3-3M20 11v8')+'<span>最新</span></button>',
+          '<button data-edit disabled>'+icon('M15 5l4 4M4 20l4.5-1L21 6.5a1.4 1.4 0 0 0 0-2L19.5 3a1.4 1.4 0 0 0-2 0L5 15.5 4 20Z')+'编辑</button>',
           '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
@@ -197,19 +222,24 @@
           '<button role="menuitem" data-close-deck>返回读经</button></div>',
         '<div class="mw-manage" hidden role="group" aria-label="管理背经卡片">',
           '<button data-cancel-manage>取消</button><span data-picked aria-live="polite"></span>',
-          '<button data-pin>置顶</button><button data-delete>删除</button></div>',
+          '<button data-pin>置顶</button><button data-delete>删除</button><button data-save-range hidden disabled>保存</button></div>',
         '<dialog id="mw-confirm" aria-labelledby="mw-question" aria-describedby="mw-details">',
           '<h3 id="mw-question"></h3><p id="mw-details"></p>',
           '<div><button data-cancel-delete>取消</button><button data-confirm-delete>确认删除</button></div></dialog>',
+        '<dialog id="mw-discard" aria-labelledby="mw-discard-title" aria-describedby="mw-discard-info">',
+          '<h3 id="mw-discard-title">放弃修改？</h3><p id="mw-discard-info">经文范围已更改，放弃后将保留原卡片。</p>',
+          '<div><button data-keep-editing>继续编辑</button><button data-discard>放弃修改</button></div></dialog>',
         '<div class="mc-toast" role="status" hidden><span></span><button data-undo>撤销</button></div>',
       '</div>'
     ].join('');
     back.id='memory-return';back.hidden=true;back.textContent='‹ 返回背经';
     document.body.append(more,dialog,back);
     const $=s=>dialog.querySelector(s),shell=$('.mc-shell'),list=$('.mc-list'),stageCards=$('.mc-study');
-    const order=$('[data-order]'),toast=$('.mc-toast'),filters=menu(shell,()=>deal(studying()));
+    const order=$('[data-order]'),toast=$('.mc-toast'),filters=menu(shell,()=>deal(studying()),nextGroup,showTools);
     const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]');
     const manage=$('.mw-manage'),confirmBox=$('#mw-confirm'),picked=new Set();
+    const edit=$('[data-edit]'),discard=$('#mw-discard'),saveRange=$('[data-save-range]');
+    const editor=window.V25MemoryRange.mount(dialog,scripture,message=>notice(message,null,2300),savedRange);
     let deck=[],total=0,at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     // Session only: switching layouts and returning from the book keep the
     // current batch, whereas opening from More starts at the newest card.
@@ -221,10 +251,10 @@
     function offerReturn(loc){
       if(session===scope()&&deck.length){anchor=position(loc);back.hidden=false;}
     }
-    function notice(message='',card=null){
+    function notice(message='',card=null,delay=3500){
       clearTimeout(timer);undo=card;toast.hidden=!message;
       toast.firstChild.textContent=message;$('[data-undo]').hidden=!card;
-      if(message)timer=setTimeout(()=>notice(),3500);
+      if(message)timer=setTimeout(()=>notice(),delay);
     }
     function add(locs,tell){
       const card=selection(scripture,locs);if(!card)return false;
@@ -247,7 +277,7 @@
     let hideTimer,pressed=null,keyboard=false;
     function scheduleHide(delay=5000){
       clearTimeout(hideTimer);
-      if(!dialog.open||!dialog.hasAttribute('data-tools'))return;
+      if(!dialog.open||!dialog.hasAttribute('data-tools')||studying()&&managing())return;
       hideTimer=setTimeout(()=>{
         if(!dialog.open)return;
         const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement));
@@ -305,7 +335,7 @@
     $('[data-settings]').onclick=()=>{hideExtra();openSettings();};
     function counter(){
       const library='共 '+total+' 张',progress=(at+1)+' / '+deck.length;
-      const random=order.value==='walk',mode=random?'漫步':'最新';
+      const random=order.value==='walk',mode=random?'随机':'最新';
       const limited=total>0&&(filters.limit>0||deck.length!==total);
       if(batchStart){
         const range=deck.length===1?String(batchStart+1):(batchStart+1)+'–'+(batchStart+deck.length);
@@ -315,7 +345,7 @@
         return;
       }
       const prefix=library+' · '+mode+' ';
-      $('[data-total]').textContent=limited?prefix+deck.length+' 张':library+(random?' · 自由漫步':'');
+      $('[data-total]').textContent=limited?prefix+deck.length+' 张':library+(random?' · 随机':'');
       $('[data-mw-counter]').textContent=limited?prefix+progress:progress;
     }
     function mode(cards){
@@ -325,7 +355,7 @@
       list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
       stageCards.hidden=$('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
       $('[data-cards]').disabled=!deck.length;
-      small.disabled=!cards;
+      edit.disabled=small.disabled=!cards;
       counter();window.V25OverlayBack.sync();
     }
     const pinIcon=icon('M8 3h8l-1 6 4 5H5l4-5zM12 14v7');
@@ -337,7 +367,7 @@
         const card=deck[+item.dataset.index];
         item.setAttribute('aria-pressed',String(managing()?picked.has(card.id):selected===card));
       }
-      small.disabled=managing()||(!studying()&&!selected);
+      edit.disabled=small.disabled=managing()||(!studying()&&!selected);
     }
     // Select on the first click without waiting. A second tap on the same
     // row opens that specific card, even on touch browsers without dblclick.
@@ -436,9 +466,26 @@
       $('[data-pin]').textContent=deck.every(c=>!picked.has(c.id)||c.pinned)?'取消置顶':'置顶';
       markRows();
     }
+    function savedRange(next){
+      leaveManage();
+      if(order.value==='walk'){
+        // Replace just the edited card in this draw; don't reshuffle the others.
+        deck[at]={...next,count:0,pinned:false};
+      }else{
+        batchStart=0;
+        const all=readDeck(records());
+        deck=project(all);total=all.length;
+        at=Math.max(0,deck.findIndex(c=>c.id===next.id));
+      }
+      openCard(at);notice('已保存 · '+next.label);
+    }
     function leaveManage(){
       if(confirmBox.open)confirmBox.close();
       if(!managing())return;
+      if(discard.open)discard.close();
+      editor.stop();
+      saveRange.hidden=true;
+      $('[data-total]').disabled=$('[data-mw-counter]').disabled=false;
       picked.clear();manage.hidden=true;nav.hidden=false;
       dialog.removeAttribute('data-managing');
       showTools();markRows();
@@ -448,9 +495,42 @@
       filters.close();hideExtra();notice();selected=null;
       picked.add(card.id);dialog.setAttribute('data-managing','');
       manage.hidden=false;nav.hidden=true;showTools();manageInfo();
+      $('[data-total]').disabled=$('[data-mw-counter]').disabled=true;
+      if(studying()){
+        saveRange.hidden=false;
+        editor.start(active());
+      }
     }
-    window.V25OverlayBack.register(manage,{layer:2,active:()=>dialog.open&&managing(),dismiss:leaveManage});
-    $('[data-cancel-manage]').onclick=leaveManage;
+    function cancelManage(){
+      if(!editor.dirty)return leaveManage();
+      discard.showModal();focus($('[data-keep-editing]'));
+    }
+    window.V25OverlayBack.register(manage,{layer:2,active:()=>dialog.open&&managing(),dismiss:cancelManage});
+    $('[data-cancel-manage]').onclick=cancelManage;
+    $('[data-keep-editing]').onclick=()=>discard.close();
+    $('[data-discard]').onclick=leaveManage;
+    edit.onclick=()=>{
+      if(managing()||motion||drag)return;
+      let from;
+      if(!studying()){
+        if(!selected||deck[at]!==selected)return;
+        from=rowAt(at).getBoundingClientRect();
+        openCard(at);
+      }
+      const sheet=active();
+      // The button and long press use the same draft, including cancel/back.
+      startManage(sheet.card);
+      if(from&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        const to=sheet.node.getBoundingClientRect();
+        const x=from.left+from.width/2-to.left-to.width/2;
+        const y=from.top+from.height/2-to.top-to.height/2;
+        const clip=Math.max(0,(to.height-from.height)/2);
+        sheet.node.animate([
+          {transform:'translate('+x+'px,'+y+'px) scale(.96)',clipPath:'inset('+clip+'px 0 round 10px)'},
+          {transform:'translate(0,0) scale(1)',clipPath:'inset(0 0 round 10px)'}
+        ],{duration:250,easing:'cubic-bezier(.2,.75,.28,1)'});
+      }
+    };
     // Mutate only picked IDs in a fresh copy of all records, never save a
     // filtered round as the user's library. Commit before changing the UI.
     function updatePicked(remove){
@@ -479,7 +559,8 @@
       const i=deck.findIndex(c=>c.id===current.id);
       at=i<0?Math.min(at,deck.length-1):i;
       if(!deck.length){
-        at=0;showList();
+        at=0;
+        if(cards&&remaining)deal(true);else showList();
       }else if(cards){
         if(!remove&&i>=0){
           active().card=deck[at];refreshSides();counter();focus(active().scroll);
@@ -580,6 +661,7 @@
         try{
           const view=await print(card);if(!node.isConnected)return;
           s.view=view;scroll.innerHTML=view.svg;align(s);
+          if(managing()&&s===active())editor.start(s);
         }catch{
           if(!node.isConnected)return;
           const retry=document.createElement('button');retry.textContent='原纸载入失败，点此重试';retry.onclick=fill;
@@ -761,9 +843,8 @@
     };
     $('[data-close-deck]').onclick=()=>dialog.close();
     $('[data-float]').onclick=preview;
-    $('[data-again]').onclick=()=>{
+    function nextGroup(){
       if(motion||drag)return;
-      filters.close(true);
       if(order.value==='recent'&&deck.length===total){
         if(total)notice('已显示全部卡片');
         return;
@@ -771,7 +852,7 @@
       deal(studying(),true);
       if(deck.length&&order.value==='walk')notice('已重新抽取');
       else if(deck.length&&!batchStart)notice('已回到第一组');
-    };
+    }
     $('[data-list]').onclick=()=>showList(true);
     $('[data-cards]').onclick=()=>openCard(at);
     // Use the same tap threshold on the blank paper outside the rail.
@@ -839,9 +920,7 @@
     // Keep a live list current, but never interrupt a swipe, a selection
     // or a preview. An active random round must not be dealt again.
     let refreshTimer;
-    function reconcileDeck(event){
-      // A saved range edit creates a new card at the head of the library.
-      if(event?.detail?.showLatest)batchStart=0;
+    function reconcileDeck(){
       clearTimeout(refreshTimer);
       if(!dialog.open||session!==scope())return;
       if(managing()||pressed!==null||motion||drag||hold||dialog.querySelector('.compare-slip')){

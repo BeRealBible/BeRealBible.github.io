@@ -161,12 +161,13 @@ async function foreground(d){
     await p.evaluate(()=>PaperImmersion.showChrome());
     await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
     const view='paper:v25:memory-view:1:'+scope('a'),originalPrefs=JSON.stringify(prefs.a);
-    for(const item of ['data-value="walk"','data-limit="5"']){
-      await p.locator('.mw-nav [data-order]').click();
-      await p.locator('.mw-menu ['+item+']').click();
-    }
+    await p.locator('.mw-nav [data-order]').click();
+    await p.locator('.mw-menu [data-value="walk"]').click();
+    await p.locator('.mw-menu [data-limit="5"]').click();
+    assert.equal(await p.evaluate(k=>localStorage.getItem(k),view),null,'未完成的模式和数量不写入账号的本机偏好');
+    await p.locator('.mw-menu [data-done]').click();
     assert.equal(await p.locator('.mc-item').count(),3);
-    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 3 张 · 漫步 3 张');
+    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 3 张 · 随机 3 张');
     assert.deepEqual(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),view),{order:'walk',limit:5});
     const row=p.locator('.mc-item').filter({has:p.locator('.mc-caption strong',{hasText:'创世记 '+left})});
     await row.press('Shift+F10');
@@ -182,8 +183,30 @@ async function foreground(d){
     assert.deepEqual(issues,[]);
     assert.equal(await phone.page.evaluate(k=>localStorage.getItem(k),view),null,'同账号另一设备不接收浏览偏好');
     assert.equal(JSON.stringify(prefs.a),originalPrefs,'排序、数量不写入线上偏好');
-    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 2 张 · 漫步 2 张');
+    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 2 张 · 随机 2 张');
     console.log('PASS 真实离线删除、恢复联网自动补传、另一端读取删除标记');
+
+    // Editing on either mobile reader queues a deletion plus a new range.
+    const app=phone.page;
+    await app.bringToFront();await app.evaluate(()=>PaperImmersion.showChrome());
+    await app.locator('.rh-more').tap();await app.locator('#memory-more button').tap();
+    const edit=app.locator('.mw-nav [data-edit]');
+    assert.ok(await edit.isDisabled());
+    await app.locator('.mc-item').filter({hasText:'创世记 '+shared}).tap();
+    await edit.tap();
+    const paper=app.locator('.mw-leaf[data-place="0"] .mw-scroll');
+    await paper.locator('svg').waitFor();
+    const save=app.locator('.mw-manage [data-save-range]');
+    await save.waitFor();assert.ok(await save.isDisabled());
+    phone.offline=true;await phone.ctx.setOffline(true);await app.waitForFunction(()=>!navigator.onLine);
+    await paper.locator('text[data-role=body][data-ref="1:3"]').filter({hasText:'光'}).first().tap();
+    assert.ok(await save.isEnabled());await save.tap();
+    const changed=[card('1:1–3'),card(right)];
+    await expectDeck(phone,changed);await expectDeck(pc,remaining);
+    phone.offline=false;await phone.ctx.setOffline(false);
+    await waitCloud(()=>cloud.a[key(shared)]==='0'&&cloud.a[key(shared,true)]==='0'&&Number(cloud.a[key('1:1–3')])>0);
+    await foreground(pc);await expectDeck(pc,changed);
+    console.log('PASS '+phone.name+' 单选编辑、离线替换，恢复联网后电脑网页仅保留新范围');
 
     await p.evaluate(()=>V25Account.openDialog());
     await control(pc,'logout').click();await p.waitForFunction(()=>!V25Account.notesScope);
@@ -195,11 +218,11 @@ async function foreground(d){
     await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
     assert.equal(await p.locator('.mw-nav [data-order]').evaluate(n=>n.value),'recent');
     assert.equal(await p.locator('.mw-menu [data-limit][aria-checked=true]').getAttribute('data-limit'),'0');
-    console.log('PASS 漫步偏好仅留本设备，账号隔离且不进入同步');
+    console.log('PASS 随机偏好仅留本设备，账号隔离且不进入同步');
     assert.deepEqual(cloud.a,accountA);
     assert.deepEqual(Object.keys(cloud.b).filter(k=>!k.includes(':pin:')),[key('2:8')]);
     assert.ok(!cloud.a[key('3:15')]&&!cloud.b[key('3:15')],'游客卡片不可自动归入登录账号');
-    await expectDeck(phone,remaining);
+    await expectDeck(phone,changed);
     assert.deepEqual(issues,[]);
     console.log('PASS 切换登录身份、游客隔离、无需开启阅读同步，未访问真实账号');
   }finally{await browser.close();}

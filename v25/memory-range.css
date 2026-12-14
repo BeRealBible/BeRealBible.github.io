@@ -1,0 +1,9 @@
+/* Single-card editor only. Keep the list selection toolbar unchanged. */
+#memory-deck.mw[data-study-mode] .mw-manage{gap:clamp(2px,1vw,10px);padding-inline:6px}
+.mw[data-study-mode] .mw-manage button{padding:0 clamp(5px,1.8vw,12px);white-space:nowrap;min-width:44px}
+.mw[data-study-mode] .mw-manage [data-picked]{white-space:nowrap;font-size:13px}
+.mw .mw-manage [data-save-range]{font-weight:600;color:#744928}
+.mw .mw-manage button:disabled{color:#8d8479;opacity:.78;cursor:default}
+.mw[data-managing] .mw-leaf[data-place="0"] [data-mw-verse] text:not([visibility="hidden"]){pointer-events:all;cursor:pointer}
+.mw[data-managing] .mw-leaf[data-place="0"] .mw-foot{cursor:default}
+.mw[data-managing] .mc-toast{pointer-events:none}

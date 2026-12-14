@@ -1,0 +1,132 @@
+/* A draft on the actual printed sheet. The deck owns entry, exit, and
+   layout; only a confirmed change replaces an address in the journal. */
+(()=>{
+  'use strict';
+  const {selection}=window.V25MemoryCards;
+  const {records,save}=window.V25MemorySync;
+  const scope=()=>window.V25Account?.notesScope||'guest';
+  const id=r=>r.code+'.'+r.ref;
+  const size=rows=>rows.reduce((n,row)=>n+row.hi-row.lo+1,0);
+
+  function mount(deck,scripture,tell,onSaved){
+    const find=s=>deck.querySelector(s),bar=find('.mw-manage'),pin=find('[data-pin]');
+    const apply=find('[data-save-range]'),picked=find('[data-picked]');
+    let draft=null,gesture=null;
+
+    // A verse may occupy several lines, columns or pages. Keep the original
+    // SVG transforms and ink intact. Group adjacent unselected glyphs once,
+    // just like the shared renderer groups the already red fragments.
+    function fragments(svg,card){
+      const index=scripture.index(card.code).byRef,parts=new Map();
+      for(const line of svg.querySelectorAll('g[data-line]')){
+        let group=null,previous=null;
+        for(const node of [...line.children]){
+          const t=node.matches('text')?node:node.querySelector('text[data-ref]');
+          const row=t&&t.dataset.role!=='heading'?index.get(t.dataset.ref?.split(/[-–]/,1)[0]):null;
+          if(!row||row.ch!==card.ch){previous=null;continue;}
+          if(node.matches('g'))group=node;
+          else{
+            if(row!==previous){
+              group=document.createElementNS(svg.namespaceURI,'g');
+              line.insertBefore(group,node);
+            }
+            group.append(node);
+          }
+          group.dataset.mwVerse=row.ref;
+          parts.set(group,row);previous=row;
+        }
+      }
+      return parts;
+    }
+    function render(rows,label){
+      for(const [part,row] of draft.parts)part.classList.toggle('mc-red',rows.includes(row));
+      draft.title.textContent=label;
+      draft.title.parentElement.setAttribute('aria-label',label);
+    }
+    function refresh(){
+      const {card,rows,others}=draft,next=selection(scripture,rows),count=size(rows);
+      let error='';
+      if(!count)error='未选择经文，不能保存空卡片';
+      else if(!next)error='请选择连续的经文';
+      else if(others.has(next.id))error='这个范围已有背经卡片';
+      apply.disabled=!!error||next?.id===card.id;
+      draft.dirty=next?.id!==card.id;
+      pin.disabled=draft.dirty;
+      picked.textContent='已选 '+count+' 节';
+      render(rows,next?.label||card.rows[0].name+' '+card.ch+' 章 · '+count+' 节');
+      tell(error);
+    }
+    function toggle(ref){
+      const {card,rows}=draft,row=scripture.resolve({code:card.code,ref})[0];
+      if(!row||row.ch!==card.ch){tell('不能跨章选择经文');return;}
+      const i=rows.indexOf(row);
+      if(i>=0)rows.splice(i,1);
+      else{
+        if(size(rows)+row.hi-row.lo+1>5){tell('最多只能 5 节');return;}
+        rows.push(row);
+      }
+      refresh();
+    }
+
+    function start({node,card,scroll}){
+      const title=node.querySelector('.mw-foot strong'),svg=scroll.querySelector('svg');
+      // The sheet can still be loading on entry. fill() calls back when ready.
+      if(!svg||draft)return;
+      let all;
+      try{all=records();}catch{tell('无法读取背经卡片');return;}
+      const others=new Set(all.map(id));
+      if(!others.delete(card.id)){tell('原卡片已变更，请重新打开');return;}
+      draft={card,owner:scope(),scroll,title,others,aria:title.parentElement.getAttribute('aria-label'),
+        rows:[...card.rows],parts:fragments(svg,card)};
+      refresh();
+      tell('轻点经文，可选中或取消，调整背经范围。');
+    }
+    function stop(){
+      if(!draft)return;
+      render(draft.card.rows,draft.card.label);
+      draft.title.parentElement.setAttribute('aria-label',draft.aria);
+      pin.disabled=false;apply.disabled=true;
+      draft=gesture=null;
+      tell();
+    }
+
+    // Let native pan-y and wheel scrolling through. A mouse drag uses the
+    // same ink surface, but is never interpreted as a selection or a toss.
+    deck.addEventListener('pointerdown',e=>{
+      gesture=null;
+      if(!draft||!e.isPrimary||e.button!==0||!draft.scroll.contains(e.target))return;
+      gesture={id:e.pointerId,time:e.timeStamp,x:e.clientX,y:e.clientY,top:draft.scroll.scrollTop,
+        ref:e.target.closest('[data-mw-verse]')?.dataset.mwVerse};
+      draft.scroll.setPointerCapture(e.pointerId);
+    });
+    deck.addEventListener('pointermove',e=>{
+      const p=gesture;if(p?.id!==e.pointerId)return;
+      if(!p.moved&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<7)return;
+      p.moved=true;
+      if(e.pointerType!=='touch')draft.scroll.scrollTop=p.top+p.y-e.clientY;
+    });
+    deck.addEventListener('pointerup',e=>{
+      const p=gesture;gesture=null;
+      if(p?.id===e.pointerId&&p.ref&&!p.moved&&e.timeStamp-p.time<510&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<7&&
+          Math.abs(draft.scroll.scrollTop-p.top)<3)toggle(p.ref);
+    });
+    for(const type of ['pointercancel','lostpointercapture'])deck.addEventListener(type,()=>{gesture=null;});
+    window.addEventListener('blur',()=>{gesture=null;});
+
+    apply.onclick=()=>{
+      if(!draft||apply.disabled||draft.owner!==scope()||!deck.open||bar.hidden)return;
+      const {card,rows}=draft,next=selection(scripture,rows);
+      if(!next||next.id===card.id||next.ch!==card.ch||next.code!==card.code)return;
+      try{
+        const all=records();
+        if(!all.some(r=>id(r)===card.id)){tell('原卡片已删除，请取消编辑');return;}
+        if(all.some(r=>id(r)===next.id)){tell('这个范围已有背经卡片');apply.disabled=true;return;}
+        // One durable write queues the old deletion and new insertion together.
+        save([{code:next.code,ref:next.ref,count:0},...all.filter(r=>id(r)!==card.id)]);
+      }catch{tell('未能保存，请重试');return;}
+      onSaved(next);
+    };
+    return {start,stop,get dirty(){return !!draft?.dirty;}};
+  }
+  window.V25MemoryRange={mount};
+})();
