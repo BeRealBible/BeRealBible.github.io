@@ -128,7 +128,7 @@
     }
     const refresh=document.createElement('button');
     refresh.dataset.again='';refresh.setAttribute('role','menuitem');
-    refresh.innerHTML='刷新'+icon('M3 10a9 9 0 0 1 15-4l2 3M20 3v6h-6M21 14a9 9 0 0 1-15 4l-2-3M4 21v-6h6');
+    refresh.innerHTML='换一组'+icon('M3 10a9 9 0 0 1 15-4l2 3M20 3v6h-6M21 14a9 9 0 0 1-15 4l-2-3M4 21v-6h6');
     popup.append(refresh);
     const items=[...choices,refresh];
     trigger.onclick=()=>{
@@ -445,7 +445,7 @@
       at=i<0?Math.min(at,deck.length-1):i;
       if(!deck.length){
         at=0;showList();
-        if(remaining)list.innerHTML='<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「刷新」重新抽取，或切换到「顺序」查看全部。</p></div>';
+        if(remaining)list.innerHTML='<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「换一组」重新抽取，或切换到「顺序」查看全部。</p></div>';
       }else if(cards){
         if(!remove&&i>=0){
           active().card=deck[at];refreshSides();counter();focus(active().scroll);

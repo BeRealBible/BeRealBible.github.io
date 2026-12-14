@@ -157,7 +157,9 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       const choose=async value=>{
         const button=$(nav+' button[data-order]'),before=await button.evaluate(n=>n.value);
         await tool('order');await $(menu).waitFor();
-        assert.ok(await $(menu+' [data-again]').isVisible(),'刷新与顺序、漫步合并');
+        const again=$(menu+' .mw-sizes + [data-again]');
+        assert.ok(await again.isVisible(),'换一组位于漫步数量下方');
+        assert.equal(await again.innerText(),'换一组');
         if(!mobile&&value==='walk'){
           await idle();
           assert.ok(await toolsVisible()&&await $(menu).isVisible(),'正在选择菜单时，闲置不能收起工具或菜单');
@@ -512,11 +514,12 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await longPress(item(0));await $(item(1)).evaluate(n=>n.scrollIntoView({block:'center'}));
         await click(item(1));await removePicked();
         assert.equal((await saved()).length,7);await $('.mc-empty').waitFor();assert.ok(await floatButton.isDisabled());
+        assert.match(await $('.mc-empty').innerText(),/点「换一组」重新抽取/);
         await tool('again');assert.equal(await $('.mc-item').count(),3);
         await choose('recent');assert.equal(await $('.mc-item').count(),7);
         await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、排序与刷新菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、排序与换一组菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}
