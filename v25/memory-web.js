@@ -69,7 +69,7 @@
       for(const page of pages)appendPage(lines,page,ch);
       return lines;
     }
-    return async(card,mini=false)=>{
+    return async card=>{
       const key=card.code+':'+card.ch;
       if(!cache.has(key)){
         const job=load(card);cache.set(key,job);
@@ -80,13 +80,11 @@
       const hit=o=>o.n>=card.lo&&o.n<=card.hi;
       const start=rows.findIndex(r=>r.items.some(hit)),end=rows.findLastIndex(r=>r.items.some(hit));
       if(start<0)throw Error('Missing verse');
-      const index=mini?clamp(start-(end-start<2?1:0),0,rows.length-4):0;
-      const visible=mini?rows.slice(index,index+4):rows;
-      const origin=visible[0].center-10,height=visible.at(-1).center+11-origin;
+      const origin=rows[0].center-10,height=rows.at(-1).center+11-origin;
       const width=Math.max(196,...rows.map(r=>r.width+6));
-      const body=visible.map((r,i)=>{
+      const body=rows.map((r,i)=>{
         const text=r.items.map(o=>hit(o)?'<g class="mc-red">'+o.ink+'</g>':o.ink).join('');
-        return '<g data-sheet="'+r.page+'" data-side="'+r.column+'" data-line="'+(index+i)+
+        return '<g data-sheet="'+r.page+'" data-side="'+r.column+'" data-line="'+i+
           '" transform="translate('+(3-r.left)+' '+(r.center-r.y-origin)+')">'+text+'</g>';
       });
       return {top:(rows[start].center-10)/height,bottom:(rows[end].center+10)/height,
@@ -94,62 +92,69 @@
     };
   }
 
+  // Both layouts share the same order and round. Picking a size starts a
+  // walk directly, without a second popup or a change of layout.
   function menu(shell,deal){
-    const popup=document.createElement('div');
+    const popup=document.createElement('div'),trigger=shell.querySelector('[data-order]');
     popup.className='mw-menu';popup.id='mw-options';popup.hidden=true;
-    popup.setAttribute('role','menu');shell.append(popup);
-    let owner=null;
+    popup.setAttribute('role','menu');popup.setAttribute('aria-label','背经顺序');
+    shell.append(popup);
+    let limit=0;
     function close(restore=false){
-      popup.hidden=true;
-      if(!owner)return;
-      owner.setAttribute('aria-expanded','false');
-      if(restore)focus(owner);
-      owner=null;
+      if(popup.hidden)return;
+      popup.hidden=true;trigger.setAttribute('aria-expanded','false');
+      if(restore)focus(trigger);
     }
-    function bind(trigger,label,options){
-      trigger.setAttribute('aria-controls',popup.id);
-      trigger.setAttribute('aria-expanded','false');
-      trigger.setAttribute('aria-haspopup','menu');
-      function set(value){
-        trigger.value=value;trigger.textContent=options.find(item=>item[0]===value)[1];
-        trigger.setAttribute('aria-label',label+'：'+trigger.textContent);
+    function set(value,n){
+      limit=n;trigger.value=value;
+      trigger.querySelector('span').textContent=value==='walk'?(n?'漫步·'+n:'自由漫步'):'顺序';
+      trigger.setAttribute('aria-label',value==='walk'?'自由漫步，'+(n?n+' 张':'不限'):'顺序，最近添加在前');
+      for(const item of popup.querySelectorAll('button')){
+        const selected=item.hasAttribute('data-limit')?+item.dataset.limit===n:item.dataset.value===value;
+        item.setAttribute('aria-checked',String(selected));
       }
-      trigger.onclick=()=>{
-        if(owner===trigger){close(true);return;}
-        close();owner=trigger;trigger.setAttribute('aria-expanded','true');
-        popup.setAttribute('aria-label',label);popup.replaceChildren();
-        for(const [value,name] of options){
-          const item=document.createElement('button');item.dataset.value=value;item.textContent=name;
-          item.setAttribute('role','menuitemradio');item.setAttribute('aria-checked',String(trigger.value===value));
-          item.onclick=()=>{
-            const changed=value!==trigger.value;
-            set(value);close(true);if(changed)deal();
-          };
-          popup.append(item);
-        }
-        popup.hidden=false;
-        const r=trigger.getBoundingClientRect(),b=shell.getBoundingClientRect();
-        popup.style.left=clamp(r.left-b.left,6,b.width-popup.offsetWidth-6)+'px';
-        popup.style.top=clamp(r.bottom-b.top+1,5,b.height-popup.offsetHeight-6)+'px';
-        focus(popup.querySelector('[aria-checked=true]'));
-      };
-      return ()=>set(options[0][0]);
     }
+    const sizes=document.createElement('div');sizes.className='mw-sizes';
+    sizes.setAttribute('role','group');sizes.setAttribute('aria-label','漫步数量');
+    for(const value of ['recent','walk']){
+      const item=document.createElement('button');item.dataset.value=value;
+      item.textContent=value==='walk'?'自由漫步':'最近添加';popup.append(item);
+    }
+    popup.append(sizes);
+    for(const n of [3,5,10,0]){
+      const item=document.createElement('button');item.dataset.limit=n;
+      item.textContent=n||'不限';sizes.append(item);
+    }
+    const items=[...popup.querySelectorAll('button')];
+    for(const item of items){
+      item.setAttribute('role','menuitemradio');
+      item.onclick=()=>{
+        const value=item.dataset.value||'walk',n=Number(item.dataset.limit??limit);
+        const changed=value!==trigger.value||n!==limit;
+        set(value,n);close(true);if(changed)deal();
+      };
+    }
+    trigger.onclick=()=>{
+      if(!popup.hidden)return close(true);
+      trigger.setAttribute('aria-expanded','true');popup.hidden=false;
+      const r=trigger.getBoundingClientRect(),b=shell.getBoundingClientRect();
+      popup.style.left=clamp(r.left+r.width/2-b.left-popup.offsetWidth/2,6,b.width-popup.offsetWidth-6)+'px';
+      focus(popup.querySelector('[data-value][aria-checked=true]'));
+    };
     popup.onkeydown=e=>{
-      const items=[...popup.children],n=items.indexOf(e.target);
+      const n=items.indexOf(e.target);
       if(e.key==='Tab')return close(true);
-      if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
-      e.preventDefault();
-      focus(e.key==='Home'?items[0]:e.key==='End'?items.at(-1):items[(n+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]);
+      if(!['ArrowDown','ArrowUp','ArrowRight','ArrowLeft','Home','End'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();
+      const delta=e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1;
+      focus(e.key==='Home'?items[0]:e.key==='End'?items.at(-1):items[(n+delta+items.length)%items.length]);
     };
     shell.addEventListener('pointerdown',e=>{
-      if(owner&&!owner.contains(e.target)&&!popup.contains(e.target))close();
+      if(!trigger.contains(e.target)&&!popup.contains(e.target))close();
     },true);
     window.addEventListener('resize',()=>close());
     window.V25OverlayBack.register(popup,{layer:3,dismiss:()=>close(true)});
-    const order=bind(shell.querySelector('[data-order]'),'背经顺序',[['recent','最近添加'],['walk','自由漫步']]);
-    const limit=bind(shell.querySelector('[data-limit]'),'漫步数量',[['0','不限'],['3','3 张'],['5','5 张'],['10','10 张']]);
-    return {close,reset(){close();order();limit();}};
+    return {close,reset(){close();set('recent',0);},get limit(){return limit;},get open(){return !popup.hidden;}};
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings}){
@@ -161,30 +166,39 @@
     dialog.id='memory-deck';dialog.className='mw';dialog.setAttribute('aria-label','背经卡片');
     dialog.innerHTML=[
       '<div class="mc-shell">',
-        '<div class="mc-top"><h2>背经卡片</h2><span data-total></span>',
-          '<div class="mc-filters"><button data-order></button><button data-limit hidden></button>',
-          '<button data-again hidden aria-label="换一组" title="换一组">'+icon('M3 10a9 9 0 0 1 15-4l2 3M20 3v6h-6M21 14a9 9 0 0 1-15 4l-2-3M4 21v-6h6')+'</button></div></div>',
+        '<div class="mc-top"><h2>背经卡片</h2><span data-total></span></div>',
         '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
         '<div class="mc-study" aria-label="背经卡片" role="group" hidden></div>',
         '<span data-mw-counter aria-live="polite" hidden></span>',
         '<nav class="mw-nav" aria-label="背经工具栏">',
-          '<button data-close-deck title="返回读经">'+icon('M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-4-2-10 1v14')+'读经</button>',
           '<button data-cards>'+cardsIcon+'卡片</button>',
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
-          '<button data-float title="在浮窗打开" aria-label="在浮窗打开" hidden>'+floatIcon+'浮窗</button>',
+          '<button data-order aria-expanded="false" aria-haspopup="menu" aria-controls="mw-options">'+icon('M5 6h15M5 12h10M5 18h5M17 16l3 3 3-3M20 11v8')+'<span>顺序</span></button>',
+          '<button data-again title="刷新">'+icon('M3 10a9 9 0 0 1 15-4l2 3M20 3v6h-6M21 14a9 9 0 0 1-15 4l-2-3M4 21v-6h6')+'刷新</button>',
+          '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
           '<button role="menuitem" data-recenter>回到选段</button>',
-          '<button role="menuitem" data-settings>阅读设置</button></div>',
+          '<button role="menuitem" data-settings>阅读设置</button>',
+          '<button role="menuitem" data-close-deck>返回读经</button></div>',
+        '<div class="mw-manage" hidden role="group" aria-label="管理背经卡片">',
+          '<button data-cancel-manage>取消</button><span data-picked aria-live="polite"></span>',
+          '<button data-pin>置顶</button><button data-delete>删除</button></div>',
+        '<dialog id="mw-confirm" aria-labelledby="mw-question" aria-describedby="mw-details">',
+          '<h3 id="mw-question"></h3><p id="mw-details"></p>',
+          '<div><button data-cancel-delete>取消</button><button data-confirm-delete>确认删除</button></div></dialog>',
         '<div class="mc-toast" role="status" hidden><span></span><button data-undo>撤销</button></div>',
       '</div>'
     ].join('');
     back.id='memory-return';back.hidden=true;back.textContent='‹ 返回背经';
     document.body.append(more,dialog,back);
     const $=s=>dialog.querySelector(s),shell=$('.mc-shell'),list=$('.mc-list'),stageCards=$('.mc-study');
-    const order=$('[data-order]'),limit=$('[data-limit]'),toast=$('.mc-toast'),filters=menu(shell,deal);
-    let deck=[],at=0,session=null,anchor=null,resume=null,undo=null,timer;
+    const order=$('[data-order]'),toast=$('.mc-toast'),filters=menu(shell,()=>deal(studying()));
+    const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]');
+    const manage=$('.mw-manage'),confirmBox=$('#mw-confirm'),picked=new Set();
+    let deck=[],at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     const studying=()=>dialog.open&&!stageCards.hidden;
+    const managing=()=>!manage.hidden;
     const progress=c=>c.count?'已背会 '+c.count+' 次':'待背';
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
     const forget=()=>{back.hidden=true;anchor=null;};
@@ -202,9 +216,13 @@
         const rows=records(),{code,ref}=card;
         if(rows.some(r=>r.code===code&&r.ref===ref)){tell('已在背经卡片中');return true;}
         save([{code,ref,count:0},...rows]);
-        if((studying()||anchor)&&session===scope()&&order.value!=='walk'){
-          deck.unshift({...card,count:0});at++;counter();
+        if((dialog.open||anchor)&&session===scope()&&order.value!=='walk'){
+          const i=deck.findIndex(c=>!c.pinned),insert=i<0?deck.length:i;
+          deck.splice(insert,0,{...card,count:0,pinned:false});
+          if(insert<=at&&deck.length>1)at++;
+          counter();
           if(studying())refreshSides();
+          else if(dialog.open)renderList(true);
         }
       }catch{tell('未能保存背经卡片，请检查本机存储');return false;}
       tell('已加入背经卡片 · 从「更多」查看');return true;
@@ -218,7 +236,6 @@
       }catch{}
       notice('未能保存，请重新打开背经卡片');return false;
     }
-    const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]');
     function hideExtra(restore=false){
       extra.hidden=true;moreButton.setAttribute('aria-expanded','false');
       if(restore)focus(moreButton);
@@ -228,12 +245,13 @@
       dialog.toggleAttribute('data-tools',show);
       nav.inert=!show;
     }
+    window.addEventListener('resize',()=>hideExtra());
     moreButton.onclick=()=>{
+      filters.close();
       if(!extra.hidden)return hideExtra(true);
       extra.hidden=false;moreButton.setAttribute('aria-expanded','true');
       const b=moreButton.getBoundingClientRect(),box=shell.getBoundingClientRect();
       extra.style.right=Math.max(10,box.right-b.right)+'px';
-      extra.style.bottom=(box.bottom-nav.getBoundingClientRect().top+4)+'px';
       focus(extra.querySelector('button:not([hidden])'));
     };
     shell.addEventListener('pointerdown',e=>{
@@ -249,55 +267,197 @@
       $('[data-total]').textContent='共 '+deck.length+' 张';
     }
     function mode(cards){
-      filters.close();notice();previews.disconnect();list.replaceChildren();clearSlides();
+      filters.close();notice();cancelHold();leaveManage();list.replaceChildren();clearSlides();
       dialog.toggleAttribute('data-study-mode',cards);
       hideExtra();tools(!cards);
       list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
-      stageCards.hidden=$('[data-list]').hidden=$('[data-float]').hidden=$('[data-recenter]').hidden=$('[data-mw-counter]').hidden=!cards;
+      stageCards.hidden=$('[data-list]').hidden=$('[data-recenter]').hidden=$('[data-mw-counter]').hidden=!cards;
       $('[data-cards]').disabled=!deck.length;
-      limit.hidden=$('[data-again]').hidden=order.value!=='walk';
+      small.disabled=!cards;
       counter();window.V25OverlayBack.sync();
     }
-    const previews=new IntersectionObserver(entries=>{
-      for(const {target,isIntersecting} of entries){
-        const slot=target.querySelector('.mc-mini'),card=deck[+target.dataset.index];
-        if(!isIntersecting){slot.replaceChildren();continue;}
-        if(!card||!list.contains(target))continue;
-        print(card,true).then(view=>{
-          if(list.contains(target))slot.innerHTML=view.svg;
-        }).catch(()=>{slot.textContent=card.rows.map(r=>r.text).join('');});
+    const pinIcon=icon('M8 3h8l-1 6 4 5H5l4-5zM12 14v7');
+    const rowAt=i=>list.children[i]?.firstChild;
+    function markRows(){
+      for(const entry of list.children){
+        const item=entry.firstChild;
+        if(!item?.matches('.mc-item'))continue;
+        const card=deck[+item.dataset.index];
+        item.setAttribute('aria-pressed',String(managing()?picked.has(card.id):selected===card));
       }
-    },{root:list,rootMargin:'120px'});
-    function showList(keep=false){
-      mode(false);
+      small.disabled=managing()||(!studying()&&!selected);
+    }
+    function choose(index){
+      const card=deck[index];
+      if(managing()){
+        if(picked.has(card.id))picked.delete(card.id);else picked.add(card.id);
+        if(!picked.size)leaveManage();else manageInfo();
+      }else{
+        selected=selected===card?null:card;
+        at=selected?index:0;
+      }
+      markRows();
+    }
+    function renderList(keep=false){
+      list.replaceChildren();
       if(!deck.length){
         list.innerHTML='<div class="mc-empty"><strong>还没有背经卡片</strong><p>在书页或浮窗长按经文，点「背经」加入。<br>每张可选同一章内连续的 1 至 5 节。</p></div>';
         return;
       }
+      const fragment=document.createDocumentFragment();
       for(const [index,card] of deck.entries()){
         const entry=document.createElement('div'),item=document.createElement('button');
         entry.setAttribute('role','listitem');item.className='mc-item';item.dataset.index=index;
         item.innerHTML='<span class="mc-caption"><strong></strong><span></span></span><span class="mc-mini"></span>';
-        item.querySelector('strong').textContent=card.label;
+        const label=item.querySelector('strong');
+        label.textContent=card.label;
+        if(card.pinned){
+          item.setAttribute('data-pinned','');label.insertAdjacentHTML('beforeend',pinIcon);
+        }
         item.querySelector('.mc-caption span').textContent=card.count?progress(card):'';
-        item.setAttribute('aria-label',card.label+'，'+progress(card)+'，'+card.rows.map(r=>r.text).join(''));
-        item.onclick=()=>openCard(index);entry.append(item);list.append(entry);previews.observe(item);
+        const verse=card.rows.map(r=>r.text).join('');
+        item.querySelector('.mc-mini').textContent=verse;
+        item.setAttribute('aria-label',card.label+'，'+(card.pinned?'已置顶，':'')+progress(card)+'，'+verse);
+        item.onclick=()=>choose(index);
+        entry.append(item);fragment.append(entry);
       }
+      list.append(fragment);markRows();
       if(keep){
-        const item=list.children[at].firstChild;item.scrollIntoView({block:'nearest'});focus(item);
+        const item=rowAt(at);item.scrollIntoView({block:'nearest'});focus(item);
       }else list.scrollTop=0;
     }
-    function deal(){
-      at=0;
-      try{
-        deck=records().map(r=>{
-          const c=selection(scripture,[r]);if(!c)throw Error('Unknown citation');
-          return {...c,count:r.count};
-        });
-        if(order.value==='walk')deck=walk(deck,+limit.value);
-      }catch{deck=[];showList();notice('无法读取本机背经卡片');return;}
-      showList();
+    function showList(keep=false){
+      mode(false);selected=keep?deck[at]:null;
+      renderList(keep);
     }
+    // The stored order is always newest first. Partition only the displayed
+    // sequential deck, so unpinning restores the exact original order.
+    function readDeck(rows){
+      return rows.map(r=>{
+        const c=selection(scripture,[r]);if(!c)throw Error('Unknown citation');
+        return {...c,count:r.count,pinned:r.pinned===true};
+      });
+    }
+    const recent=cards=>cards.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
+    function deal(cards=false){
+      at=0;selected=null;
+      try{
+        const all=readDeck(records());
+        deck=order.value==='walk'?walk(all,filters.limit):recent(all);
+      }catch{deck=[];showList();notice('无法读取本机背经卡片');return;}
+      if(cards&&deck.length)openCard(0);else showList();
+    }
+
+    function manageInfo(){
+      $('[data-picked]').textContent='已选 '+picked.size+' 张';
+      $('[data-pin]').textContent=deck.every(c=>!picked.has(c.id)||c.pinned)?'取消置顶':'置顶';
+      markRows();
+    }
+    function leaveManage(){
+      if(confirmBox.open)confirmBox.close();
+      if(!managing())return;
+      picked.clear();manage.hidden=true;nav.hidden=false;
+      dialog.removeAttribute('data-managing');
+      tools(!studying());markRows();
+    }
+    function startManage(card){
+      if(!card||managing()||motion||!dialog.open)return;
+      filters.close();hideExtra();notice();selected=null;
+      picked.add(card.id);dialog.setAttribute('data-managing','');
+      manage.hidden=false;nav.hidden=true;tools(true);manageInfo();
+    }
+    window.V25OverlayBack.register(manage,{layer:2,active:()=>dialog.open&&managing(),dismiss:leaveManage});
+    $('[data-cancel-manage]').onclick=leaveManage;
+    // Mutate only picked IDs in a fresh copy of all records, never save a
+    // filtered round as the user's library. Commit before changing the UI.
+    function updatePicked(remove){
+      if(!managing()||!picked.size||session!==scope())return;
+      const cards=studying(),current=deck[at],pin=deck.some(c=>picked.has(c.id)&&!c.pinned);
+      let updated,remaining;
+      try{
+        const all=records(),chosen=r=>picked.has(r.code+'.'+r.ref);
+        const targets=all.filter(chosen);
+        if(targets.length!==picked.size)throw Error('Deck changed');
+        if(!remove)for(const r of targets){
+          if(pin)r.pinned=true;else delete r.pinned;
+        }
+        const rows=remove?all.filter(r=>!chosen(r)):all;
+        const full=readDeck(rows);remaining=full.length;
+        if(order.value==='walk'){
+          const byId=new Map(full.map(c=>[c.id,c]));
+          updated=deck.map(c=>byId.get(c.id)).filter(Boolean);
+        }else updated=recent(full);
+        save(rows);
+      }catch{
+        if(confirmBox.open)confirmBox.close();
+        notice('未能保存，请刷新列表后重试');return;
+      }
+      const count=picked.size,oldTop=list.scrollTop;
+      leaveManage();deck=updated;
+      const i=deck.findIndex(c=>c.id===current.id);
+      at=i<0?Math.min(at,deck.length-1):i;
+      if(!deck.length){
+        at=0;showList();
+        if(remaining)list.innerHTML='<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「刷新」重新抽取，或切换到「顺序」查看全部。</p></div>';
+      }else if(cards){
+        if(!remove&&i>=0){
+          active().card=deck[at];refreshSides();counter();focus(active().scroll);
+        }else openCard(at);
+      }else{
+        showList();list.scrollTop=!remove&&pin&&order.value==='recent'?0:oldTop;
+      }
+      notice((remove?'已删除 ':pin?'已置顶 ':'已取消置顶 ')+count+' 张');
+    }
+    $('[data-pin]').onclick=()=>updatePicked(false);
+    $('[data-delete]').onclick=()=>{
+      if(!picked.size||!managing())return;
+      const one=picked.size===1?deck.find(c=>picked.has(c.id)):null;
+      $('#mw-question').textContent=one?'删除这张背经卡片？':'删除选中的 '+picked.size+' 张卡片？';
+      $('#mw-details').textContent=(one?one.label+' 的':'')+'背会记录将一并删除，无法恢复。';
+      confirmBox.showModal();focus($('[data-cancel-delete]'));
+    };
+    $('[data-cancel-delete]').onclick=()=>confirmBox.close();
+    $('[data-confirm-delete]').onclick=()=>updatePicked(true);
+
+    // Long-press is cancelled as soon as a reading/turning gesture starts.
+    // The click synthesized on release must not deselect the first item.
+    let hold=null,held=false;
+    function cancelHold(){if(hold)clearTimeout(hold.timer);hold=null;}
+    shell.addEventListener('pointerdown',e=>{
+      cancelHold();
+      if(!e.isPrimary||e.button!==0)return;
+      held=false;
+      if(motion||managing()||e.target.closest('.mw-scroll button'))return;
+      const item=e.target.closest('.mc-item'),paper=e.target.closest('.mw-leaf[data-place="0"]');
+      if(!item&&!paper)return;
+      const card=item?deck[+item.dataset.index]:active()?.card;
+      hold={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{
+        hold=null;held=true;drag=null;
+        startManage(card);
+      },510)};
+    },true);
+    window.addEventListener('pointermove',e=>{
+      if(hold?.id===e.pointerId&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>=7)cancelHold();
+    },{capture:true,passive:true});
+    window.addEventListener('blur',cancelHold);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])
+      window.addEventListener(type,cancelHold,true);
+    shell.addEventListener('scroll',cancelHold,true);
+    shell.addEventListener('click',e=>{
+      if(held&&e.detail&&e.target.closest('.mc-item,.mw-leaf')){
+        held=false;e.preventDefault();e.stopImmediatePropagation();
+      }
+    },true);
+    shell.addEventListener('contextmenu',e=>{
+      if(e.target.closest('.mc-item,.mw-leaf'))e.preventDefault();
+    });
+    shell.addEventListener('keydown',e=>{
+      if(e.key!=='ContextMenu'&&!(e.shiftKey&&e.key==='F10'))return;
+      const item=e.target.closest('.mc-item');
+      if(!item&&!stageCards.contains(e.target))return;
+      e.preventDefault();startManage(item?deck[+item.dataset.index]:active()?.card);
+      focus($('[data-cancel-manage]'));
+    });
 
     // Keep the actual sheets alive through the entire gesture. Only the
     // offscreen neighbour is recycled when the next sheet takes centre.
@@ -448,7 +608,7 @@
     }
     stageCards.addEventListener('pointerdown',e=>{
       if(!e.isPrimary){if(drag)finish({pointerId:drag.id},true);return;}
-      if(motion||e.button!==0||e.target.closest('button'))return;
+      if(managing()||motion||e.button!==0||e.target.closest('button'))return;
       const leaf=active(),r=leaf.node.getBoundingClientRect();
       const side=deck.length>1&&e.clientY>r.top&&e.clientY<r.bottom?
         (e.clientX<r.left-6?-1:e.clientX>r.right+6?1:0):0;
@@ -488,7 +648,7 @@
     for(const type of ['pointercancel','lostpointercapture'])stageCards.addEventListener(type,e=>finish(e,true));
     let wheelTime=0,wheelX=0,wheelUsed=false;
     stageCards.addEventListener('wheel',e=>{
-      if(e.ctrlKey||e.metaKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY)*1.4)return;
+      if(managing()||e.ctrlKey||e.metaKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY)*1.4)return;
       e.preventDefault();
       if(e.timeStamp-wheelTime>190){wheelX=0;wheelUsed=false;}
       wheelTime=e.timeStamp;wheelX+=e.deltaX;
@@ -497,7 +657,7 @@
       }
     },{passive:false});
     shell.addEventListener('keydown',e=>{
-      if(!studying()||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
+      if(!studying()||managing()||filters.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
       if(e.key==='Tab'&&!dialog.hasAttribute('data-tools'))tools(true);
       if(!extra.hidden)return;
       if(e.key==='Enter'&&stageCards.contains(e.target)){e.preventDefault();tools(!dialog.hasAttribute('data-tools'));return;}
@@ -515,13 +675,17 @@
     };
     $('[data-close-deck]').onclick=()=>dialog.close();
     $('[data-float]').onclick=preview;
-    $('[data-again]').onclick=deal;
+    $('[data-again]').onclick=()=>{
+      if(motion||drag)return;
+      deal(studying());
+      if(deck.length)notice(order.value==='walk'?'已重新抽取':'已刷新');
+    };
     $('[data-list]').onclick=()=>showList(true);
     $('[data-cards]').onclick=()=>openCard(at);
     // Use the same tap threshold on the blank paper outside the rail.
     let marginTap=null;
     shell.addEventListener('pointerdown',e=>{
-      marginTap=e.target===shell&&e.button===0&&e.isPrimary&&studying()&&!motion?e:null;
+      marginTap=e.target===shell&&e.button===0&&e.isPrimary&&studying()&&!managing()&&!motion?e:null;
     });
     shell.addEventListener('pointermove',e=>{
       if(marginTap&&Math.hypot(e.clientX-marginTap.clientX,e.clientY-marginTap.clientY)>=7)marginTap=null;
@@ -538,26 +702,34 @@
     shell.addEventListener('pointerdown',dismissPreview,true);
     shell.addEventListener('keydown',e=>{if(e.key!=='Tab')dismissPreview();},true);
     function preview(){
-      if(motion||drag||!active())return;
-      notice();tools(false);const s=active();
-      resume=s.height?s.scroll.scrollTop/s.height:null;
-      openPreview(s.card.rows,{kind:'memory',label:'背经',ariaLabel:'背经经文浮窗',portal:dialog,focus:true,
+      if(motion||drag||managing())return;
+      const s=active(),card=s?.card||selected;
+      if(!card)return;
+      notice();
+      if(s)tools(false);
+      listReturn=s?null:{id:card.id,top:list.scrollTop};
+      resume=s?.height?s.scroll.scrollTop/s.height:null;
+      openPreview(card.rows,{kind:'memory',label:'背经',ariaLabel:'背经经文浮窗',portal:dialog,focus:true,
         onJump:row=>{closePreview('jump');dialog.close();read(row);},
         onClose(reason){
           if(reason==='pin'){dialog.close();offerReturn(current());}
-          else if(dialog.open)focus(s.scroll);
+          else if(dialog.open)focus(s?s.scroll:rowAt(at));
         }});
     }
     dialog.addEventListener('close',()=>{
       if(dialog.open)return;
-      hideExtra();dismissPreview();clearSlides();previews.disconnect();list.replaceChildren();filters.close();notice();
+      cancelHold();leaveManage();hideExtra();dismissPreview();clearSlides();list.replaceChildren();filters.close();notice();
       if(!document.activeElement?.closest('.compare-slip'))focus(stage);
     });
     function enter(fresh){
       forget();window.PaperImmersion?.hideChrome();
-      if(fresh){session=scope();filters.reset();}
+      if(fresh){session=scope();filters.reset();listReturn=null;}
       dialog.showModal();
-      if(fresh)deal();else openCard(at,true);
+      if(fresh)deal();
+      else if(listReturn){
+        at=Math.max(0,deck.findIndex(c=>c.id===listReturn.id));
+        showList(true);list.scrollTop=listReturn.top;
+      }else openCard(at,true);
     }
     back.onclick=()=>{if(anchor&&session===scope())enter(false);else forget();};
     more.querySelector('button').onclick=()=>{more.close();enter(true);};
@@ -567,7 +739,7 @@
       more.style.bottom=Math.max(8,innerHeight-rect.top+6)+'px';more.showModal();
     }
     window.addEventListener('paper-note-scope-changed',()=>{
-      more.close();dialog.close();forget();clearSlides();session=null;deck=[];notice();
+      cancelHold();leaveManage();more.close();dialog.close();forget();clearSlides();session=null;deck=[];notice();
     });
     return {accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
       moved(loc){if(anchor&&position(loc)!==anchor)forget();}};
