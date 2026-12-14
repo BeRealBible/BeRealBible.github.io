@@ -158,6 +158,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       assert.equal(await tapped.count(),0);assert.equal(await fill(savedInk.first()),'rgb(245, 217, 154)');
       assert.equal(await fill(selectedInk.first()),'none');assert.equal(await lines.count(),0);
       assert.deepEqual(await inkStyle(picked.first()),tapStyle);
+      assert.equal(await bar.locator('[data-highlight]').innerText(),'取消');
       await bar.locator('[data-highlight]').click();await bar.waitFor({state:'detached'});assert.equal(await savedInk.count(),0);
       await mark('1:31',9,true);await bar.waitFor({timeout:4000});
       assert.equal(await fill(selectedInk.first()),'none');assert.equal(await lines.count(),0);
@@ -165,9 +166,20 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       assert.equal(await $('#book-picker-opening [data-opening=float] svg path').getAttribute('d'),floatIcon);
       assert.equal(await $('.rh-float svg path').first().getAttribute('d'),floatIcon);
       assert.equal(await bar.locator('[data-highlight] [data-pen-glow]').count(),1);
+      assert.deepEqual(await bar.locator(':scope > button').allTextContents(),
+        ['复制','搜索','高亮','浮窗','背经',...(await bar.locator('[data-note]').count()?['笔记','资料']:['问答']),'退出']);
+      assert.ok(await bar.evaluate(el=>{
+        const color=getComputedStyle(el.querySelector('[data-copy]')).color;
+        const card=el.querySelector('[data-memorize]');
+        return getComputedStyle(card.querySelector('[data-action-caption]')).color===color&&getComputedStyle(card.querySelector('svg')).stroke===color;
+      }),'主书背经不使用单独的强调色');
       if(mobile)await compactToolbar({near:true});
       await mark('1:29',9);await mark('1:28',9);
-      assert.ok(!await bar.locator('[data-memorize]').isVisible(),'不能只取不连续选区的第一段加入背经');
+      assert.ok(await bar.locator('[data-memorize]').isDisabled(),'不能只取不连续选区的第一段加入背经');
+      assert.ok(await bar.locator('[data-memorize]').evaluate(b=>{
+        const ink=getComputedStyle(b.querySelector('svg')).stroke;
+        return b.offsetWidth>0&&ink===getComputedStyle(b.lastElementChild).color&&ink==='rgb(102, 102, 102)';
+      }),'禁用时图标和文字一同置灰，按钮不移位');
       await bar.locator('[data-float]').click({timeout:4500});await float.waitFor();
       assert.deepEqual(await float.locator('[data-cited]').evaluateAll(rows=>rows.map(row=>row.dataset.ref)),['1:28','1:29']);
       await oneLine(float);
@@ -181,7 +193,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       await turn(true,10);await bar.waitFor();assert.equal(await bar.getAttribute('data-pages'),'1');
       if(mobile)await compactToolbar();
       await mark('2:1',10);assert.equal(await bar.getAttribute('data-pages'),'2');
-      assert.ok(!await bar.locator('[data-memorize]').isVisible(),'跨章不提供背经操作');
+      assert.ok(await bar.locator('[data-memorize]').isDisabled(),'跨章禁用背经操作');
       await page.evaluate(()=>document.getElementById('zoom-in').click());
       await fit();assert.equal(await bar.getAttribute('data-pages'),'2');
       await turn(false,8);assert.equal(await $('.paper-ink-mark--selected').count(),1);

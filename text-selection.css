@@ -34,6 +34,21 @@
 }
 .paper-selection-tools:is([data-compact],[data-docked],[data-floating])>button{flex:1 1 auto;min-width:0;transition-property:none}
 .paper-selection-tools[data-compact]>button{width:40px;height:44px}
+/* Main book and scripture windows share the same two-line action keys.
+   Restrict this to the toolbar itself, not its search form or engine picker. */
+.paper-selection-tools[role=toolbar]:not([data-search-open])>button:not([hidden]){
+  display:grid;grid-template-rows:16px 10px;justify-content:center;align-content:center;gap:1px;
+  color:var(--action-ink,#625747);font:500 10px/1 var(--ui,system-ui,sans-serif)
+}
+.paper-selection-tools[role=toolbar]:not([data-search-open])>button:not([hidden]) svg{max-height:16px}
+.paper-selection-tools[role=toolbar]:not([data-search-open])>button[data-memorize] svg{width:16px;height:16px}
+.paper-selection-tools[role=toolbar][data-compact]:not([data-search-open])>button:not([hidden]){
+  grid-template-rows:18px 11px;gap:3px;font-size:11px
+}
+.paper-selection-tools [data-action-caption]{pointer-events:none;white-space:nowrap;letter-spacing:0;color:inherit}
+.paper-selection-tools>button:hover:not(:disabled),.paper-selection-tools>button:focus-visible{--action-ink:#372d21}
+.paper-selection-tools>button[aria-pressed=true]{--action-ink:#71571c}
+.paper-selection-tools>button:disabled{--action-ink:#666}
 .paper-copy-field{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .paper-copy-field.manual{position:static;flex:1 1 100%;width:112px;min-width:0;height:55px;margin:3px;opacity:1;pointer-events:auto;font:11px/1.45 var(--serif,serif);user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
 /* Ask in-place, at readable screen size even when the page is zoomed out. */
@@ -90,6 +105,8 @@ html[data-phone-finder] .paper-engine-menu button{min-height:36px;color:#60472f;
 html[data-phone-finder] .paper-engine-menu button[aria-checked=true]{background:#ddcaa766;color:#893d2b}
 @media(prefers-reduced-transparency:reduce){.paper-selection-tools{background:#fbf4df;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(forced-colors:active){
+  .paper-selection-tools>button:not(:disabled){--action-ink:ButtonText}
+  .paper-selection-tools>button:disabled{--action-ink:GrayText}
   .paper-ink-mark--saved>rect{fill:Highlight}
   .paper svg text[data-paper-emphasis]{fill:LinkText!important;stroke:LinkText}
   .paper-selection-tools{background:Canvas;color:CanvasText;border-color:CanvasText}.paper-selection-tools button{color:ButtonText}.paper-selection-tools [data-pen-glow]{stroke:currentColor}

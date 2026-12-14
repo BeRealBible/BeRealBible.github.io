@@ -102,6 +102,17 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         const hasNotes=await task(act,'note').count()===1;
         assert.deepEqual(await tools(act).locator('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),
           ['复制','网页搜索','高亮','另开对照','加入背经卡片',...(hasNotes?['写笔记','查看资料']:['经文问答']),'退出']);
+        assert.deepEqual(await tools(act).locator(':scope > button').allTextContents(),
+          ['复制','搜索','高亮','对照','背经',...(hasNotes?['笔记','资料']:['问答']),'退出']);
+        assert.ok(await tools(act).evaluate(bar=>{
+          const ink=b=>[getComputedStyle(b.querySelector('svg')).stroke,getComputedStyle(b.querySelector('[data-action-caption]')).color];
+          const [glyph,text]=ink(bar.querySelector('[data-memorize]'));
+          return ink(bar.querySelector('[data-copy]')).every(c=>c===glyph&&c===text)&&
+            [...bar.querySelectorAll(':scope > button')].every(b=>{
+              const icon=b.querySelector('svg').getBoundingClientRect(),caption=b.lastElementChild.getBoundingClientRect(),r=b.getBoundingClientRect();
+              return caption.height>0&&caption.top>=icon.bottom-.5&&caption.bottom<=r.bottom+.5&&caption.width<=r.width+.5;
+            });
+        }),'浮窗每个图标下都有短标签，背经与复制的图标、文字同色');
         assert.ok(await tools(act).locator(':scope > button').evaluateAll(nodes=>
           nodes.every(n=>n.getBoundingClientRect().top===nodes[0].getBoundingClientRect().top)));
         assert.deepEqual(await position(),main);
@@ -124,6 +135,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.deepEqual(await paint(verse(act,'7:56')),savedTap);
         assert.equal(await act.locator('[data-focused-verse]').count(),0);
         assert.equal(await task(act,'highlight').getAttribute('aria-label'),'取消高亮');
+        assert.equal(await task(act,'highlight').innerText(),'取消');
         await task(act,'highlight').click();
         assert.equal(await verse(act,'7:56').getAttribute('data-saved-verse'),null);
         assert.ok((await actMarks()).every(parts=>parts.length&&parts.every(x=>x==='0')));
@@ -149,7 +161,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.equal(await tools(gen).count(),1,'chapter rolling must retain the toolbar');
         await input(gen,'2:1');
         assert.deepEqual(await selected(gen).then(v=>v.sort()),['1:30','1:31','2:1']);
-        assert.ok(!await task(gen,'memorize').isVisible(),'跨章不提供加入背经卡片');
+        assert.ok(await task(gen,'memorize').isVisible()&&await task(gen,'memorize').isDisabled(),'跨章禁用加入背经卡片');
         await page.evaluate(()=>document.getElementById('zoom-in').click());
         assert.deepEqual((await selected(gen)).sort(),['1:30','1:31','2:1']);
         await task(gen,'copy').click();await tools(gen).waitFor({state:'detached'});

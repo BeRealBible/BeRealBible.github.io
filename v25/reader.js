@@ -1040,7 +1040,8 @@
   const openStudy=study&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus));
   const hasStudy=study&&((locations,chapters)=>study.hasAny(studyObjects(locations,chapters)));
   const onWriteNote=study?.notesEnabled&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus,'write'));
-  const memory=window.V25MemoryCards?.mount({stage,paper,scripture,
+  const memory=(window.V25MemoryWeb||window.V25MemoryCards)?.mount({stage,paper,scripture,
+    openSettings:()=>study?.openSettings(),
     openPreview:(locs,options)=>compare.openPreview(locs,options),
     closePreview:reason=>compare.preview.close(reason),
     read:({page,code,ref})=>jump(page,null,null,{bookCode:code,ref,search:true,fromMemory:true}),

@@ -65,7 +65,7 @@
       const pen=bar.querySelector('[data-highlight]'),saved=!!picked.size&&!hasChapter&&!!reader&&[...picked.values()].every(checked);
       pen.disabled=!reader||hasChapter;pen.setAttribute('aria-pressed',String(saved));
       for(const action of ['copy','search','float'])bar.querySelector('[data-'+action+']').disabled=hasChapter;
-      if(memory)bar.querySelector('[data-memorize]').hidden=hasChapter||!memory.accepts(locs());
+      if(memory)bar.querySelector('[data-memorize]').disabled=hasChapter||!memory.accepts(locs());
       if(onStudy)tools.setStudyAvailable(bar.querySelector('[data-study]'),hasStudy(locs(),chapterObjects()));
       if(onWriteNote)bar.querySelector('[data-note]').disabled=!picked.size;
       tools.actionLabel(pen,saved?'取消高亮':'高亮');

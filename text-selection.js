@@ -284,7 +284,13 @@
     const width=size(win.screen?.availWidth,860,48),height=size(win.screen?.availHeight,740,72);
     return `${safe},popup=yes,width=${width},height=${height}`;
   }
-  function actionLabel(button,text){button.setAttribute('aria-label',text);button.setAttribute('title',text);}
+  const captions={'网页搜索':'搜索','在浮窗阅读':'浮窗','另开对照':'对照','加入背经卡片':'背经',
+    '写笔记':'笔记','查看资料':'资料','经文问答':'问答','取消高亮':'取消'};
+  function actionLabel(button,text){
+    button.setAttribute('aria-label',text);button.setAttribute('title',text);
+    const caption=button.querySelector?.('[data-action-caption]');
+    if(caption)caption.textContent=captions[text]||text;
+  }
   function setStudyAvailable(button,available){
     button.disabled=!available;
     const label=button.getAttribute?.('aria-label')||'经文问答';
@@ -304,11 +310,13 @@
     ];
     for(const [name,key,d,glow] of items){
       if(!actions[key])continue;
-      const b=doc.createElement('button');b.type='button';actionLabel(b,name);b.setAttribute('data-'+key,'');
+      const b=doc.createElement('button');b.type='button';b.setAttribute('data-'+key,'');
       const icon=doc.createElementNS(SVG,'svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('focusable','false');
       const line=doc.createElementNS(SVG,'path');line.setAttribute('d',d);icon.appendChild(line);b.appendChild(icon);
       if(glow){const light=doc.createElementNS(SVG,'path');light.setAttribute('d',glow);light.setAttribute('data-pen-glow','');icon.appendChild(light);}
-      if(key==='memorize'){b.hidden=true;b.append('背经');}
+      const caption=doc.createElement('span');caption.setAttribute('data-action-caption','');caption.setAttribute('aria-hidden','true');
+      b.appendChild(caption);actionLabel(b,name);
+      if(key==='memorize')b.disabled=true;
       if(key==='search')b.setAttribute('aria-expanded','false');
       b.addEventListener('click',actions[key]);bar.appendChild(b);
     }
@@ -818,7 +826,7 @@
       for(const key of ['copy','search','float','highlight']){
         const action=bar.querySelector('[data-'+key+']');if(action)action.disabled=!verseOnly;
       }
-      if(memory)bar.querySelector('[data-memorize]').hidden=!verseOnly||!memory.accepts(pickedLocations());
+      if(memory)bar.querySelector('[data-memorize]').disabled=!verseOnly||!memory.accepts(pickedLocations());
       if(onStudy)setStudyAvailable(bar.querySelector('[data-study]'),!!size&&hasStudy(pickedLocations(),[...active.chapters.values()]));
       if(onWriteNote)bar.querySelector('[data-note]').disabled=!size;
       if(crossPage){
