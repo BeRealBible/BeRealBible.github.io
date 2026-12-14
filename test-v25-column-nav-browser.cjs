@@ -32,21 +32,25 @@ async function run(browser,width,height){
       const n=+el.dataset.spread;
       return [0,1,2,3].map(id=>{
         const i=n+(id>>1),side=(id>>1)*480;
-        const ink=PaperPage.commands(BIBLE_DATA.pages[i],i,BIBLE_DATA.books).filter(c=>
+        const words=PaperPage.commands(BIBLE_DATA.pages[i],i,BIBLE_DATA.books);
+        const folio=words.filter(c=>c.physicalInk&&!c.hideHatch&&c.role==='other'&&
+          c.y<55&&c.h>=5&&/^\d+$/.test(c.text));
+        const ink=words.filter(c=>
           c.physicalInk&&!c.hideHatch&&['body','verse','heading','chapter'].includes(c.role)&&((c.x+c.w/2<240)?0:1)===(id&1));
         const body=ink.filter(c=>c.role==='body');if(!body.length)return null;
         const bounds={left:Math.min(...ink.map(c=>c.x))+side,right:Math.max(...ink.map(c=>c.x+c.w))+side,
           top:Math.min(...ink.map(c=>c.y)),bottom:Math.max(...ink.map(c=>c.y+c.h))};
         // Measure the physical ink, not a guessed device-wide swipe constant.
         const first=body.toSorted((a,b)=>a.y-b.y)[0],last=body.toSorted((a,b)=>(b.y+b.h)-(a.y+a.h))[0];
+        bounds.folio=Math.min(...folio.map(c=>c.y));
         bounds.first=first.y;bounds.last=last.y+last.h;
         bounds.firstMinHalf=first.h/2;bounds.lastMinHalf=last.h/2;
         return bounds;
       });
     });
     const cdp=await ctx.newCDPSession(page),send=(type,touchPoints=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
-    const drag=async(dx,dy)=>{
-      const a={x:width/2,y:height/2};
+    const drag=async(dx,dy,startY=height/2)=>{
+      const a={x:width/2,y:startY};
       await send('touchStart',[a]);
       for(const t of [.25,.55,1])await send('touchMove',[{x:a.x+dx*t,y:a.y+dy*t}]);
       await send('touchEnd');
@@ -108,7 +112,11 @@ async function run(browser,width,height){
       const p=await pos();assert.equal(p.spread,spread);near(p.s,initial.s,.0002);
       const x=p.x+(lane.left+lane.right)/2*p.s;
       assert.ok(x>width*.27&&x<width*.75,'the requested column is centred in the reading area');
-      if(direction>0)assert.ok(p.y+lane.first*p.s>=0&&p.y+lane.first*p.s<height*.3,'landed at the printed beginning');
+      if(direction>0){
+        assert.ok(p.y+lane.first*p.s>=0&&p.y+lane.first*p.s<height*.3,'landed at the printed beginning');
+        const header=p.y+lane.folio*p.s;
+        assert.ok(header>=0&&header<height*.1,'show the actual running head before the first printed line: '+header);
+      }
       else assert.ok(p.y+lane.last*p.s<=height+.5&&p.y+lane.last*p.s>height*.65,'landed at the printed end');
     };
     await offered('去下一栏');await nav.tap();await landed(b,1,initial.spread);
@@ -127,6 +135,11 @@ async function run(browser,width,height){
     await drag(0,220);
     assert.equal(await shelf(),'visible');near((await pos()).y,18);
     await hideShelf();
+    // Starting a vertical reading stroke on the last few paper pixels
+    // must not invoke the rim curl while zoomed into the text.
+    await drag(0,125,18+6*initial.s);
+    assert.equal(await stage.getAttribute('data-last-gesture'),'column-end','a top edge stroke is not a drag turn');
+    await offered('回上一栏');await hideShelf();
 
     // Walk through the second and third columns using actual gestures. At
     // the outer right the same button takes you to the next spread only.
@@ -139,6 +152,10 @@ async function run(browser,width,height){
     await drag(0,-84);await offered('翻下一页');
     assert.equal(await shelf(),'visible');near((await pos()).y,(await pos()).foot);
     assert.equal((await pos()).spread,initial.spread,'a boundary stroke by itself does not turn the page');
+    await hideShelf();
+    await drag(0,-125,(await pos()).y+698*initial.s);
+    assert.equal(await stage.getAttribute('data-last-gesture'),'column-end','a footer stroke is not a drag turn');
+    await offered('翻下一页');assert.equal((await pos()).spread,initial.spread);
     await nav.tap();const ahead=initial.spread+2;
     const newer=await lanes();await landed(newer.find(Boolean),1,ahead);
     await drag(0,45);await offered('翻上一页');

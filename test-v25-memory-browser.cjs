@@ -536,6 +536,27 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await $(menu+' [data-limit][aria-checked=true]').getAttribute('data-limit'),'10');
         await choose(0);assert.equal(await $('.mc-item').count(),7);
         await tool('close-deck');
+        // Cross-column and cross-page continuations use one column edge.
+        // Poetry, by contrast, must retain its original hanging indent.
+        const samples=[{code:'2CO',ref:'5:19',count:0},{code:'GEN',ref:'3:6',count:0},{code:'PSA',ref:'19:10',count:0}];
+        await page.evaluate(({dataKey,samples})=>localStorage.setItem(dataKey,JSON.stringify(samples)),{dataKey,samples});
+        await open();await openRow(0);
+        const sheets=$('.mw-leaf .mw-scroll svg');
+        await sheets.nth(2).waitFor({state:'attached'});
+        const offsets=await sheets.evaluateAll(svgs=>{
+          const x=start=>{
+            const line=svgs.flatMap(s=>[...s.querySelectorAll('g[data-line]')])
+              .find(l=>l.querySelector('.mc-red')&&l.textContent.startsWith(start));
+            const svg=line.ownerSVGElement,t=line.querySelector('text:not([visibility=hidden])');
+            return (t.getBoundingClientRect().left-svg.getBoundingClientRect().left)/svg.getScreenCTM().a;
+          };
+          return {column:x('在基督里')-x('们的过犯'),page:x('是可喜爱')-x('果子来吃'),poetry:x('金可羡慕')-x('比蜜甘甜')};
+        });
+        assert.ok(Math.abs(offsets.column)<2,'林后 5:19 跨栏行首错位：'+offsets.column);
+        assert.ok(Math.abs(offsets.page)<2,'创 3:6 跨页行首错位：'+offsets.page);
+        assert.ok(offsets.poetry>9&&offsets.poetry<15,'诗 19:10 的诗行缩进不应被抹平：'+offsets.poetry);
+        console.log('PASS 跨栏、跨页与诗行缩进（原纸单位）',offsets);
+        await shot('ink');await tool('close-deck');
         assert.deepEqual(errors,[]);
         console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、换一组菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}

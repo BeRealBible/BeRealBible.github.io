@@ -181,8 +181,10 @@
       $('sync').disabled=busy||!!allFlight;
       if(!session&&email)$('resend').disabled=busy||Date.now()<resendAt;
     }
-    function saveSession(s,linked,stamp){
-      const generation=epoch===stamp&&s.refresh===session?.refresh?(vault.read()?.generation||nonce()):nonce();
+    function saveSession(s,linked,stamp,{renewed=false}={}){
+      // A successful renewal consumes a generation even if the returned
+      // value is unchanged. Saving consent alone does not renew a session.
+      const generation=!renewed&&epoch===stamp&&s.refresh===session?.refresh?(vault.read()?.generation||nonce()):nonce();
       try{vault.put({session:s,enabled:linked,epoch:stamp,generation});}
       catch{throw Error('此浏览器无法保存登录会话，请允许网站存储后重试。');}
       const switched=epoch!==stamp||session?.id!==s.id;
@@ -237,26 +239,28 @@
         refreshing=vault.lock(async()=>{
           const fenced=vault.shared&&win.navigator?.locks;
           const previous=fenced?await rotationFence(win,vault.key):null;
-          for(let n=0;previous?.epoch===stamp&&previous.used===(vault.read()?.generation||stamp);n++){
-            if(n===30)throw Error('正在接收另一阅读页的登录状态，请稍后重试。');
+          for(let n=0;;n++){
+            if(!reconcile()||epoch!==stamp||!session||reauth)throw Error('登录已切换或失效，请重试。');
+            if(session.expiry>Date.now()/1000+60)return session.access;
+            if(previous?.epoch!==stamp||previous.used!==(vault.read()?.generation||stamp))break;
+            if(n===30)throw Error('本机尚未取得更新后的登录状态。请重新打开网页再同步；若仍提示，请用原邮箱重新登录。不要清除网站数据。');
             await new Promise(resolve=>win.setTimeout(resolve,40));
           }
-          if(!reconcile()||epoch!==stamp||!session||reauth)throw Error('登录已切换或失效，请重试。');
-          if(session.expiry>Date.now()/1000+60)return session.access;
           const prior=session,used=vault.read()?.generation||stamp;
+          const superseded=()=>session.refresh!==prior.refresh||(vault.read()?.generation||stamp)!==used;
           try{
             const next=await client.refresh(prior);
             if(!reconcile()||epoch!==stamp||next.id!==prior.id)throw Error('登录已切换，请重试。');
             // If LockManager is unavailable, a neighboring tab may already
             // have saved the rotated token. Never replace its newer record.
-            if(session.refresh!==prior.refresh)return session.access;
-            saveSession(next,enabled,stamp);
+            if(superseded())return session.access;
+            saveSession(next,enabled,stamp,{renewed:true});
             if(fenced)await rotationFence(win,vault.key,{epoch:stamp,used});
             return next.access;
           }catch(e){
             if([400,401,403].includes(e.status)){
               if(!reconcile()||epoch!==stamp)throw Error('登录已切换，请重试。');
-              if(session.refresh!==prior.refresh)return session.access;
+              if(superseded())return session.access;
               reauth=true;throw Error('登录已失效。请退出后重新验证，未同步记录会留在本机。');
             }
             throw e;
@@ -278,6 +282,7 @@
         if(!reconcile()||session?.id!==id||profile!==target||epoch!==stamp)return;
         target.receive(result,pending,activating);
         lastSync=Date.now();notice=volatile?'浏览器存储受限；离线时的修改可能无法保留。':'已同步 · '+new Date(lastSync).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+        return true;
       })().catch(e=>{notice=e.status===401||e.status===403?'同步未授权，请确认登录和后台配置。':e.message;throw Error(notice);})
         .finally(()=>{flight=null;if(profile===target&&enabled&&!reauth&&Object.keys(target.changes().pending).length)schedule(10000);render();});
       return flight;
@@ -316,13 +321,19 @@
       if(win.navigator.onLine===false){status('离线，未同步。联网后请重试。');return;}
       const tasks=[['笔记',async()=>{if(await notesSync?.()!==true)throw Error('笔记尚未就绪');}],
         ['设置',async()=>{if(await win.V25Preferences?.sync()!==true)throw Error('设置尚未就绪');}]];
-      if(enabled)tasks.push(['阅读记录',()=>sync()]);
+      if(enabled)tasks.push(['阅读记录',async()=>{if(await sync()!==true)throw Error('阅读记录尚未确认');}]);
       status('正在同步…');
       tasks.splice(2,0,['背经卡片',async()=>{if(await win.V25MemorySync?.sync()!==true)throw Error('背经卡片尚未就绪');}]);
-      const work=Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));allFlight=work;render();
+      // Validate the common session first. A failed renewal is one login
+      // issue, not an independent failure of each collection.
+      const work=token().then(()=>{
+        if(!reconcile()||epoch!==stamp||!session)throw Error('登录账号已切换，请重试。');
+        return Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));
+      });allFlight=work;render();
       try{const results=await work,errors=results.flatMap((r,i)=>r.status==='rejected'?[tasks[i][0]+'（'+r.reason.message+'）']:[]);
         status(errors.length?'未全部同步：'+errors.join('、')+'。':'已同步：'+tasks.map(([k])=>k).join('、')+'。');
-      }finally{if(allFlight===work)allFlight=null;render();}
+      }catch(e){status('未同步：'+e.message);}
+      finally{if(allFlight===work)allFlight=null;render();}
     }
     $('open').addEventListener('click',openDialog);
     $('close').addEventListener('click',()=>dialog.close());

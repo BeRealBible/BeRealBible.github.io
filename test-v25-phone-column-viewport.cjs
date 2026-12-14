@@ -26,7 +26,9 @@ async function run(browser) {
    const fx=svg.getScreenCTM(),inks=Array.from(svg.querySelectorAll('text[data-clip]')).filter(t=>['body','chapter','heading','verse'].includes(t.dataset.role)).map(t=>{const [l,r,h,b]=t.dataset.clip.split(' ').map(Number);return {l,r,h,b,body:t.dataset.role==='body',ref:t.dataset.ref};}).filter(d=>(d.l+d.r<480?0:1)===(id%2));
    const min=(k,a=inks)=>Math.min(...a.map(v=>v[k])),max=(k,a=inks)=>Math.max(...a.map(v=>v[k])),body=inks.filter(i=>i.body);
    const L=min('l')*fx.a+fx.e,R=max('r')*fx.a+fx.e,T=min('h')*fx.d+fx.f,B=max('b',body)*fx.d+fx.f,VP=visualViewport;
-   return {n,s:+e.dataset.scale,x:+e.dataset.x,y:+e.dataset.y,L,R,T,B,last:body.reduce((a,b)=>a.b>b.b?a:b).ref,has34:body.some(i=>i.ref==='12:34'),vl:VP.offsetLeft,vt:VP.offsetTop,vw:VP.width,vh:VP.height,vs:VP.scale,layoutH:e.clientHeight,layoutW:e.clientWidth};
+   const folios=Array.from(svg.querySelectorAll('text[data-clip][data-role=other]')).filter(t=>/^\d+$/.test(t.textContent)).map(t=>t.dataset.clip.split(' ').map(Number)).filter(([l,r,h,b])=>h<55&&b-h>=5);
+   const folio=Math.min(...folios.map(t=>t[2]))*fx.d+fx.f;
+   return {n,s:+e.dataset.scale,x:+e.dataset.x,y:+e.dataset.y,L,R,T,B,folio,last:body.reduce((a,b)=>a.b>b.b?a:b).ref,has34:body.some(i=>i.ref==='12:34'),vl:VP.offsetLeft,vt:VP.offsetTop,vw:VP.width,vh:VP.height,vs:VP.scale,layoutH:e.clientHeight,layoutW:e.clientWidth};
   },id);
   const touch=(type,pts=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
   async function stroke(dx,dy){
@@ -74,7 +76,8 @@ async function run(browser) {
   assert.equal(await nav.innerText(),'翻下一页');
   await nav.tap();await p.waitForFunction(n=>+document.querySelector('#stage').dataset.spread===n+2,a.n);
   const landed=await snap(0);near(landed.s,a.s,.002,'page turn retained paper scale');
-  assert.ok(landed.T>=landed.vt-1&&landed.T<=landed.vt+30,'next printed lane begins near the actual visual top: '+JSON.stringify(landed));
+  assert.ok(landed.folio>=landed.vt-1&&landed.folio<=landed.vt+30,'printed page number near actual visual top: '+JSON.stringify(landed));
+  assert.ok(landed.T>landed.folio&&landed.T<=landed.vt+landed.vh*.2,'first line visible below running head: '+JSON.stringify(landed));
   const centre=(landed.L+landed.R)/2-landed.vl;assert.ok(centre>=landed.vw*.4&&centre<=landed.vw*.72,'next lane horizontally aligned with actual viewport: '+centre+'/'+landed.vw);
   // Choose the next lane without reloading, after browser UI and native zoom changed.
   const fitLane=async id=>{let f=await snap(id);

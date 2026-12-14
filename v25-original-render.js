@@ -441,9 +441,19 @@
   // without changing the page model or rebuilding words from OCR.
   function excerptInk(i){
     const v=model(i);if(!v)return null;
+    // Iterate visible ink only: an erased mark in the margin can widen a
+    // whole column (2 Cor 5). Indexed lookups must still see the physical
+    // neighbours: compacting the array changes which punctuation belongs
+    // to a verse, and would invalidate rowFor and correction slot IDs.
+    const words=v.words.slice();
+    words[Symbol.iterator]=function* visibleInk(){
+      for(const c of v.words){
+        if(!c.hideHatch||v.extraText.get(c.index)?.length||v.extraAfter.get(c.index)?.length)yield c;
+      }
+    };
     const rows=root.V25LiveRows.infer(v.p[3],v.tags);
     const print=c=>text(c,i);
-    return {words:v.words,rows,fit:v.f,slot:c=>
+    return {words,rows,fit:v.f,slot:c=>
       (v.extraText.get(c.index)||none).map(print).join('')+print(c)+
       (v.extraAfter.get(c.index)||none).map(print).join('')};
   }

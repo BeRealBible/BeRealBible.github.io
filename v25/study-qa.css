@@ -16,7 +16,7 @@
 .study-material__header{position:sticky;top:0;z-index:2;background:#fbf5e8}
 .study-material__bar{display:flex;border-bottom:1px solid #cdbb9d85}
 .study-material__tabs{display:flex;flex:1;gap:.22em}
-.study-material__tab{min-height:30px;min-width:58px;padding:2px .72em 1px;border:0;border-bottom:2px solid transparent;background:transparent;color:#705845;font:inherit;line-height:1.25;cursor:pointer}
+.study-material__tab{min-height:30px;min-width:0;white-space:nowrap;padding:2px clamp(5px,.65em,12px) 1px;border:0;border-bottom:2px solid transparent;background:transparent;color:#705845;font:inherit;line-height:1.25;cursor:pointer}
 .study-material__tab[aria-selected=true]{border-bottom-color:#895c44;color:#4b2e21;font-weight:650}
 .study-material__tab:focus-visible,.study-notes__link:focus-visible{outline:2px solid #8e644b;outline-offset:-2px}
 .study-material__panel[hidden],.study-notes__editor[hidden],.study-notes__list[hidden],.study-notes__view[hidden]{display:none}

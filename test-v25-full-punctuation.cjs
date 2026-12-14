@@ -40,6 +40,15 @@ if(process.argv.includes('--all')){
     });
     assert.deepEqual(gate.signature(n,d.get(n)[3],frames,rawCounts),symbols.pages[pageIndex++],'reviewed symbol shape/position changed on PDF '+n);
     assert.equal(texts.length,count,'effective slot count p'+n);assert.equal(sha(JSON.stringify(texts)),hash,'effective SVG changed p'+n);
+    // Excerpts skip erased ink, but direct neighbours retain physical IDs.
+    const raw=g.commands(p,n,d.books);
+    if(raw.some(c=>c.hideHatch)){
+      const {words,slot}=g.excerptInk(n);
+      assert.equal(words.length,raw.length);
+      assert.ok(raw.every((c,i)=>words[i]===c&&c.index===i),'physical indices shifted p'+n);
+      const ink=Array.from(words,slot).join('');
+      assert.equal(sha(ink),sha(nodes.map(m=>m[0]).join('')),'excerpt differs from visible printed ink p'+n);
+    }
     painted=[];g.paint({getContext:()=>ctx},p,n,d.books,1);assert.deepEqual(texts,painted,'effective Canvas changed p'+n);
   }
   assert.deepEqual(rawCounts,symbols.rawNonHan,'OCR source character inventory changed; reaudit instead of blindly replacing');

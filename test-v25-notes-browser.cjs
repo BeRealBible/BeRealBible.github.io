@@ -665,7 +665,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await desk.page.waitForFunction(()=>window.copiedNoteRich);
     const {'text/plain':copied,'text/html':html}=await desk.page.evaluate(()=>window.copiedNoteRich);
     assert.ok(copied.startsWith(literal.replace('**信心**','信心')+'\n\n'),'copy preserves the whole note above quotations');
-    const expectedPsalm=await desk.page.evaluate(()=>[...BIBLE_SOURCE.books.find(b=>b.code==='PSA').chapters[0].verses.map(([,text])=>text).join('')].slice(0,49).join('')+'…');
+    const expectedPsalm=await desk.page.evaluate(()=>[...BIBLE_SOURCE.books.find(b=>b.code==='PSA').chapters[0].verses.map(([,text])=>text).join('')].slice(0,99).join('')+'…');
     assert.equal(copied.match(/诗篇 1章\n> ([^\n]+)/u)?.[1],expectedPsalm);
     const shortVerse=await desk.page.evaluate(()=>BIBLE_SOURCE.books.find(b=>b.code==='PSA').chapters[22].verses[0][1]);
     assert.equal(copied.match(/诗篇 23:1\n> ([^\n]+)/u)?.[1],shortVerse);

@@ -151,6 +151,7 @@ async function run(browser,width){
     assert.equal(await dialog.count(),0);
     await press(body('3:1'));
     assert.ok(await studyTool.isEnabled(),'one related object enables a mixed selection');
+    await page.waitForTimeout(450); // Two independent selections, not the 335 ms toolbar double tap.
     await press(body('3:1'));
     assert.ok(await studyTool.isDisabled(),'removing the only associated object disables again');
     await mainBar.locator('[data-exit]').click();
@@ -213,6 +214,9 @@ async function run(browser,width){
     assert.equal(await verseTag('2SA.3:1').getAttribute('data-selected-verse'),'');
     assert.ok(await citation.locator('.paper-selection-tools [data-study]').isEnabled());
     await previewText.press('Escape');
+    assert.ok(await citation.isVisible(),'first Escape clears the selection without closing the reference');
+    assert.ok(!await citation.locator('.paper-selection-tools').isVisible());
+    await previewText.press('Escape');
     await citation.waitFor({state:'hidden'});
     assert.ok(await dialog.isVisible());
     assert.equal(await firstRef.getAttribute('aria-expanded'),'false');
@@ -265,6 +269,7 @@ async function run(browser,width){
     const selectedChapterCount=await $('#stage .paper-ink-mark--selected').count();
     await press(caption('4:1'));
     assert.equal(await $('#stage .paper-ink-mark--selected').count(),selectedChapterCount,'tapping a section caption does not add a second chapter');
+    await page.waitForTimeout(450); // Caption and chapter number can be within the mobile double-tap radius.
     await press(chapter(4));
     await open();
     const multi=await ids();assert.equal(new Set(multi).size,multi.length);

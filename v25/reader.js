@@ -702,16 +702,22 @@
     const columns=[];
     for(let side=0;side<2;side++){
       const groups=Array.from({length:2},()=>({left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity,words:[]}));
+      const header=[];
       for(const c of Page.commands?.(D.pages[spread+side],spread+side,D.books)||[]){
-        if(!c.physicalInk||c.hideHatch||!['body','verse','heading','chapter'].includes(c.role)||
-          ![c.x,c.y,c.w,c.h].every(Number.isFinite))continue;
+        if(!c.physicalInk||c.hideHatch||![c.x,c.y,c.w,c.h].every(Number.isFinite))continue;
+        if(c.role==='other'&&c.y>=0&&c.y<90&&c.h>=5&&c.h<=18&&/[\d\u3400-\u9fff]/u.test(c.text))header.push(c);
+        if(!['body','verse','heading','chapter'].includes(c.role))continue;
         const lane=c.x+c.w/2<240?0:1,a=groups[lane],offset=side*480;
         a.left=Math.min(a.left,c.x+offset);a.right=Math.max(a.right,c.x+c.w+offset);
         a.top=Math.min(a.top,c.y);a.bottom=Math.max(a.bottom,c.y+c.h);
         if(c.role==='body')a.words.push(c);
       }
+      // The running head belongs to the page, not to either column's ink
+      // bounds. Don't move a folio horizontally to force it into a lane.
+      const pageTop=Math.min(...groups.map(a=>a.top));
+      const headerTop=Math.min(...header.filter(c=>c.y+c.h<pageTop+1).map(c=>c.y));
       groups.forEach(({words,...a},lane)=>{
-        if(words.length)columns.push({...a,id:side*2+lane,side,first:edgeLine(words,false),last:edgeLine(words,true)});
+        if(words.length)columns.push({...a,id:side*2+lane,side,first:edgeLine(words,false),last:edgeLine(words,true),headerTop});
       });
     }
     columnGeometry={spread,columns};
@@ -806,7 +812,10 @@
   function columnPose(lane,direction){
     const v=readingArea(),w=(lane.right-lane.left)*scale,wide=wideReading(v);
     const pad=clamp(v.w*(wide?.43:.52)-w/2,6,v.w*.33);
-    return {x:v.left+pad-lane.left*scale,y:direction>0?v.top+18-lane.top*scale:v.bottom-18-lane.bottom*scale};
+    // Include the real header when present, but do not let a title page's
+    // large top margin push the body off a short/zoomed visual viewport.
+    const top=Number.isFinite(lane.headerTop)?Math.min(9-lane.headerTop*scale,v.h*.48-lane.top*scale):18-lane.top*scale;
+    return {x:v.left+pad-lane.left*scale,y:direction>0?v.top+top:v.bottom-18-lane.bottom*scale};
   }
   function offerReverseColumn(from){
     const columns=readingColumns(),next=columns[columns.indexOf(from)-1];
@@ -1412,10 +1421,13 @@
       hideStartShortcut();hideColumnShortcut();hideAdapt();clearHold();
       const fitSwipe=g.touchFit&&!g.rim&&Math.abs(dx)>=Math.abs(dy)*1.35;
       if(fitSwipe)g.edge=Math.sign(-dx);
+      // Pick pan before a half-line of overscroll has accumulated. A
+      // vertical reading stroke must not curl the top or bottom paper rim.
+      const verticalTurn=g.rim&&dy*g.rim>=Math.abs(dx)*1.35&&!mobileClippedReading(e.pointerType);
       const rimSwipe=g.rim&&!g.token&&
-        (-dx*g.leaf>=Math.abs(dy)*1.35||dy*g.rim>=Math.abs(dx)*1.35);
+        (-dx*g.leaf>=Math.abs(dy)*1.35||verticalTurn);
       if(rimSwipe&&!fitSwipe){
-        g.edge=g.leaf;g.verticalTurn=dy*g.rim>=Math.abs(dx)*1.35;
+        g.edge=g.leaf;g.verticalTurn=verticalTurn;
       }
       const edgeSwipe=g.edge&&!g.token&&-dx*g.edge>=Math.abs(dy)*1.35;
       g.kind=fitSwipe||rimSwipe||edgeSwipe?'swipe':'pan';

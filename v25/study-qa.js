@@ -192,11 +192,12 @@
       html:blocks.map(({quote,lines})=>quote?'<blockquote><p>'+lines.join('<br>')+'</p></blockquote>':'<p>'+lines.join('<br>')+'</p>').join('')
     };
   }
+  const NOTE_QUOTE_LIMIT=100; // Unicode code points per reference, including any final ellipsis.
   function formatNoteCopy(body,anchors,{scripture,parser,label,maxPlaces=10}){
     const places=anchors.slice(0,maxPlaces).map(anchor=>{
       const chars=[];
       passage: for(const part of passageRows(anchor,scripture,parser))for(const row of part.rows)for(const char of row.text){
-        if(chars.length===50){chars[49]='…';break passage;}
+        if(chars.length===NOTE_QUOTE_LIMIT){chars[NOTE_QUOTE_LIMIT-1]='…';break passage;}
         chars.push(char);
       }
       const address=label(anchor),excerpt=chars.join('');

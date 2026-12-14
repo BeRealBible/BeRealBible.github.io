@@ -9,7 +9,7 @@ const remembered='paper:v25:account:remembered:'+new URL(api).hostname;
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png','.webp':'image/webp'};
 const users={alice:['27426463-0000-0000-0000-000000000001','alice@example.test'],bob:['27426463-0000-0000-0000-000000000002','bob@example.test']};
 const rows=new Map(),metadata=new Map(),calls=[],positions='paper-bible-position-v1',mark='paper-bible-highlights-v1:library:GEN.1:2~mark~verse';
-let failPrefs=false;
+let failPrefs=false,repeatRefreshOnce=false;
 // Same RPC, separate permission domains: an account deck never grants access to reading history.
 const memoryEdition='memory-v1',guestDeck='paper:v25:memory:1:guest';
 const guestCards=JSON.stringify([{code:'GEN',ref:'1:1–2',pinned:true,count:4}]);
@@ -59,6 +59,10 @@ async function context(browser,configured,{width=1260,offline=false,storageState
       }
       if(url.pathname==='/auth/v1/token'){
         const who=refreshes.get(payload.refresh_token);if(!who)return respond({},403);
+        if(repeatRefreshOnce){
+          repeatRefreshOnce=false;
+          return respond({...mockSession(who),refresh_token:payload.refresh_token});
+        }
         refreshes.delete(payload.refresh_token);await new Promise(r=>setTimeout(r,150));
         return respond(mockSession(who));
       }
@@ -135,6 +139,50 @@ async function record(page,key,value){
     if(v!==undefined)window.PAPER_READER_STORAGE.setItem(k,v);
     return window.PAPER_READER_STORAGE.getItem(k);
   },[key,value]);
+}
+// A suspended page can retain an expired session after its renewal was
+// acknowledged. No second tab is needed to reproduce this local state.
+async function renewalRecovery(browser){
+  const {c,page,errors}=await context(browser,true,{width:390});
+  try{
+    await page.goto(pageURL);await ready(page);await panel(page);await login(page,users.alice[1]);
+    await syncButton(page);
+    await page.evaluate(async key=>{
+      const r=JSON.parse(localStorage.getItem(key));
+      await new Promise((resolve,reject)=>{
+        const req=indexedDB.open('paper-v25-refresh-fence',1);
+        req.onupgradeneeded=()=>req.result.createObjectStore('last');
+        req.onerror=()=>reject(req.error);
+        req.onsuccess=()=>{
+          const db=req.result,tx=db.transaction('last','readwrite');
+          tx.objectStore('last').put({epoch:r.epoch,used:r.generation},key);
+          tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+        };
+      });
+      r.session.expiry=1;localStorage.setItem(key,JSON.stringify(r));
+    },remembered);
+    const checkpoint=calls.length;
+    await control(page,'sync').click();
+    await page.waitForFunction(()=>!document.querySelector('#paper-account-sync').disabled);
+    const message=await page.locator('#paper-personal-sync-status').textContent();
+    assert.match(message,/^未同步：.*登录状态/);
+    assert.doesNotMatch(message,/另一阅读页|未能读取云端笔记/);
+    assert.equal(calls.length,checkpoint,'no replay or personal transfer without a current session');
+    const previous=await page.evaluate(key=>{
+      const r=JSON.parse(localStorage.getItem(key));
+      r.generation=crypto.randomUUID();localStorage.setItem(key,JSON.stringify(r));return r.generation;
+    },remembered);
+    repeatRefreshOnce=true;await syncButton(page);
+    await page.evaluate(([key,previous])=>{
+      const r=JSON.parse(localStorage.getItem(key));
+      if(r.generation===previous)throw Error('confirmed renewal must advance even with unchanged token');
+      r.session.expiry=1;localStorage.setItem(key,JSON.stringify(r));
+    },[remembered,previous]);
+    await syncButton(page);
+    assert.equal(calls.slice(checkpoint).filter(c=>c.method==='/auth/v1/token').length,2);
+    assert.ok(!calls.slice(checkpoint).some(c=>c.method===syncRPC&&!memoryCall(c)),'no implicit reading consent');
+    assert.deepEqual(errors,[]);
+  }finally{repeatRefreshOnce=false;await c.close();}
 }
 async function reopenedLogin(browser){
   // A new browser context gets only persisted storage, never the previous
@@ -254,7 +302,7 @@ async function reopenedLogin(browser){
     assert.deepEqual(desktop.errors,[]);assert.deepEqual(phone.errors,[]);
     await desktop.c.close();await phone.c.close();
 
-    await reopenedLogin(browser);
+    await reopenedLogin(browser);await renewalRecovery(browser);
     if(process.env.PREVIEW_FILE){
       const file=await context(browser,false,{offline:true});
       await file.page.goto(pathToFileURL(path.resolve(process.env.PREVIEW_FILE)).href);await ready(file.page);

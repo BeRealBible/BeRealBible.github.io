@@ -89,7 +89,7 @@ assert.ok(payload.html.includes('<p><strong>约翰福音 3:35–4:2</strong></p>
 for(const [i,part] of quoted.entries()){
   const anchor=diverse[i],text=[...parser.segments(anchor).flatMap(({ch,lo,hi=lo})=>scripture.index(anchor.code).chunks.find(c=>c.chapter===ch).rows
     .filter(row=>lo==null||lo<=row.hi&&hi>=row.lo)).map(row=>row.text).join('')];
-  assert.equal(part.split('\n')[1],'> '+(text.length>50?text.slice(0,49).join('')+'…':text.join('')));
+  assert.equal(part.split('\n')[1],'> '+(text.length>100?text.slice(0,99).join('')+'…':text.join('')));
 }
 const legacyAnchors=Array.from({length:12},(_,i)=>inChapter('PSA',i+1));
 const legacy=format('# 小标题\n**重点** 与 *斜体*\n- <img src=x onerror=evil> & 安全\n> 我的引用',legacyAnchors);
@@ -105,8 +105,14 @@ assert.doesNotMatch(legacy.text,/\n\n诗篇 (11|12)章\n/u);
 const boundary=length=>formatNoteCopy('',[inChapter('PSA',1)],{
   scripture:{index:()=>({chunks:[{chapter:1,rows:[{text:'𠮷'.repeat(length)}]}]})},parser,label:()=> '边界'
 }).text.split('\n')[1].slice(2);
-assert.equal(boundary(50),'𠮷'.repeat(50),'exactly 50 code points need no ellipsis');
-assert.equal(boundary(51),'𠮷'.repeat(49)+'…','50 code points include the ellipsis, without splitting surrogate pairs');
+assert.equal(boundary(99),'𠮷'.repeat(99));
+assert.equal(boundary(100),'𠮷'.repeat(100),'exactly 100 code points need no ellipsis');
+assert.equal(boundary(101),'𠮷'.repeat(99)+'…','100 code points include the ellipsis, without splitting surrogate pairs');
+const two=formatNoteCopy('不截笔记',[inChapter('PSA',1),inChapter('PSA',2)],{
+  scripture:{index:()=>({chunks:[1,2].map(chapter=>({chapter,rows:[{text:'甲'.repeat(60)},{text:'𠮷'.repeat(42)}]}))})},parser,label:a=>'第'+a.ch+'章'});
+const expected='甲'.repeat(60)+'𠮷'.repeat(39)+'…';
+assert.equal(two.text.split('> '+expected).length-1,2,'each passage has its own allowance across rows');
+assert.equal(two.html.split(expected).length-1,2,'identical boundaries on plain and rich clipboards');
 const multiLine=formatNoteCopy('',[inChapter('PSA',1)],{
   scripture:{index:()=>({chunks:[{chapter:1,rows:[{text:'一行\n二行 & <原文>'}]}]})},parser,label:()=> '示例'
 });
