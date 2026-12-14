@@ -7,7 +7,10 @@
   const focus=node=>node?.focus({preventScroll:true});
   const icon=path=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>';
   const floatIcon=icon(window.PaperTextSelection.FLOAT_ICON);
-  const scope=()=>'paper:v25:memory:1:'+(window.V25Account?.notesScope||'guest');
+  const scope=()=>window.V25Account?.notesScope||'guest';
+  // This device's view, separate from the card journal and synced settings.
+  const viewKey=()=>'paper:v25:memory-view:1:'+scope();
+  const limits=[3,5,10,0];
 
   const {records,save}=window.V25MemorySync;
 
@@ -99,21 +102,22 @@
     }
     function set(value,n){
       limit=n;trigger.value=value;
-      trigger.querySelector('span').textContent=value==='walk'?(n?'漫步·'+n:'自由漫步'):'顺序';
-      trigger.setAttribute('aria-label',value==='walk'?'自由漫步，'+(n?n+' 张':'不限'):'顺序，最近添加在前');
+      const label=value==='walk'?'自由漫步':'最新';
+      trigger.querySelector('span').textContent=n?(value==='walk'?'漫步':'最新')+'·'+n:label;
+      trigger.setAttribute('aria-label',label+'，'+(n?n+' 张':'不限'));
       for(const item of choices){
         const selected=item.hasAttribute('data-limit')?+item.dataset.limit===n:item.dataset.value===value;
         item.setAttribute('aria-checked',String(selected));
       }
     }
     const sizes=document.createElement('div');sizes.className='mw-sizes';
-    sizes.setAttribute('role','group');sizes.setAttribute('aria-label','漫步数量');
+    sizes.setAttribute('role','group');sizes.setAttribute('aria-label','显示数量');
     for(const value of ['recent','walk']){
       const item=document.createElement('button');item.dataset.value=value;
-      item.textContent=value==='walk'?'自由漫步':'最近添加';popup.append(item);
+      item.textContent=value==='walk'?'自由漫步':'最新';popup.append(item);
     }
     popup.append(sizes);
-    for(const n of [3,5,10,0]){
+    for(const n of limits){
       const item=document.createElement('button');item.dataset.limit=n;
       item.textContent=n||'不限';sizes.append(item);
     }
@@ -121,9 +125,12 @@
     for(const item of choices){
       item.setAttribute('role','menuitemradio');
       item.onclick=()=>{
-        const value=item.dataset.value||'walk',n=Number(item.dataset.limit??limit);
+        const value=item.dataset.value||trigger.value,n=Number(item.dataset.limit??limit);
         const changed=value!==trigger.value||n!==limit;
-        set(value,n);close(true);if(changed)deal();
+        set(value,n);close(true);
+        if(!changed)return;
+        try{localStorage.setItem(viewKey(),JSON.stringify({order:value,limit:n}));}catch{}
+        deal();
       };
     }
     const refresh=document.createElement('button');
@@ -151,7 +158,13 @@
     },true);
     window.addEventListener('resize',()=>close());
     window.V25OverlayBack.register(popup,{layer:3,dismiss:()=>close(true)});
-    return {close,reset(){close();set('recent',0);},get limit(){return limit;},get open(){return !popup.hidden;}};
+    function restore(){
+      close();
+      let view;
+      try{view=JSON.parse(localStorage.getItem(viewKey()));}catch{}
+      set(view?.order==='walk'?'walk':'recent',limits.includes(view?.limit)?view.limit:0);
+    }
+    return {close,restore,get limit(){return limit;},get open(){return !popup.hidden;}};
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings}){
@@ -176,7 +189,7 @@
         '<nav class="mw-nav" aria-label="背经工具栏">',
           '<button data-cards>'+cardsIcon+'卡片</button>',
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
-          '<button data-order aria-expanded="false" aria-haspopup="menu" aria-controls="mw-options">'+icon('M5 6h15M5 12h10M5 18h5M17 16l3 3 3-3M20 11v8')+'<span>顺序</span></button>',
+          '<button data-order aria-expanded="false" aria-haspopup="menu" aria-controls="mw-options">'+icon('M5 6h15M5 12h10M5 18h5M17 16l3 3 3-3M20 11v8')+'<span>最新</span></button>',
           '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
@@ -197,7 +210,7 @@
     const order=$('[data-order]'),toast=$('.mc-toast'),filters=menu(shell,()=>deal(studying()));
     const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]');
     const manage=$('.mw-manage'),confirmBox=$('#mw-confirm'),picked=new Set();
-    let deck=[],at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
+    let deck=[],total=0,at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     const studying=()=>dialog.open&&!stageCards.hidden;
     const managing=()=>!manage.hidden;
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
@@ -216,14 +229,9 @@
         const rows=records(),{code,ref}=card;
         if(rows.some(r=>r.code===code&&r.ref===ref)){tell('已在背经卡片中');return true;}
         save([{code,ref,count:0},...rows]);
-        if((dialog.open||anchor)&&session===scope()&&order.value!=='walk'){
-          const i=deck.findIndex(c=>!c.pinned),insert=i<0?deck.length:i;
-          deck.splice(insert,0,{...card,count:0,pinned:false});
-          if(insert<=at&&deck.length>1)at++;
-          counter();
-          if(studying())refreshSides();
-          else if(dialog.open)renderList(true);
-        }
+        // A preview may add a card while the round is limited. Reuse the
+        // same projection as a sync; a closed deck rechecks on quick return.
+        if(dialog.open)reconcileDeck();
       }catch{tell('未能保存背经卡片，请检查本机存储');return false;}
       tell('已加入背经卡片 · 从「更多」查看');return true;
     }
@@ -293,8 +301,12 @@
     window.V25OverlayBack.register(extra,{layer:4,dismiss:()=>hideExtra(true)});
     $('[data-settings]').onclick=()=>{hideExtra();openSettings();};
     function counter(){
-      $('[data-mw-counter]').textContent=(at+1)+' / '+deck.length;
-      $('[data-total]').textContent='共 '+deck.length+' 张';
+      const library='共 '+total+' 张',progress=(at+1)+' / '+deck.length;
+      const random=order.value==='walk',mode=random?'漫步':'最新';
+      const limited=total>0&&(filters.limit>0||deck.length!==total);
+      const prefix=library+' · '+mode+' ';
+      $('[data-total]').textContent=limited?prefix+deck.length+' 张':library+(random?' · 自由漫步':'');
+      $('[data-mw-counter]').textContent=limited?prefix+progress:progress;
     }
     function mode(cards){
       filters.close();notice();cancelHold();leaveManage();list.replaceChildren();clearSlides();
@@ -347,7 +359,9 @@
     function renderList(keep=false){
       list.replaceChildren();
       if(!deck.length){
-        list.innerHTML='<div class="mc-empty"><strong>还没有背经卡片</strong><p>在书页或浮窗长按经文，点「背经」加入。<br>每张可选同一章内连续的 1 至 5 节。</p></div>';
+        list.innerHTML=total?
+          '<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「换一组」重新抽取，或选「不限」查看全部。</p></div>':
+          '<div class="mc-empty"><strong>还没有背经卡片</strong><p>在书页或浮窗长按经文，点「背经」加入。<br>每张可选同一章内连续的 1 至 5 节。</p></div>';
         return;
       }
       const fragment=document.createDocumentFragment();
@@ -375,8 +389,6 @@
       mode(false);selected=keep?deck[at]:null;
       renderList(keep);
     }
-    // The stored order is always newest first. Partition only the displayed
-    // sequential deck, so unpinning restores the exact original order.
     function readDeck(rows){
       return rows.map(r=>{
         const c=selection(scripture,[r]);if(!c)throw Error('Unknown citation');
@@ -385,13 +397,24 @@
         return {...c,count:0,pinned:r.pinned===true};
       });
     }
-    const recent=cards=>cards.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
+    // Records are newest first. Pick the latest N before placing any
+    // pins first, so an older pin never displaces a newly added card.
+    function project(all,fresh=false){
+      if(order.value!=='walk'){
+        const shown=filters.limit?all.slice(0,filters.limit):all;
+        return shown.sort((a,b)=>Number(b.pinned)-Number(a.pinned));
+      }
+      if(fresh||!total)return walk(all,filters.limit);
+      // Sync, pin and deletion update this draw, never reshuffle it.
+      const byId=new Map(all.map(c=>[c.id,c]));
+      return deck.map(c=>byId.get(c.id)).filter(Boolean);
+    }
     function deal(cards=false){
       at=0;selected=null;
       try{
         const all=readDeck(records());
-        deck=order.value==='walk'?walk(all,filters.limit):recent(all);
-      }catch{deck=[];showList();notice('无法读取本机背经卡片');return;}
+        deck=project(all,true);total=all.length;
+      }catch{deck=[];total=0;showList();notice('无法读取本机背经卡片');return;}
       if(cards&&deck.length)openCard(0);else showList();
     }
 
@@ -430,22 +453,18 @@
         }
         const rows=remove?all.filter(r=>!chosen(r)):all;
         const full=readDeck(rows);remaining=full.length;
-        if(order.value==='walk'){
-          const byId=new Map(full.map(c=>[c.id,c]));
-          updated=deck.map(c=>byId.get(c.id)).filter(Boolean);
-        }else updated=recent(full);
+        updated=project(full);
         save(rows);
       }catch{
         if(confirmBox.open)confirmBox.close();
         notice('未能保存，请刷新列表后重试');return;
       }
       const count=picked.size,oldTop=list.scrollTop;
-      leaveManage();deck=updated;
+      leaveManage();deck=updated;total=remaining;
       const i=deck.findIndex(c=>c.id===current.id);
       at=i<0?Math.min(at,deck.length-1):i;
       if(!deck.length){
         at=0;showList();
-        if(remaining)list.innerHTML='<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「换一组」重新抽取，或切换到「顺序」查看全部。</p></div>';
       }else if(cards){
         if(!remove&&i>=0){
           active().card=deck[at];refreshSides();counter();focus(active().scroll);
@@ -720,8 +739,10 @@
     $('[data-undo]').onclick=()=>{
       const card=undo;if(!card||motion)return;
       notice();
-      if(deck.length>1&&deck[cycle(at-1)]===card)settle(-1);
-      else if(deck[at]!==card)openCard(deck.indexOf(card));
+      const index=deck.findIndex(c=>c.id===card.id);
+      if(index<0||index===at)return;
+      if(index===cycle(at-1))settle(-1);
+      else openCard(index);
     };
     $('[data-close-deck]').onclick=()=>dialog.close();
     $('[data-float]').onclick=preview;
@@ -777,13 +798,16 @@
     function enter(fresh){
       window.V25MemorySync.sync().catch(()=>{});
       forget();window.PaperImmersion?.hideChrome();
-      if(fresh){session=scope();filters.reset();listReturn=null;}
+      if(fresh){session=scope();filters.restore();listReturn=null;}
       dialog.showModal();
-      if(fresh)deal();
-      else if(listReturn){
-        at=Math.max(0,deck.findIndex(c=>c.id===listReturn.id));
-        showList(true);list.scrollTop=listReturn.top;
-      }else openCard(at,true);
+      if(fresh){deal();return;}
+      // The shortcut resumes the round, not the saved initial list view.
+      try{if(!refreshDeck())resume=null;}catch{deal();return;}
+      if(listReturn){
+        const index=deck.findIndex(c=>c.id===listReturn.id);
+        at=Math.max(0,index);showList(index>=0);list.scrollTop=listReturn.top;
+      }else if(deck.length)openCard(at,true);
+      else showList();
     }
     back.onclick=()=>{if(anchor&&session===scope())enter(false);else forget();};
     more.querySelector('button').onclick=()=>{more.close();enter(true);};
@@ -801,25 +825,26 @@
       if(managing()||pressed!==null||motion||drag||hold||dialog.querySelector('.compare-slip')){
         refreshTimer=setTimeout(reconcileDeck,350);return;
       }
-      const current=deck[at]?.id,top=list.scrollTop,cards=studying();
-      let all;
-      try{all=readDeck(records());}catch{notice('未能读取背经卡片');return;}
-      if(order.value==='walk'&&deck.length){
-        const byId=new Map(all.map(c=>[c.id,c]));
-        deck=deck.map(c=>byId.get(c.id)).filter(Boolean);
-      }else deck=recent(all);
-      const index=deck.findIndex(c=>c.id===current);
-      at=index>=0?index:Math.max(0,Math.min(at,deck.length-1));
-      selected=deck.find(c=>c.id===selected?.id)||null;lastTap=null;
+      const top=list.scrollTop,cards=studying();
+      let retained;
+      try{retained=refreshDeck();}catch{notice('未能读取背经卡片');return;}
       if(cards&&!deck.length){showList();return;}
-      if(cards&&index<0){openCard(at);return;}
+      if(cards&&!retained){openCard(at);return;}
       counter();$('[data-cards]').disabled=!deck.length;
       if(cards){active().card=deck[at];refreshSides();}
       else{renderList();list.scrollTop=top;markRows();}
     }
+    function refreshDeck(){
+      const current=deck[at]?.id,all=readDeck(records());
+      deck=project(all);total=all.length;
+      const index=deck.findIndex(c=>c.id===current);
+      at=index>=0?index:Math.max(0,Math.min(at,deck.length-1));
+      selected=deck.find(c=>c.id===selected?.id)||null;lastTap=null;
+      return index>=0;
+    }
     window.addEventListener('paper-memory-changed',reconcileDeck);
     window.addEventListener('paper-note-scope-changed',()=>{
-      cancelHold();leaveManage();more.close();dialog.close();forget();clearSlides();session=null;deck=[];notice();
+      cancelHold();leaveManage();more.close();dialog.close();forget();clearSlides();session=null;deck=[];total=0;notice();
     });
     return {accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
       moved(loc){if(anchor&&position(loc)!==anchor)forget();}};

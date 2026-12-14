@@ -175,7 +175,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         if(value===5)await shot('quantity');
         const limited=typeof value==='number';
         await click(menu+' [data-'+(limited?'limit':'value')+'="'+value+'"]');await $(menu).waitFor({state:'hidden'});
-        assert.equal(await button.evaluate(n=>n.value),limited?'walk':value);
+        assert.equal(await button.evaluate(n=>n.value),limited?before:value);
       };
       try{
         await page.addInitScript(()=>localStorage.setItem('paper:v25:first-guide:1','seen'));
@@ -367,11 +367,24 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         for(const limit of [10,5,3,0]){
           await choose(limit);assert.equal(await $('.mc-item').count(),limit||12);
         }
-        await choose('recent');await choose(3);await tool('again');await shot('walk');
         const names=()=>$('.mc-caption strong').allTextContents();
-        assert.equal(await $('.mc-item').count(),3,'在最近排序下直接选数量也切到漫步，刷新保留限量');
+        const summary=()=>$('[data-total]').innerText();
+        await choose(3);await tool('again');await shot('walk');
         assert.equal(new Set(await names()).size,3,'同轮不重复');
-        await choose('recent');assert.equal(await $('.mc-item').count(),12);
+        assert.equal(await summary(),'共 12 张 · 漫步 3 张');
+        await openRow(0);
+        assert.equal(await $('[data-mw-counter]').innerText(),'共 12 张 · 漫步 1 / 3');
+        await tool('close-deck');await open();
+        assert.equal(await summary(),'共 12 张 · 漫步 3 张','重新从更多进入应回列表并保留漫步数量');
+        await choose('recent');await choose(5);
+        assert.equal(await summary(),'共 12 张 · 最新 5 张');
+        const firstFive=await names();assert.equal(firstFive.length,5);
+        await tool('close-deck');await page.reload({timeout:90000});await ready();await open();
+        assert.deepEqual(await names(),firstFive,'重启后仍按最新显示相同的五张');
+        assert.equal(await summary(),'共 12 张 · 最新 5 张');
+        await choose(3);await tool('again');
+        assert.deepEqual(await names(),firstFive.slice(0,3),'最新模式点数量不切换到漫步');
+        await choose(0);assert.equal(await $('.mc-item').count(),12);
         if(!mobile){
           // Cross the original five-second deadline but not the new one.
           await selectRow(7);await idle(1350);await selectRow(8);await idle(4300);
@@ -504,7 +517,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await openRow(1);const title=await label();await longPress(scroll);
         await click('.mw-manage [data-pin]');await endManage();
         assert.equal(await label(),title);assert.equal((await pinned()).length,1);
-        await choose(3);await waitCard();await tool('again');await waitCard();
+        await choose(3);await choose('walk');await waitCard();await tool('again');await waitCard();
         const removePicked=async()=>{
           await click('.mw-manage [data-delete]');await $('#mw-confirm').waitFor();
           await click('#mw-confirm [data-confirm-delete]');await endManage();
@@ -515,11 +528,16 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await click(item(1));await removePicked();
         assert.equal((await saved()).length,7);await $('.mc-empty').waitFor();assert.ok(await floatButton.isDisabled());
         assert.match(await $('.mc-empty').innerText(),/点「换一组」重新抽取/);
+        assert.equal(await summary(),'共 7 张 · 漫步 0 张','本轮删除不清空全库');
         await tool('again');assert.equal(await $('.mc-item').count(),3);
-        await choose('recent');assert.equal(await $('.mc-item').count(),7);
+        await choose('recent');assert.equal(await summary(),'共 7 张 · 最新 3 张');
+        await choose(10);assert.equal(await summary(),'共 7 张 · 最新 7 张');
+        await tool('close-deck');await open();
+        assert.equal(await $(menu+' [data-limit][aria-checked=true]').getAttribute('data-limit'),'10');
+        await choose(0);assert.equal(await $('.mc-item').count(),7);
         await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、排序与换一组菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/双击开卡、四位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、换一组菜单、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}

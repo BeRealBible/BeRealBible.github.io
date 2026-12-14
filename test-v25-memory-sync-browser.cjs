@@ -160,7 +160,14 @@ async function foreground(d){
     await p.waitForFunction(()=>!navigator.onLine);
     await p.evaluate(()=>PaperImmersion.showChrome());
     await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
+    const view='paper:v25:memory-view:1:'+scope('a'),originalPrefs=JSON.stringify(prefs.a);
+    for(const item of ['data-value="walk"','data-limit="5"']){
+      await p.locator('.mw-nav [data-order]').click();
+      await p.locator('.mw-menu ['+item+']').click();
+    }
     assert.equal(await p.locator('.mc-item').count(),3);
+    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 3 张 · 漫步 3 张');
+    assert.deepEqual(await p.evaluate(k=>JSON.parse(localStorage.getItem(k)),view),{order:'walk',limit:5});
     const row=p.locator('.mc-item').filter({has:p.locator('.mc-caption strong',{hasText:'创世记 '+left})});
     await row.press('Shift+F10');
     await p.locator('.mw-manage [data-delete]').click();
@@ -173,6 +180,9 @@ async function foreground(d){
     await foreground(phone);await expectDeck(phone,remaining);
     await foreground(pc);await expectDeck(pc,remaining);
     assert.deepEqual(issues,[]);
+    assert.equal(await phone.page.evaluate(k=>localStorage.getItem(k),view),null,'同账号另一设备不接收浏览偏好');
+    assert.equal(JSON.stringify(prefs.a),originalPrefs,'排序、数量不写入线上偏好');
+    assert.equal(await p.locator('.mc-top [data-total]').innerText(),'共 2 张 · 漫步 2 张');
     console.log('PASS 真实离线删除、恢复联网自动补传、另一端读取删除标记');
 
     await p.evaluate(()=>V25Account.openDialog());
@@ -181,6 +191,11 @@ async function foreground(d){
     const accountA={...cloud.a};
     await login(pc,'b');await expectDeck(pc,other);
     await waitCloud(()=>cloud.b[key('2:8')]);
+    await p.evaluate(()=>PaperImmersion.showChrome());
+    await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
+    assert.equal(await p.locator('.mw-nav [data-order]').evaluate(n=>n.value),'recent');
+    assert.equal(await p.locator('.mw-menu [data-limit][aria-checked=true]').getAttribute('data-limit'),'0');
+    console.log('PASS 漫步偏好仅留本设备，账号隔离且不进入同步');
     assert.deepEqual(cloud.a,accountA);
     assert.deepEqual(Object.keys(cloud.b).filter(k=>!k.includes(':pin:')),[key('2:8')]);
     assert.ok(!cloud.a[key('3:15')]&&!cloud.b[key('3:15')],'游客卡片不可自动归入登录账号');
