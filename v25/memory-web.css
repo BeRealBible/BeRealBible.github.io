@@ -173,8 +173,9 @@
   cursor:grab;letter-spacing:.07em;font:600 17px/1.4 var(--serif,serif)
 }
 .mw-foot::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,#96754d25,#96754d60 44%,transparent 45%,transparent 55%,#96754d60 56%,#96754d25)}
+/* Only the chevron tip crosses the fade; keep the footer below the corner button. */
 .mw-foot::after{
-  content:"";width:8px;height:8px;border-width:1.5px 1.5px 0 0;border-style:solid;
+  content:"";z-index:2;width:8px;height:8px;border-width:1.5px 1.5px 0 0;border-style:solid;
   border-color:#9e805d;position:absolute;top:0;left:50%;transform:translateX(-50%) rotate(-45deg)
 }
 .mw-foot strong{max-width:calc(100% - 62px);text-align:center;line-height:1.18;font-weight:600;pointer-events:none}

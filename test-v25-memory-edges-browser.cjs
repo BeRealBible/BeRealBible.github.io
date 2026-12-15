@@ -134,6 +134,11 @@ async function check(browser,width){
     const mid=await edges();
     assert.deepEqual(mid.refs,['1:16']);assert.ok(mid.top.value>0&&mid.bottom.value>0);
     assert.ok(mid.first>0&&mid.last>0);
+    assert.ok(await leaf.evaluate(el=>{
+      const tip=getComputedStyle(el.querySelector('.mw-foot'),'::after');
+      const fade=getComputedStyle(el,'::after');
+      return tip.display!=='none'&&Number(tip.zIndex)>Number(fade.zIndex);
+    }),'底部渐隐开启时，上滑箭头的尖顶应完整显示在渐隐层上方');
     const nearTop=await edges('nearTop'),nearBottom=await edges('nearBottom');
     assert.ok(Math.abs(nearTop.first-10)<2&&nearTop.top.value<mid.top.value);
     assert.ok(Math.abs(nearBottom.last-10)<2&&nearBottom.bottom.value<mid.bottom.value);
