@@ -7,7 +7,50 @@ const dir=fs.realpathSync(process.argv[2]||__dirname),origin='https://edges.read
 const native=fs.existsSync(path.join(dir,'android-host.js')),key='paper:v25:memory:1:guest';
 const gen=ref=>({code:'GEN',ref,count:0});
 const initial=[gen('1:1'),gen('1:31'),{code:'PSA',ref:'117:1–2',count:0},gen('1:24–28'),
-  ...Array.from({length:12},(_,i)=>gen('2:'+(i+1))),gen('1:16')];
+  ...Array.from({length:12},(_,i)=>gen('2:'+(i+1))),gen('1:6'),gen('1:26'),gen('1:29'),gen('1:16')];
+
+// Compare real verses with a plain text block at the same font and full width.
+// Gen 1:6, 1:26 and 1:29 supply tight endings on different viewport widths.
+async function checkListTails(list){
+  const samples=await list.evaluate(async el=>{
+    await document.fonts.ready;
+    const plain=document.createElement('span'),range=new Range();
+    plain.style.cssText='position:fixed;left:0;top:0;display:block;visibility:hidden;pointer-events:none';
+    const lines=node=>{
+      range.selectNodeContents(node.firstChild);
+      return [...range.getClientRects()];
+    };
+    const widths=rects=>rects.map(r=>Math.round(r.width*10));
+    document.body.append(plain);
+    try{
+      return Array.from(el.querySelectorAll('.mc-item'),item=>{
+        const mini=item.querySelector('.mc-mini'),style=getComputedStyle(mini);
+        const row=item.getBoundingClientRect(),body=mini.getBoundingClientRect();
+        const hot=item.parentElement.querySelector('[data-expand]').getBoundingClientRect();
+        const left=body.left-row.left,right=row.right-body.right;
+        Object.assign(plain.style,{width:(row.width-2*left)+'px',font:style.font,lineHeight:style.lineHeight,
+          letterSpacing:style.letterSpacing,overflowWrap:style.overflowWrap,wordBreak:style.wordBreak});
+        plain.textContent=mini.textContent;
+        const text=lines(mini),natural=lines(plain),reference=plain.getBoundingClientRect();
+        const inset=parseFloat(getComputedStyle(item).paddingBottom)+item.clientTop;
+        return {label:item.querySelector('strong').textContent,left,right,hot:[hot.width,hot.height],
+          widths:widths(text),natural:widths(natural),line:parseFloat(style.lineHeight),
+          free:hot.left-(body.left+natural.at(-1).right-reference.left),
+          extra:row.bottom-body.top-reference.height-inset,
+          overlap:text.some(r=>r.right>hot.left+.5&&r.bottom>hot.top+.5)};
+      });
+    }finally{plain.remove();}
+  });
+  assert.ok(samples.some(s=>s.free>40)&&samples.some(s=>s.free<0),'应同时覆盖尾行宽裕和角标放不下的样本');
+  for(const s of samples){
+    assert.ok(Math.abs(s.left-s.right)<.5&&s.left<30,s.label+' 正文左右对称，不为角标整列留白');
+    assert.deepEqual(s.widths,s.natural,s.label+' 角标不得改变经文自然断行');
+    assert.deepEqual(s.hot,[42,42],s.label+' 保持角标热区');
+    assert.ok(!s.overlap,s.label+' 角标热区不得压字');
+    assert.ok(Math.abs(s.extra-(s.free<0?s.line:0))<1,
+      s.label+' 仅尾行不足时增高一行，剩余 '+s.free+'，增高 '+s.extra);
+  }
+}
 
 async function check(browser,width){
   const touch=width<600;
@@ -51,6 +94,7 @@ async function check(browser,width){
     await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
     await rows.first().waitFor();
     assert.equal(await rows.count(),initial.length);
+    await checkListTails(list);
     const cards=$('.mw-nav [data-cards]'),back=$('.mw-nav [data-list]');
     assert.ok(await cards.isEnabled(),'刚进入列表尚未单选时也能切换卡片');
 

@@ -2,7 +2,7 @@
 #memory-deck.mw{
   --edge:clamp(12px,5.9dvh,70px);--safe-top:env(safe-area-inset-top,0px);
   --safe-bottom:env(safe-area-inset-bottom,0px);--rail:calc(60px + var(--safe-bottom));
-  --panel:min(100%,610px);--sheet:min(464px,calc(100% - 56px));
+  --corner-size:42px;--panel:min(100%,610px);--sheet:min(464px,calc(100% - 56px));
   position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;
   width:100%;height:100%;height:100dvh;max-width:none;max-height:none;overflow:visible;
   background:#f5eddc;color:#403226;overscroll-behavior:none
@@ -53,19 +53,19 @@
 .mw .mw-sizes button[aria-checked=true]{background:#eadcca;color:#81382b;font-weight:600}
 .mw .mc-list{padding:14px clamp(12px,3.5vw,24px) calc(14px + var(--rail));scroll-padding-bottom:var(--rail);scrollbar-color:#97724d44 transparent}
 .mw .mc-list .mc-item{
-  position:relative;background:#fffaf0;padding:10px 17px 12px;box-shadow:0 2px 3px #46321b0c;
+  --row-pad:17px;position:relative;background:#fffaf0;padding:10px var(--row-pad) 12px;box-shadow:0 2px 3px #46321b0c;
   border-radius:8px;color:var(--mc-ink);touch-action:pan-y;-webkit-touch-callout:none
 }
 .mw .mc-list [role=listitem]{position:relative}
 .mw .mc-shell button.mw-corner{
-  position:absolute;bottom:1px;right:1px;width:42px;height:42px;padding:0;
+  position:absolute;bottom:1px;right:1px;width:var(--corner-size);height:var(--corner-size);padding:0;
   display:grid;place-items:center;color:#a4947c8c;touch-action:manipulation
 }
 .mw .mw-corner svg{
   display:block;pointer-events:none;width:17px;height:17px;fill:none;stroke:currentColor;
   stroke-linecap:round;stroke-linejoin:round;stroke-width:1.55
 }
-.mw .mc-shell .mw-leaf button.mw-corner{bottom:calc((var(--foot) - 42px)/2);right:5px}
+.mw .mc-shell .mw-leaf button.mw-corner{bottom:calc((var(--foot) - var(--corner-size))/2);right:5px}
 .mw .mw-leaf .mw-corner svg{width:19px;height:19px}
 .mw[data-managing] .mc-shell button.mw-corner,
 .mw .mc-shell .mw-leaf:not([data-place="0"]) button.mw-corner{display:none}
@@ -78,6 +78,12 @@
   display:block;color:var(--mc-ink);font:16px/1.68 var(--serif,serif);
   max-width:none;max-height:none;aspect-ratio:auto;overflow:visible;overflow-wrap:anywhere
 }
+/* Only the end of the last line needs room for the corner. An atomic
+   spacer can wrap by itself, without narrowing any line of scripture. */
+.mw .mc-mini::after{
+  content:"";display:inline-block;width:calc(var(--corner-size) - var(--row-pad));height:1px
+}
+.mw[data-managing] .mc-caption{padding-right:calc(var(--corner-size) - var(--row-pad))}
 .mw .mc-list .mc-item[aria-pressed=true]{
   border-color:#ae7455;box-shadow:0 0 0 1px #ae7455
 }
@@ -188,13 +194,13 @@
 .mw .mc-toast{z-index:6;bottom:calc(var(--edge) + 80px + var(--safe-bottom));border-radius:7px;padding:4px 14px}
 @media(min-width:900px){
   .mw .mc-study{mask-image:linear-gradient(to right,transparent,#000 17%,#000 83%,transparent);overflow:clip;overflow-clip-margin:36px}
-  .mw .mc-list .mc-item{padding:12px 20px 14px}
+  .mw .mc-list .mc-item{--row-pad:20px;padding-block:12px 14px}
   .mw .mc-mini{font-size:17px}
 }
 @media(max-width:420px){
   .mw .mc-top{padding-inline:12px;gap:5px}
   .mw .mc-top h2{font-size:18px}
-  .mw .mc-list .mc-item{padding-inline:12px}
+  .mw .mc-list .mc-item{--row-pad:12px}
   .mw .mw-foot{font-size:16px}
 }
 @media(max-height:760px){
@@ -209,7 +215,6 @@
   .mw .mc-top{padding-block:5px;min-height:48px}
   .mw .mw-menu button{max-height:34px;min-height:31px}
 }
-.mw .mc-list .mc-item{padding-right:43px}
 /* The reader's global .01ms transition duration can leave a menu at its
    previous anchor until the first frame. Disable interpolation altogether. */
 @media(prefers-reduced-motion:reduce){.mw .mc-shell,.mw .mc-shell *{transition-property:none!important}}
