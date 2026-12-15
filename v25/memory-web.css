@@ -59,7 +59,7 @@
 .mw .mc-list [role=listitem]{position:relative}
 .mw .mc-shell button.mw-corner{
   position:absolute;bottom:1px;right:1px;width:42px;height:42px;padding:0;
-  display:grid;place-items:center;color:#a4947c;touch-action:manipulation
+  display:grid;place-items:center;color:#a4947c8c;touch-action:manipulation
 }
 .mw .mw-corner svg{
   display:block;pointer-events:none;width:17px;height:17px;fill:none;stroke:currentColor;
@@ -69,7 +69,8 @@
 .mw .mw-leaf .mw-corner svg{width:19px;height:19px}
 .mw[data-managing] .mc-shell button.mw-corner,
 .mw .mc-shell .mw-leaf:not([data-place="0"]) button.mw-corner{display:none}
-.mw .mc-shell button.mw-corner:is(:focus-visible,:active){color:#67452c}
+.mw .mc-shell button.mw-corner:active{color:#a4947c}
+.mw .mc-shell button.mw-corner:focus-visible{color:#67452c}
 .mw .mc-caption{margin-bottom:4px}
 .mw .mc-caption strong{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:600}
 .mw .mc-caption svg{width:15px;height:15px;color:var(--mc-red);fill:#8d342820;transform:rotate(23deg)}

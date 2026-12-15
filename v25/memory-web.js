@@ -369,7 +369,7 @@
         const card=deck[+item.dataset.index];
         item.setAttribute('aria-pressed',String(managing()?picked.has(card.id):selected===card));
       }
-      $('[data-cards]').disabled=managing()||!selected;
+      $('[data-cards]').disabled=managing()||!deck.length;
       edit.disabled=small.disabled=managing()||(!studying()&&!selected);
     }
     // Select on the first click without waiting. A second tap on the same
@@ -539,8 +539,16 @@
     }
     function expand(index){
       if(studying()||managing()||!deck[index])return;
-      lastTap=null;listTop=list.scrollTop;
-      const from=rowAt(index).getBoundingClientRect();
+      lastTap=null;
+      // The mode button may open a row far outside the viewport. Give the
+      // transition a visible origin instead of flying across the entire list.
+      const item=rowAt(index),bounds=list.getBoundingClientRect();
+      let from=item.getBoundingClientRect();
+      if(from.bottom<=bounds.top||from.top>=bounds.bottom){
+        item.scrollIntoView({block:'nearest',behavior:'instant'});
+        from=item.getBoundingClientRect();
+      }
+      listTop=list.scrollTop;
       openCard(index);
       const sheet=active();
       if(!reduced())morph(sheet,from,sheet.node.getBoundingClientRect());
@@ -920,7 +928,7 @@
       else if(deck.length&&!batchStart)notice('已回到第一组');
     }
     $('[data-list]').onclick=collapse;
-    $('[data-cards]').onclick=()=>{if(selected&&deck[at]===selected)expand(at);};
+    $('[data-cards]').onclick=()=>expand(selected?at:0);
     // Use the same tap threshold on the blank paper outside the rail.
     let marginTap=null;
     shell.addEventListener('pointerdown',e=>{

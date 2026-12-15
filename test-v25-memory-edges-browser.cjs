@@ -51,6 +51,8 @@ async function check(browser,width){
     await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
     await rows.first().waitFor();
     assert.equal(await rows.count(),initial.length);
+    const cards=$('.mw-nav [data-cards]'),back=$('.mw-nav [data-list]');
+    assert.ok(await cards.isEnabled(),'刚进入列表尚未单选时也能切换卡片');
 
     let moves=0,previousTop,selected;
     async function motion(place,reduced){
@@ -163,6 +165,44 @@ async function check(browser,width){
     await close();
     await page.emulateMedia({reducedMotion:'reduce'});
     await open(0,true);await close(true);
+
+    // The mode switch follows selection, not the first visible row. A corner
+    // instead opens its own row, even when another row was previously selected.
+    const goBottom=async()=>{
+      await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+      assert.ok(await rows.first().evaluate(el=>
+        el.getBoundingClientRect().bottom<el.closest('.mc-list').getBoundingClientRect().top));
+    };
+    const currentTitle=()=>leaf.locator('.mw-foot strong').innerText();
+    async function roundTrip(index,turns=0){
+      const target=rows.nth(index+turns);
+      const title=await rows.nth(index).locator('strong').innerText();
+      const destination=await target.locator('strong').innerText();
+      assert.ok(await cards.isEnabled(),'非空列表始终可切换卡片');
+      await click(cards);
+      assert.equal(await currentTitle(),title,'工具栏应打开单选项，无单选时打开本组第一张');
+      for(let i=0;i<turns;i++)await page.keyboard.press('ArrowRight');
+      assert.equal(await currentTitle(),destination);
+      await click(back);
+      assert.equal(await target.getAttribute('aria-pressed'),'true','收回后应单选当前卡片');
+      assert.equal(await list.locator('.mc-item[aria-pressed=true]').count(),1);
+      assert.ok(await target.evaluate(el=>{
+        const r=el.getBoundingClientRect(),l=el.closest('.mc-list').getBoundingClientRect();
+        return r.bottom>l.top&&r.top<l.bottom;
+      }),'收回后应能看到当前卡片');
+    }
+    await goBottom();
+    await click(rows.last());
+    assert.equal(await rows.last().getAttribute('aria-pressed'),'true');
+    await roundTrip(initial.length-1);
+    await open(2,true);await close(true);
+    await roundTrip(2,5);
+    await roundTrip(7);
+    await click(rows.nth(7));
+    assert.equal(await list.locator('.mc-item[aria-pressed=true]').count(),0,'再次单击取消当前单选');
+    assert.ok(await $('.mw-nav [data-edit]').isDisabled()&&await $('.mw-nav [data-float]').isDisabled());
+    await goBottom();
+    await roundTrip(0);
     assert.deepEqual(errors,[]);
     console.log((native?'android-assets':'web'),width,'PASS',{moves,mid:[mid.top.value,mid.bottom.value],
       firstGap:Math.round(first.first),lastGap:Math.round(last.last)});
