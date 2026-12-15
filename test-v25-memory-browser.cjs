@@ -48,6 +48,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       }),'背经应独立占满整个视口');
       const camera=()=>$('#stage').evaluate(n=>['book','spread','scale','x','y'].map(k=>n.dataset[k]));
       const item=index=>'.mc-item[data-index="'+index+'"]',pressed='.mc-item[aria-pressed=true]';
+      const cardsButton=$(nav+' [data-cards]'),expand='.mc-list [role=listitem] button[data-expand]';
       const editButton=$(nav+' [data-edit]'),floatButton=$(nav+' [data-float]'),manage=$('#memory-deck .mw-manage');
       const assertNoCount=async selector=>{
         const labels=await $(selector).evaluateAll(nodes=>nodes.flatMap(n=>[
@@ -77,7 +78,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       };
       const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)||'[]'),dataKey);
       const leaf=place=>'.mw-leaf[data-place="'+place+'"]',current=leaf(0),scroll=current+' .mw-scroll',
-        foot=current+' .mw-foot';
+        foot=current+' .mw-foot',collapse=current+' button[data-collapse]';
       const tapPoint=async(x,y)=>{
         if(mobile)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);
         await page.waitForTimeout(260);
@@ -116,12 +117,30 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           const selected=getComputedStyle(n),other=getComputedStyle(document.querySelector('.mc-item[aria-pressed=false]'));
           return selected.borderColor!==other.borderColor||selected.boxShadow!==other.boxShadow||selected.outline!==other.outline;
         }),'单击后应有选中外框');
-        assert.ok(await floatButton.isEnabled()&&await editButton.isEnabled(),'单击选中后才可以编辑或打开小窗');
+        assert.ok(await cardsButton.isEnabled()&&await floatButton.isEnabled()&&await editButton.isEnabled(),'单击选中后才可从工具栏展开、编辑或打开小窗');
       };
       const openRow=async index=>{
         await selectRow(index);
         const ref=await $(item(index)+' .mc-caption strong').textContent();
         await tool('cards');await waitCard();assert.equal(await label(),ref,'切换卡片应落在刚才选中的经文');
+      };
+      const expandRow=async index=>{
+        const button='.mc-list [role=listitem]:has('+item(index)+') button[data-expand]';
+        const ref=await $(item(index)+' .mc-caption strong').textContent();
+        await $(button).evaluate(n=>n.scrollIntoView({block:'center'}));
+        await click(button);await waitCard();
+        assert.equal(await label(),ref,'角标展开所在行，不依赖或沿用其他单选项');
+        assert.ok(!await manage.isVisible()&&await $(collapse).isVisible(),'展开进入普通卡片，右下角可收起');
+      };
+      const collapseTo=async index=>{
+        await click(collapse);await $('.mc-list').waitFor();
+        assert.equal(await $(pressed).getAttribute('data-index'),String(index),'收起后单选当前卡，而不是最初打开的卡');
+        assert.ok(await $(pressed).evaluate(n=>{
+          const rect=n.getBoundingClientRect(),list=n.closest('.mc-list').getBoundingClientRect();
+          const bottom=Math.min(list.bottom,document.querySelector('.mw-nav').getBoundingClientRect().top);
+          return rect.bottom>list.top&&rect.top<bottom;
+        }),'收起时自动定位，不应只更新屏幕外选中状态');
+        assert.ok(await cardsButton.isEnabled()&&await editButton.isEnabled()&&await floatButton.isEnabled());
       };
       const doubleOpen=async index=>{
         const row=$(item(index)),ref=await row.locator('.mc-caption strong').textContent();
@@ -231,7 +250,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await $('.mc-item').count(),12);
         assert.equal(await $('.mc-caption strong').first().textContent(),'创世记 3:6–8');
         assert.equal(await $(pressed).count(),0);
-        assert.ok(await floatButton.isDisabled()&&await editButton.isDisabled(),'列表未选中时编辑和小窗入口都禁用');
+        assert.ok(await cardsButton.isDisabled()&&await floatButton.isDisabled()&&await editButton.isDisabled(),'列表未选中时工具栏卡片、编辑和小窗都禁用');
         assert.equal(await $('.mc-mini :is(svg,.mc-red)').count(),0,'列表应展示普通文字，不绘制原纸或红色上下文');
         await assertNoCount('.mc-item,.mc-caption');
         assert.ok(await $('.mc-item').evaluateAll(rows=>rows.every(n=>!/已背会|待背/.test(n.textContent+' '+n.getAttribute('aria-label')))),
@@ -249,6 +268,16 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           '五节长经文在手机和电脑都应突破四行');
         await shot('list');
         assert.equal(await $('#memory-deck select:visible').count(),0,'不得使用系统弹出的选项页');
+        assert.equal(await $(expand+':visible').count(),12,'每张小卡单独提供展开按钮');
+        assert.ok(await $(expand).evaluateAll(buttons=>buttons.every(b=>{
+          const box=b.getBoundingClientRect(),row=b.parentElement.querySelector('.mc-item').getBoundingClientRect();
+          return !b.closest('.mc-item')&&box.left+box.width/2>row.left+row.width/2&&box.top+box.height/2>row.top+row.height/2;
+        })),'展开按钮独立于单击区域，位于小卡右下角');
+        await expandRow(0);await swipe(128,0);
+        assert.equal(await label(),'创世记 3:11');
+        await collapseTo(11);
+        await selectRow(1);await expandRow(2);await collapseTo(2);
+        assert.deepEqual(await saved(),originalDeck,'展开与收起不改卡片或顺序');
         await doubleOpen(4);
         assert.equal(await $(scroll).getAttribute('aria-label'),await label()+'，'+longText,'列表长经文与所背五节全文一致');
         await tool('list');
@@ -300,6 +329,11 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         const top=()=>$(scroll).evaluate(el=>el.scrollTop);
         const initial=await top();
         await idle();assert.ok(!await toolsVisible(),'卡片闲置五秒后隐藏工具');
+        assert.ok(await $(collapse).evaluate(button=>{
+          const b=button.getBoundingClientRect(),card=button.closest('.mw-leaf').getBoundingClientRect();
+          const x=b.x+b.width/2,y=b.y+b.height/2;
+          return x>card.left+card.width/2&&y>card.top+card.height/2&&button.contains(document.elementFromPoint(x,y));
+        }),'工具栏已隐藏时，右下角收起按钮仍可点击');
         await shot('card');
         await gesture(blank.x,blank.y,50,0);await page.waitForTimeout(260);
         assert.ok(!await toolsVisible(),'留白处横向拖动不能唤起工具');
@@ -438,7 +472,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await click(item(8));
         assert.ok(await $('.mc-list').isVisible()&&!await manage.isVisible(),'两次间隔较长的轻点不是双击');
         assert.equal(await $(pressed).count(),0,'再次轻点原项取消单选');
-        assert.ok(await floatButton.isDisabled()&&await editButton.isDisabled(),'再次轻点取消单选时编辑和小窗一同禁用');
+        assert.ok(await cardsButton.isDisabled()&&await floatButton.isDisabled()&&await editButton.isDisabled(),'再次轻点取消单选时工具栏卡片、编辑和小窗一同禁用');
         await page.waitForTimeout(520);
         await selectRow(8);
         const listY=()=>$('.mc-list').evaluate(n=>n.scrollTop),prior=await listY();
@@ -463,14 +497,14 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await navigate('3:5');assert.ok(await $('#memory-return').isVisible());
         await navigate('2:1');assert.ok(!await $('#memory-return').isVisible());
         await navigate('3:6');assert.ok(!await $('#memory-return').isVisible());
-        await open();await tool('cards');await waitCard();await tool('float');
+        await open();await openRow(0);await tool('float');
         await $('#v25-scripture-preview .compare-slip__scroll').press('Shift+Space');
         await click('#v25-scripture-preview [data-memorize]');
         assert.deepEqual(await saved(),originalDeck,'重复加入不能覆盖历史字段或新增副本');
         await click('#v25-scripture-preview [data-action=jump]');
         await $('#memory-return').waitFor();await page.evaluate(()=>document.getElementById('next').click());
         await $('#memory-return').waitFor({state:'hidden'});
-        await open();await tool('cards');await waitCard();await tool('float');
+        await open();await openRow(0);await tool('float');
         const close=async()=>{
           if(mobile)await page.goBack();
           else await page.keyboard.press('Escape');
@@ -488,6 +522,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           await gesture(b.x+b.width/2,b.y+b.height/2,0,0,true);await manage.waitFor();await page.waitForTimeout(180);
           assert.equal(await manage.locator('[data-save-range]').isVisible(),selector===scroll,
             '卡片长按进入编辑，列表长按只管理卡片');
+          assert.equal(await $((selector===scroll?collapse:expand)+':visible').count(),0,'编辑或批量管理中隐藏对应伸缩按钮');
           for(const key of ['cancel-manage','pin','delete'])assert.ok(await manage.locator('[data-'+key+']').isVisible(),key);
         };
         const endManage=async()=>{
@@ -614,7 +649,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         console.log('PASS 跨栏、跨页与诗行缩进（原纸单位）',offsets);
         await shot('ink');await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/独立展开/收回定位/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}

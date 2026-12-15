@@ -40,6 +40,7 @@
     }
     function render(rows,label){
       for(const [part,row] of draft.parts)part.classList.toggle('mc-red',rows.includes(row));
+      draft.inkChanged();
       draft.title.textContent=label;
       draft.title.parentElement.setAttribute('aria-label',label);
     }
@@ -68,7 +69,8 @@
       refresh();
     }
 
-    function start({node,card,scroll}){
+    function start(sheet){
+      const {node,card,scroll,inkChanged}=sheet;
       const title=node.querySelector('.mw-foot strong'),svg=scroll.querySelector('svg');
       // The sheet can still be loading on entry. fill() calls back when ready.
       if(!svg||draft)return;
@@ -76,10 +78,19 @@
       try{all=records();}catch{tell('无法读取背经卡片');return;}
       const others=new Set(all.map(id));
       if(!others.delete(card.id)){tell('原卡片已变更，请重新打开');return;}
-      draft={card,owner:scope(),scroll,title,others,aria:title.parentElement.getAttribute('aria-label'),
-        rows:[...card.rows],parts:fragments(svg,card)};
+      let rows=[...card.rows];
+      const refs=sheet.draft;
+      delete sheet.draft;
+      if(Array.isArray(refs)&&refs.length<=5){
+        const index=scripture.index(card.code).byRef;
+        const restored=refs.map(ref=>index.get(ref));
+        if(restored.every(r=>r?.ch===card.ch)&&new Set(restored).size===restored.length&&size(restored)<=5)
+          rows=restored;
+      }
+      draft={card,owner:scope(),scroll,title,others,inkChanged,aria:title.parentElement.getAttribute('aria-label'),
+        rows,parts:fragments(svg,card)};
       refresh();
-      tell('轻点经文，可选中或取消，调整背经范围。');
+      if(!refs)tell('轻点经文，可选中或取消，调整背经范围。');
     }
     function stop(){
       if(!draft)return;
@@ -126,7 +137,7 @@
       }catch{tell('未能保存，请重试');return;}
       onSaved(next);
     };
-    return {start,stop,get dirty(){return !!draft?.dirty;}};
+    return {start,stop,get refs(){return draft?.rows.map(r=>r.ref);},get dirty(){return !!draft?.dirty;}};
   }
   window.V25MemoryRange={mount};
 })();

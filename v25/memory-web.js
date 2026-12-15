@@ -334,6 +334,7 @@
     window.V25OverlayBack.register(extra,{layer:4,dismiss:()=>hideExtra(true)});
     $('[data-settings]').onclick=()=>{hideExtra();openSettings();};
     function counter(){
+      handoff?.changed();
       const library='共 '+total+' 张',progress=(at+1)+' / '+deck.length;
       const random=order.value==='walk',mode=random?'随机':'最新';
       const limited=total>0&&(filters.limit>0||deck.length!==total);
@@ -354,19 +355,21 @@
       hideExtra();showTools();
       list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
       stageCards.hidden=$('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
-      $('[data-cards]').disabled=!deck.length;
+      $('[data-cards]').disabled=true;
       edit.disabled=small.disabled=!cards;
       counter();window.V25OverlayBack.sync();
     }
     const pinIcon=icon('M8 3h8l-1 6 4 5H5l4-5zM12 14v7');
     const rowAt=i=>list.children[i]?.firstChild;
     function markRows(){
+      handoff?.changed();
       for(const entry of list.children){
         const item=entry.firstChild;
         if(!item?.matches('.mc-item'))continue;
         const card=deck[+item.dataset.index];
         item.setAttribute('aria-pressed',String(managing()?picked.has(card.id):selected===card));
       }
+      $('[data-cards]').disabled=managing()||!selected;
       edit.disabled=small.disabled=managing()||(!studying()&&!selected);
     }
     // Select on the first click without waiting. A second tap on the same
@@ -380,7 +383,7 @@
         if(previous?.item===e.currentTarget&&previous.type===type&&
            (e.detail===2||e.timeStamp-previous.time<=350)&&
            Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<=(type==='mouse'?12:30)){
-          openCard(index);return;
+          expand(index);return;
         }
         lastTap={item:e.currentTarget,type,time:e.timeStamp,x:e.clientX,y:e.clientY};
       }
@@ -418,10 +421,16 @@
         item.querySelector('.mc-mini').textContent=verse;
         item.setAttribute('aria-label',card.label+'，'+(card.pinned?'已置顶，':'')+verse);
         item.onclick=e=>choose(index,e);
-        entry.append(item);fragment.append(entry);
+        const corner=document.createElement('button');
+        corner.type='button';corner.dataset.expand='';corner.className='mw-corner';
+        corner.setAttribute('aria-label','展开'+card.label);corner.title='展开卡片';
+        corner.innerHTML=icon('M14 4h6v6m0-6-6.5 6.5M10 20H4v-6m0 6 6.5-6.5');
+        corner.onclick=()=>expand(index);
+        entry.append(item,corner);fragment.append(entry);
       }
       list.append(fragment);markRows();
       if(keep){
+        list.scrollTop=listTop;
         const item=rowAt(at);item.scrollIntoView({block:'nearest'});focus(item);
       }else list.scrollTop=0;
     }
@@ -509,27 +518,54 @@
     $('[data-cancel-manage]').onclick=cancelManage;
     $('[data-keep-editing]').onclick=()=>discard.close();
     $('[data-discard]').onclick=leaveManage;
+    // One paper transition for the row corner, the toolbar, double tap and
+    // Edit. On the way back reuse the live sheet rather than cloning a long
+    // chapter. The list owns focus as soon as it becomes visible.
+    const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let listTop=0;
+    function morph(sheet,row,bounds,closing=false){
+      const x=row.left+row.width/2-bounds.left-bounds.width/2;
+      const y=row.top+row.height/2-bounds.top-bounds.height/2;
+      const clip=Math.max(0,(bounds.height-row.height)/2);
+      const frames=[
+        {transform:'translate('+x+'px,'+y+'px) scaleX('+(row.width/bounds.width)+')',clipPath:'inset('+clip+'px 0 round 10px)',opacity:.55},
+        {transform:'translate(0,0) scaleX(1)',clipPath:'inset(0 0 round 10px)',opacity:1}
+      ];
+      const timing={duration:250,easing:'cubic-bezier(.2,.75,.28,1)'};
+      const ink=[{opacity:.08,color:'#403226'},{opacity:1,color:'#a02e21'}];
+      sheet.scroll.animate(closing?ink.reverse():ink,timing);
+      const movement=sheet.node.animate(closing?frames.reverse():frames,timing);
+      if(closing)movement.onfinish=movement.oncancel=()=>sheet.node.remove();
+    }
+    function expand(index){
+      if(studying()||managing()||!deck[index])return;
+      lastTap=null;listTop=list.scrollTop;
+      const from=rowAt(index).getBoundingClientRect();
+      openCard(index);
+      const sheet=active();
+      if(!reduced())morph(sheet,from,sheet.node.getBoundingClientRect());
+    }
+    function collapse(){
+      if(!studying()||managing())return;
+      const sheet=active(),animate=sheet&&!motion&&!drag&&!reduced();
+      const box=animate&&sheet.node.getBoundingClientRect(),top=sheet?.scroll.scrollTop;
+      showList(true);
+      if(!animate)return;
+      const to=rowAt(at).getBoundingClientRect(),base=shell.getBoundingClientRect();
+      const node=sheet.node;
+      node.inert=true;node.dataset.place='folding';node.setAttribute('aria-hidden','true');
+      Object.assign(node.style,{top:box.top-base.top+'px',left:box.left-base.left+'px',
+        right:'auto',bottom:'auto',width:box.width+'px',height:box.height+'px',margin:'0',pointerEvents:'none',zIndex:4});
+      shell.append(node);sheet.scroll.scrollTop=top;
+      morph(sheet,to,box,true);
+    }
     edit.onclick=()=>{
       if(managing()||motion||drag)return;
-      let from;
       if(!studying()){
         if(!selected||deck[at]!==selected)return;
-        from=rowAt(at).getBoundingClientRect();
-        openCard(at);
+        expand(at);
       }
-      const sheet=active();
-      // The button and long press use the same draft, including cancel/back.
-      startManage(sheet.card);
-      if(from&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-        const to=sheet.node.getBoundingClientRect();
-        const x=from.left+from.width/2-to.left-to.width/2;
-        const y=from.top+from.height/2-to.top-to.height/2;
-        const clip=Math.max(0,(to.height-from.height)/2);
-        sheet.node.animate([
-          {transform:'translate('+x+'px,'+y+'px) scale(.96)',clipPath:'inset('+clip+'px 0 round 10px)'},
-          {transform:'translate(0,0) scale(1)',clipPath:'inset(0 0 round 10px)'}
-        ],{duration:250,easing:'cubic-bezier(.2,.75,.28,1)'});
-      }
+      startManage(active().card);
     };
     // Mutate only picked IDs in a fresh copy of all records, never save a
     // filtered round as the user's library. Commit before changing the UI.
@@ -590,7 +626,7 @@
       if(!e.isPrimary||e.button!==0||!lastTap?.item.contains(e.target))lastTap=null;
       if(!e.isPrimary||e.button!==0)return;
       held=false;
-      if(motion||managing()||e.target.closest('.mw-scroll button'))return;
+      if(motion||managing()||e.target.closest('.mw-scroll button,.mw-corner'))return;
       const item=e.target.closest('.mc-item'),paper=e.target.closest('.mw-leaf[data-place="0"]');
       if(!item&&!paper)return;
       const card=item?deck[+item.dataset.index]:active()?.card;
@@ -629,17 +665,42 @@
     let slides=[],drag=null,motion=0,step=0;
     const active=()=>slides.find(s=>s.place===0);
     const cycle=n=>(n%deck.length+deck.length)%deck.length;
+    // Only the two translucent edge strips blur. Cache red ink geometry on
+    // layout / edits so scrolling never has to measure the chapter's glyphs.
+    function shade(s){
+      if(!s.height||!s.node.isConnected)return;
+      const {scroll,pad}=s,y=scroll.scrollTop,end=y+scroll.clientHeight;
+      let top=Math.min(pad-6,y),bottom=Math.min(pad-6,scroll.scrollHeight-end);
+      for(const band of s.red){
+        if(band.end<=y||band.start>=end)continue;
+        top=Math.min(top,band.start-y-4);
+        bottom=Math.min(bottom,end-band.end-4);
+      }
+      s.node.style.setProperty('--veil-top',Math.max(0,Math.floor(top))+'px');
+      s.node.style.setProperty('--veil-bottom',Math.max(0,Math.floor(bottom))+'px');
+    }
+    function inkBands(s){
+      if(!s.height||!s.node.isConnected)return;
+      const svg=s.scroll.firstElementChild,paper=svg.getBoundingClientRect();
+      if(!paper.height)return;
+      const relative=y=>s.pad+(y-paper.top)*s.height/paper.height;
+      s.red=Array.from(svg.querySelectorAll('g.mc-red'),g=>{
+        const box=g.getBoundingClientRect();
+        return {start:relative(box.top),end:relative(box.bottom)};
+      });
+      shade(s);
+    }
     function align(s){
       if(!s.view||!s.node.isConnected)return;
-      const {scroll,view}=s,h=scroll.firstElementChild.getBoundingClientRect().height;
-      // Layout heights exclude the neighbour's temporary visual scale.
-      const height=scroll.firstElementChild.clientHeight||h;
+      const {scroll,view}=s,height=scroll.firstElementChild.clientHeight;
       if(!height||!scroll.clientHeight)return;
+      s.pad=parseFloat(getComputedStyle(scroll).paddingTop);
       const center=(view.top+view.bottom)*height/2;
-      const target=(view.bottom-view.top)*height>scroll.clientHeight-22?
-        view.top*height-12:center-scroll.clientHeight/2+12;
+      const target=(view.bottom-view.top)*height>scroll.clientHeight-2*s.pad?
+        view.top*height:s.pad+center-scroll.clientHeight/2;
       scroll.scrollTop=s.saved==null?Math.max(0,target):s.saved*height;
       s.height=height;s.initial=scroll.scrollTop;
+      inkBands(s);
     }
     function place(s,n){
       s.place=n;s.node.dataset.place=n;s.node.inert=n!==0;
@@ -650,12 +711,17 @@
       node.className='mw-leaf';
       node.innerHTML='<div class="mw-scroll" tabindex="0" role="region"></div>'+
         '<div class="mw-foot" tabindex="0" role="group" aria-keyshortcuts="Shift+ArrowUp" title="从这里上滑标记背会">'+
-          '<strong></strong></div>';
-      const scroll=node.firstChild,foot=node.lastChild;
+          '<strong></strong></div>'+
+        '<button type="button" class="mw-corner" data-collapse title="收起卡片" aria-label="收起到列表">'+
+          icon('M20 10h-6V4m0 6 6.5-6.5M4 14h6v6m0-6-6.5 6.5')+'</button>';
+      const scroll=node.firstChild,foot=node.querySelector('.mw-foot');
+      node.querySelector('[data-collapse]').onclick=collapse;
       scroll.setAttribute('aria-label',card.label+'，'+card.rows.map(v=>v.text).join(''));
       foot.firstChild.textContent=card.label;
       foot.setAttribute('aria-label',card.label+'，在这里上滑标记背会，或按 Shift 加向上键');
       const s={card,node,scroll,place:n,saved:n===0?resume:null};
+      s.inkChanged=()=>{inkBands(s);handoff?.changed();};
+      scroll.addEventListener('scroll',()=>shade(s),{passive:true});
       place(s,n);stageCards.append(node);slides.push(s);
       async function fill(){
         try{
@@ -826,7 +892,7 @@
     shell.addEventListener('keydown',e=>{
       if(!studying()||managing()||filters.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
       if(!extra.hidden)return;
-      if(e.key==='Enter'&&stageCards.contains(e.target)){e.preventDefault();showTools();return;}
+      if(e.key==='Enter'&&stageCards.contains(e.target)&&!e.target.closest('button')){e.preventDefault();showTools();return;}
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
         e.preventDefault();notice();settle(e.key==='ArrowLeft'?-1:1);
       }else if(e.shiftKey&&e.key==='ArrowUp'&&e.target.matches('.mw-foot')){
@@ -853,8 +919,8 @@
       if(deck.length&&order.value==='walk')notice('已重新抽取');
       else if(deck.length&&!batchStart)notice('已回到第一组');
     }
-    $('[data-list]').onclick=()=>showList(true);
-    $('[data-cards]').onclick=()=>openCard(at);
+    $('[data-list]').onclick=collapse;
+    $('[data-cards]').onclick=()=>{if(selected&&deck[at]===selected)expand(at);};
     // Use the same tap threshold on the blank paper outside the rail.
     let marginTap=null;
     shell.addEventListener('pointerdown',e=>{
@@ -869,7 +935,7 @@
       if(marginTap?.pointerId===e.pointerId&&!motion)showTools();
       marginTap=null;
     });
-    window.V25OverlayBack.register(stageCards,{layer:1,active:studying,dismiss:()=>showList(true)});
+    window.V25OverlayBack.register(stageCards,{layer:1,active:studying,dismiss:collapse});
 
     function dismissPreview(){
       if(dialog.querySelector('.compare-slip'))closePreview('dismiss');
@@ -931,7 +997,7 @@
       try{retained=refreshDeck();}catch{notice('未能读取背经卡片');return;}
       if(cards&&!deck.length){showList();return;}
       if(cards&&!retained){openCard(at);return;}
-      counter();$('[data-cards]').disabled=!deck.length;
+      counter();
       if(cards){active().card=deck[at];refreshSides();}
       else{renderList();list.scrollTop=top;markRows();}
     }
@@ -947,7 +1013,64 @@
     window.addEventListener('paper-note-scope-changed',()=>{
       cancelHold();leaveManage();more.close();dialog.close();forget();clearSlides();session=null;deck=[];total=0;notice();
     });
-    return {accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
+    // The Android-only adapter requests a short-lived view of addresses,
+    // never scripture text or a second copy of the user's card library.
+    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>{
+      if(!dialog.open||session!==scope())return null;
+      const page=active(),state={order:order.value,limit:filters.limit,batchStart,
+        draw:order.value==='walk'?deck.map(c=>c.id):null,
+        card:page?.card.id,selected:selected?.id};
+      if(page){
+        state.scroll=page.height?page.scroll.scrollTop/page.height:page.saved;
+        if(managing())state.draft=editor.refs??page.draft??page.card.rows.map(r=>r.ref);
+      }else{
+        if(managing())state.picked=[...picked];
+        const y=list.getBoundingClientRect().top;
+        for(let i=0;i<deck.length;i++){
+          const box=rowAt(i).getBoundingClientRect();
+          if(box.bottom<=y)continue;
+          state.first=deck[i].id;state.offset=(y-box.top)/box.height;break;
+        }
+      }
+      return state;
+    },state=>{
+      filters.restore();
+      if(!state||state.order!==order.value||state.limit!==filters.limit)return false;
+      const all=readDeck(records()),byId=new Map(all.map(c=>[c.id,c]));
+      batchStart=Number.isInteger(state.batchStart)&&state.batchStart>=0&&filters.limit&&
+        state.batchStart%filters.limit===0?state.batchStart:0;
+      if(order.value==='walk'){
+        batchStart=0;
+        if(!Array.isArray(state.draw))return false;
+        deck=[...new Set(state.draw)].map(id=>byId.get(id)).filter(Boolean);
+      }else deck=project(all);
+      total=all.length;session=scope();forget();listReturn=null;
+      window.PaperImmersion?.hideChrome();dialog.showModal();
+      const index=deck.findIndex(c=>c.id===(state.card||state.selected));
+      at=Math.max(0,index);
+      if(state.card&&index>=0){
+        resume=Number.isFinite(state.scroll)?clamp(state.scroll,0,1):null;
+        openCard(index,true);
+        if(Array.isArray(state.draft)){
+          active().draft=state.draft;
+          startManage(deck[index]);
+        }
+      }else{
+        showList(!!state.selected&&index>=0);
+        const first=deck.findIndex(c=>c.id===state.first);
+        if(first>=0&&Number.isFinite(state.offset)){
+          const box=rowAt(first).getBoundingClientRect();
+          list.scrollTop+=box.top-list.getBoundingClientRect().top+box.height*clamp(state.offset,-1,1);
+        }
+        if(Array.isArray(state.picked)){
+          const ids=new Set(state.picked),items=deck.filter(c=>ids.has(c.id));
+          if(items.length){startManage(items[0]);for(const c of items)picked.add(c.id);manageInfo();}
+        }
+      }
+      window.V25MemorySync.sync().catch(()=>{});
+      return true;
+    });
+    return {restore:handoff?.restore,accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
       moved(loc){if(anchor&&position(loc)!==anchor)forget();}};
   }
   window.V25MemoryWeb={mount};

@@ -56,6 +56,20 @@
   position:relative;background:#fffaf0;padding:10px 17px 12px;box-shadow:0 2px 3px #46321b0c;
   border-radius:8px;color:var(--mc-ink);touch-action:pan-y;-webkit-touch-callout:none
 }
+.mw .mc-list [role=listitem]{position:relative}
+.mw .mc-shell button.mw-corner{
+  position:absolute;bottom:1px;right:1px;width:42px;height:42px;padding:0;
+  display:grid;place-items:center;color:#a4947c;touch-action:manipulation
+}
+.mw .mw-corner svg{
+  display:block;pointer-events:none;width:17px;height:17px;fill:none;stroke:currentColor;
+  stroke-linecap:round;stroke-linejoin:round;stroke-width:1.55
+}
+.mw .mc-shell .mw-leaf button.mw-corner{bottom:calc((var(--foot) - 42px)/2);right:5px}
+.mw .mw-leaf .mw-corner svg{width:19px;height:19px}
+.mw[data-managing] .mc-shell button.mw-corner,
+.mw .mc-shell .mw-leaf:not([data-place="0"]) button.mw-corner{display:none}
+.mw .mc-shell button.mw-corner:is(:focus-visible,:active){color:#67452c}
 .mw .mc-caption{margin-bottom:4px}
 .mw .mc-caption strong{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:600}
 .mw .mc-caption svg{width:15px;height:15px;color:var(--mc-red);fill:#8d342820;transform:rotate(23deg)}
@@ -66,13 +80,13 @@
 .mw .mc-list .mc-item[aria-pressed=true]{
   border-color:#ae7455;box-shadow:0 0 0 1px #ae7455
 }
-.mw[data-managing] .mc-caption{padding-right:27px}
 .mw[data-managing] .mc-item::after{
   content:"";position:absolute;right:16px;top:15px;display:grid;place-items:center;
   border:1px solid #b9a78e;border-radius:50%;width:17px;height:17px;font:600 13px/1 system-ui
 }
 .mw[data-managing] .mc-item[aria-pressed=true]::after{content:"✓";background:#91513a;border-color:#91513a;color:#fffaf0}
-.mw .mc-red text{fill:#a02e21!important;stroke:#a02e21;stroke-width:2.8;stroke-linejoin:round}
+.mw .mw-scroll{color:#a02e21}
+.mw .mc-red text{fill:currentColor!important;stroke:currentColor;stroke-width:2.8;stroke-linejoin:round}
 .mw .mc-empty{padding-top:18dvh}
 .mw .mw-nav,.mw .mw-manage{
   display:flex;box-sizing:border-box;flex:none;align-items:center;justify-content:center;width:100%;
@@ -122,6 +136,7 @@
   padding:0;max-height:890px;max-width:880px;overflow:visible;isolation:isolate;touch-action:pan-y
 }
 .mw-leaf{
+  --foot:clamp(54px,8.2dvh,74px);
   box-sizing:border-box;position:absolute;inset:0;margin:auto;width:var(--sheet);height:100%;
   display:flex;flex-direction:column;min-height:0;overflow:hidden;
   background:linear-gradient(95deg,#9d783009,transparent 12px),linear-gradient(114deg,#fffdf6,#fcf7e9);
@@ -131,9 +146,20 @@
 .mw .mc-study:not([data-moving]) .mw-leaf[data-place="0"]{box-shadow:0 12px 28px #5037191f,0 2px 4px #50371914,inset 0 0 0 1px #fffef4}
 .mw-scroll{
   flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;
-  scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:12px clamp(10px,3.4vw,24px);
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:calc(clamp(26px,4.2dvh,40px) + 6px) clamp(10px,3.4vw,24px);
   cursor:grab;outline:0;overflow-anchor:none;
-  mask-image:linear-gradient(to bottom,transparent,#000 12px,#000 calc(100% - 12px),transparent)
+}
+/* Blend only the narrow margins. The scrolling paper, red ink, footer and
+   chapter ends stay sharp; browsers without backdrop blur still get a fade. */
+.mw-leaf::before,.mw-leaf::after{
+  content:"";position:absolute;z-index:1;left:0;right:0;pointer-events:none;
+  background:#fffaf0ef;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)
+}
+.mw-leaf::before{
+  top:0;height:var(--veil-top,0px);mask-image:linear-gradient(#000,transparent)
+}
+.mw-leaf::after{
+  bottom:var(--foot);height:var(--veil-bottom,0px);mask-image:linear-gradient(transparent,#000)
 }
 .mw-scroll:active{cursor:grabbing}
 .mw-scroll::-webkit-scrollbar{display:none}
@@ -142,7 +168,7 @@
 .mw-scroll:focus-visible,.mw-foot:focus-visible{outline:1px dashed #997854;outline-offset:-5px}
 .mw-foot{
   position:relative;display:flex;flex:none;align-items:center;justify-content:center;
-  height:clamp(54px,8.2dvh,74px);margin:0 14px;color:#654732;touch-action:none;
+  height:var(--foot);margin:0 14px;color:#654732;touch-action:none;
   cursor:grab;letter-spacing:.07em;font:600 17px/1.4 var(--serif,serif)
 }
 .mw-foot::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,#96754d25,#96754d60 44%,transparent 45%,transparent 55%,#96754d60 56%,#96754d25)}
@@ -150,7 +176,7 @@
   content:"";width:8px;height:8px;border-width:1.5px 1.5px 0 0;border-style:solid;
   border-color:#9e805d;position:absolute;top:0;left:50%;transform:translateX(-50%) rotate(-45deg)
 }
-.mw-foot strong{font-weight:600;white-space:nowrap;pointer-events:none}
+.mw-foot strong{max-width:calc(100% - 62px);text-align:center;line-height:1.18;font-weight:600;pointer-events:none}
 .mw .mc-study[data-lift=ready] .mw-leaf[data-place="0"] .mw-foot{color:var(--mc-red)}
 .mw .mc-study[data-lift]::before{
   position:absolute;bottom:18px;left:0;right:0;text-align:center;
@@ -174,12 +200,14 @@
 }
 @media(max-height:490px){
   #memory-deck.mw{--edge:12px;--rail:calc(50px + var(--safe-bottom));--sheet:min(390px,calc(100% - 52px))}
-  .mw .mw-foot{height:43px;font-size:15px}
+  .mw .mw-leaf{--foot:43px}
+  .mw .mw-foot{font-size:15px}
   .mw .mw-nav button{height:46px;gap:2px}
   .mw .mw-nav svg{width:17px;height:17px}
   .mw .mc-top{padding-block:5px;min-height:48px}
   .mw .mw-menu button{max-height:34px;min-height:31px}
 }
+.mw .mc-list .mc-item{padding-right:43px}
 /* The reader's global .01ms transition duration can leave a menu at its
    previous anchor until the first frame. Disable interpolation altogether. */
 @media(prefers-reduced-motion:reduce){.mw .mc-shell,.mw .mc-shell *{transition-property:none!important}}

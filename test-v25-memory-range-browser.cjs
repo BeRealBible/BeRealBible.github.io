@@ -174,7 +174,7 @@ async function check(browser,touch){
       await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
       await click($('.mw-nav [data-order]'));await click($('.mw-menu [data-value=walk]'));
       await click($('.mw-menu [data-done]'));
-      await click($('.mw-nav [data-cards]'));await scroll.locator('svg').first().waitFor();
+      await click($('.mc-list [data-expand]').first());await scroll.locator('svg').first().waitFor();
       await scroll.press('Shift+F10');await save.waitFor();
       const pick=async ref=>{
         const point=await scroll.evaluate((el,ref)=>{
@@ -205,7 +205,7 @@ async function check(browser,touch){
       await page.evaluate(({key,samples})=>localStorage.setItem(key,JSON.stringify(samples)),{key,samples});
       await page.reload();await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
       await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
-      await click($('.mw-nav [data-cards]'));
+      await click($('.mc-list [data-expand]').first());
       const sheets=$('.mw-leaf .mw-scroll svg');
       await sheets.nth(2).waitFor({state:'attached'});
       const offsets=await sheets.evaluateAll(svgs=>{
