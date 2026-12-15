@@ -91,7 +91,7 @@ async function check(browser,width){
     await page.goto(origin+'/?ref=GEN.3:6&curl=off',{timeout:90000});
     await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
     assert.equal(await page.evaluate(()=>window.PAPER_ANDROID===true),native);
-    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
+    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
     await rows.first().waitFor();
     assert.equal(await rows.count(),initial.length);
     await checkListTails(list);

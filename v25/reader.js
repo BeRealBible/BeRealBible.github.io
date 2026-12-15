@@ -1671,6 +1671,7 @@
     }),
     interrupt
   });
+  study?.mountLibrary?.();
   coverZoom?.sync(scale,fitScale,MAX_SCALE);
   // At this point the final SVG, saved ink, index and reading pose already
   // exist. Future on-page annotations belong inside these same .paper faces
@@ -1689,7 +1690,7 @@
       hideColumnShortcut();stopCoast();if(startPanKind==='columnPan')cancelStartPan();
       // A visual viewport narrowed only by the finder keyboard belongs to
       // that sheet, not to the book behind it. Keep the reading pose fixed.
-      const editingSheet=phoneWeb()&&!$('verse-finder').hidden;
+      const editingSheet=phoneWeb()&&(!$('verse-finder').hidden||$('note-library')?.open);
       if(!editingSheet&&controllerReady&&!pointers.size&&!fold&&!jumpState&&!pageJump.activeForeedge&&!opening?.active&&!chapters?.isOpen()){
         const px=x,py=y;constrain();if(x!==px||y!==py)transform(true);
       }

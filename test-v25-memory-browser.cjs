@@ -72,7 +72,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
           '读经应在更多内，换一组、显示数量应在排序菜单内');
       };
       const open=async()=>{
-        await page.evaluate(()=>PaperImmersion.showChrome());await click('.rh-more');await click('#memory-more button');
+        await page.evaluate(()=>PaperImmersion.showChrome());await click('.rh-more');await click('#memory-more [aria-controls="memory-deck"]');
         await page.waitForTimeout(260);await assertFull();assert.ok(await toolsVisible(),'列表默认显示工具');
         await assertTools('cards');
       };

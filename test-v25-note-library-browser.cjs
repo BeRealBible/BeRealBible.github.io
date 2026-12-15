@@ -1,0 +1,216 @@
+'use strict';
+// Synthetic notes only. Pass the merged Android assets/web to exercise the guest vault.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const dir=fs.realpathSync(process.argv[2]||__dirname),android=fs.existsSync(path.join(dir,'android-host.js'));
+const demo=process.argv[3]==='--demo';
+const origin='http://127.0.0.1:37217',api='https://library-test.supabase.co';
+const user={id:'27426463-0000-0000-0000-000000000001',email:'one@example.test'};
+const examples=[
+  ['安静下来，才发现这句话说的是「今天」。不必在今天就把明天的担忧也背起来。',['MAT',6,34,34]],
+  ['爱不是抽象的道理。今天要留出时间，认真听一个人把话说完。',['JHN',3,16,17],['1CO',13,4,7]],
+  ['清早读这一篇，想起昨天散步时经过的小溪。水流不急，却从没有停过。',['PSA',1]],
+  ['面对未知时，我总想先得到整张地图。这里却只说，你要去。',['GEN',12,1,3]],
+  ['关于盼望，再读一次这段经文。',['ROM',5,3,5]],
+  ['带着温柔回答。',['PRO',15,1,1]],
+  ['明天见面时，先问问她最近过得怎样。\n\n别急着给建议。',['JHN',3,16,16]],
+  ['记得停下来，回想这一路。',['GEN',1,31,2,3]],
+  [demo?'读到这里，想起那次迟来的道歉。承认自己的亏欠比解释更需要勇气。':'长文测试。'.repeat(300)+'等候清晨',['JHN',3,18,19]],
+  [demo?'在路上停一停，留心那些原本会错过的相遇。':'<img src=x onerror=alert(1)>',['JHN',4,1,1]]
+];
+const data=examples.map(([text,...refs],i)=>{
+  const t=Date.UTC(2026,10,28-i*5);
+  return {id:'N:'+i,text,refs:refs[0].length===5?[['GEN',1,31,31],['GEN',2,1,3]]:refs,
+    anchorObjects:refs,times:{created:t,updated:t,days:[]}};
+});
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.BROWSER_EXE,headless:!demo});
+ try{
+  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'zh-CN',
+    reducedMotion:'reduce',serviceWorkers:'block'});
+  const errors=[],writes=[];
+  let remote=data.map(n=>({note_key:n.id,refs:n.refs,anchor_objects:n.anchorObjects,body:n.text,revision:1})),complete;
+  const hold=new Promise(resolve=>complete=resolve);
+  const route=async r=>{
+    const req=r.request(),u=new URL(req.url());
+    if(!android&&u.origin===api){
+      const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
+      const send=json=>r.fulfill({headers,json});
+      if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+      if(u.pathname.endsWith('/otp'))return send({});
+      if(u.pathname.endsWith('/verify'))return send({access_token:'a',refresh_token:'a',expires_in:3600,user});
+      if(u.pathname.includes('paper_v25_note_list')){await hold;return send(remote);}
+      if(u.pathname.includes('paper_v25_note_write')){
+        const args=req.postDataJSON();writes.push(args);
+        const row=remote.find(n=>n.note_key===args.anchor_key);
+        row.body=args.note_body;row.revision++;return send({ok:true,revision:row.revision});
+      }
+      return send({});
+    }
+    if(u.origin!==origin||req.method()!=='GET')return r.abort();
+    if(u.pathname==='/setup')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>before</title>'});
+    if(u.pathname.startsWith('/android/'))return r.fulfill({json:{state:'unavailable'}});
+    if(!android&&u.pathname==='/v25/account-config.js')return r.fulfill({contentType:'text/javascript',body:
+      'window.V25_ACCOUNT_CONFIG='+JSON.stringify({url:api,publishableKey:'sb_publishable_demo',notesOrigin:origin,pagesIsolationVerified:true,noteReanchorEnabled:true,noteSpanEnabled:true})});
+    const f=path.resolve(dir,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
+    if(!f.startsWith(dir+path.sep)||!fs.existsSync(f))return r.fulfill({status:404,body:''});
+    return r.fulfill({path:f});
+  };
+  await ctx.route('**/*',route);
+  await ctx.routeWebSocket('**/*',ws=>ws.close());
+  let page;
+  const $=s=>page.locator(s),lib=()=>$('#note-library'),tap=s=>$(s).tap(),body=()=>$('.nl-page .study-notes__view-text').innerText();
+  async function shot(name){
+    if(process.env.NOTE_SHOTS)await page.screenshot({path:path.join(process.env.NOTE_SHOTS,(android?'app-':'web-')+name+'.png')});
+  }
+  async function boot(width,setup=false){
+    page=await ctx.newPage();page.setDefaultTimeout(5500);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
+    await page.setViewportSize({width,height:844});
+    if(setup){
+      await page.goto(origin+'/setup');
+      await page.evaluate(async ({android,data})=>{
+        localStorage.setItem('paper:v25:first-guide:1','seen');
+        if(android)await new Promise((resolve,reject)=>{
+          const req=indexedDB.open('brb-local-study',1);
+          req.onupgradeneeded=()=>{req.result.createObjectStore('notes');req.result.createObjectStore('restore');};
+          req.onsuccess=()=>{
+            const tx=req.result.transaction(['notes'],'readwrite');
+            for(const item of data)tx.objectStore('notes').put(JSON.stringify(item),'paper-bible-v25-private-notes-v1:guest:'+encodeURIComponent(item.id));
+            tx.oncomplete=()=>{req.result.close();resolve();};tx.onabort=reject;
+          };
+        });
+      },{android,data});
+    }
+    await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout:90000});
+    await page.waitForSelector('html[data-rule-layout=ready]',{state:'attached',timeout:90000});
+    await page.waitForTimeout(280);
+  }
+  const enter=async()=>{await page.evaluate(()=>PaperImmersion.showChrome());await tap('.rh-more');await tap('#memory-more [aria-controls="note-library"]');};
+  async function back(){
+    await page.waitForTimeout(180);
+    if(android)assert.ok(await page.evaluate(()=>V25OverlayBack.back()));
+    else await page.goBack();
+    await page.waitForTimeout(180);
+  }
+  if(!android){
+    const desktop=await browser.newContext({viewport:{width:550,height:780},reducedMotion:'reduce',serviceWorkers:'block'});
+    await desktop.route('**/*',route);
+    const pc=await desktop.newPage();await pc.goto(origin+'/');
+    await pc.waitForSelector('html[data-pc-finder]',{state:'attached'});
+    assert.equal(await pc.locator('#note-library').count(),0);
+    assert.equal(await pc.locator('#memory-more button').count(),1);
+    await desktop.close();
+  }
+  await boot(android?390:680,true);await enter();
+  if(!android)await page.setViewportSize({width:390,height:844});
+  if(demo&&android){
+    await page.exposeFunction('toggleFold',async()=>{
+      await page.setViewportSize({width:page.viewportSize().width===390?812:390,height:844});
+    });
+    await page.evaluate(()=>addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();window.toggleFold();}}));
+    await page.waitForEvent('close',{timeout:0});return;
+  }
+  if(!android){
+    await tap('.nl-login');await $('#paper-account-email').fill(user.email);
+    await $('#paper-account-send button[type=submit]').click();await $('#paper-account-code').fill('123456');
+    await $('#paper-account-verify button[type=submit]').click();await $('#paper-account-enable').waitFor();
+    await $('#paper-account-close').click();
+    await lib().waitFor();
+    await page.evaluate(data=>{
+      for(const item of data.slice(0,-1)){
+        const key='paper-bible-v25-private-notes-v1:'+encodeURIComponent(V25Account.notesScope)+':'+encodeURIComponent(item.id);
+        localStorage.setItem(key,JSON.stringify(item));
+      }
+      dispatchEvent(new StorageEvent('storage',{key:null}));
+    },data);
+    complete();
+  }
+  await $('.nl-row').nth(data.length-1).waitFor({state:'attached'});await page.waitForTimeout(180);
+  assert.equal(await $('.nl-row').count(),data.length);assert.equal(await $('.nl-row img').count(),0);
+  assert.ok(await $('.nl-text').first().evaluate(el=>el.getBoundingClientRect().height>24));
+  if(android){
+    await page.evaluate(()=>document.documentElement.style.setProperty('--paper-android-top-overlay','42px'));
+    assert.ok((await $('.nl-exit').boundingBox()).y>=42);
+    assert.equal(await page.evaluate(()=>document.documentElement.dataset.readerChrome),'visible');
+  }
+  await shot('list');
+  await $('.nl-row').first().tap();await tap('.nl-star');await back();await tap('.nl-stars');
+  assert.equal(await $('.nl-row').count(),1);
+  await tap('.nl-walk');assert.equal(await body(),data[0].text);await tap('.nl-next');
+  await tap('.nl-stars');assert.equal(await $('.nl-row').count(),data.length);
+  await $('.nl-query').fill('等候清晨');assert.equal(await $('.nl-text mark').innerText(),'等候清晨');
+  await $('.nl-row').first().tap();
+  const portion=()=>$('.nl-page').evaluate(el=>el.scrollTop/(el.scrollHeight-el.clientHeight));
+  await $('.nl-page').evaluate(el=>el.scrollTop=(el.scrollHeight-el.clientHeight)*.4);
+  await page.waitForTimeout(150);
+  await page.setViewportSize({width:680,height:820});await page.waitForTimeout(350);
+  assert.ok(Math.abs(await portion()-.4)<.03);
+  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(350);
+  assert.ok(Math.abs(await portion()-.4)<.03);
+  await back();
+  await $('.nl-query').fill('约3:16');assert.equal(await $('.nl-row').count(),2);
+  await $('.nl-query').fill('绝无此词');assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-walk').isDisabled());
+  await tap('.nl-reset');
+  await $('.nl-book').selectOption('GEN');assert.equal(await $('.nl-row').count(),2);
+  await $('.nl-sort').selectOption('bible');await $('.nl-row').first().tap();
+  assert.equal(await body(),data[7].text);assert.ok(await $('.nl-page [data-note-verse]').count()>=4);
+  await back();assert.equal(await $('.nl-book').inputValue(),'GEN');
+  await $('.nl-book').selectOption('');await $('.nl-query').fill('爱不是');
+  await $('.nl-row').first().tap();assert.equal(await body(),data[1].text);await shot('detail');
+  await page.setViewportSize({width:812,height:844});await page.waitForTimeout(150);await shot('wide');
+  assert.ok(await $('.nl-page .study-notes__view').evaluate(el=>el.querySelector('.study-notes__references').getBoundingClientRect().left>el.querySelector('.study-notes__view-text').getBoundingClientRect().right));
+  await $('.nl-page .study-notes__passage-title').first().tap();await $('#note-library .compare-slip:not([hidden])').waitFor();
+  await back();assert.equal(await body(),data[1].text);
+  await tap('.nl-page [aria-label="编辑笔记"]');
+  await tap('.nl-page .study-notes__search-toggle');
+  await $('.nl-page .study-notes__ref-input').fill('拔示巴进入内室见王');
+  await tap('.nl-page .study-notes__keyword');
+  await lib().getByRole('button',{name:/列王纪上 1:15/}).tap();
+  await lib().getByRole('complementary',{name:'选取关联经文浮窗'}).waitFor();
+  await back();await lib().locator('#verse-finder').waitFor();
+  await back();await lib().locator('.study-notes__ref-input').waitFor();
+  await back();await lib().locator('.study-notes__field').waitFor();
+  assert.equal(await $('#note-library #verse-finder').count(),0);
+  await page.setViewportSize({width:320,height:640});await page.waitForTimeout(150);
+  const field=$('.nl-page .study-notes__field');assert.equal(await field.inputValue(),data[1].text);assert.equal(writes.length,0);
+  await shot('edit');
+  await field.fill(data[1].text+' 记得。');await page.waitForTimeout(300);
+  await back();assert.ok((await body()).endsWith('记得。'));await back();
+  assert.equal(await $('.nl-query').inputValue(),'爱不是');
+  await $('.nl-query').fill('');await $('.nl-book').selectOption('JHN');
+  await tap('.nl-walk');const first=await body();await shot('walk');
+  const cdp=await ctx.newCDPSession(page);
+  async function swipe(dx,dy){
+    const points=t=>[{x:160-dx/2+t*dx,y:300-dy/2+t*dy}];
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:points(0)});
+    for(const t of [.25,.5,.75,1])await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:points(t)});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(200);
+  }
+  await swipe(2,-160);assert.equal(await body(),first);await page.waitForTimeout(500);
+  await swipe(-146,4);const afterSlide=await body();assert.notEqual(afterSlide,first);
+  await swipe(138,4);assert.equal(await body(),first);
+  await tap('.nl-next');const second=await body();assert.notEqual(first,second);assert.equal(afterSlide,second);
+  await tap('.nl-prev');assert.equal(await body(),first);await tap('.nl-next');assert.equal(await body(),second);
+  await page.waitForTimeout(300);
+  if(android){
+    const transfer=await page.evaluate(()=>localStorage.getItem('paper:v25:memory-fold:1'));
+    assert.equal(JSON.parse(transfer).surface,'notes');assert.ok(!transfer.includes(second.slice(0,6)));
+    await page.close();await boot(812);await lib().waitFor();assert.equal(await body(),second);
+  }else await page.setViewportSize({width:812,height:844});
+  await page.waitForTimeout(200);await shot('walk-open');const seen=new Set([first,second]);
+  for(let i=0;i<2;i++){await tap('.nl-next');seen.add(await body());}
+  assert.equal(seen.size,4);assert.match(await $('.nl-next').innerText(),/再走一轮/);
+  const last=await body();await tap('.nl-next');assert.notEqual(await body(),last);
+  await back();assert.equal(await $('.nl-row').count(),4);
+  await $('.nl-row').first().tap();await tap('.nl-page .study-notes__trash');await back();
+  assert.equal(await $('.nl-page .study-notes__view:visible').count(),1);
+  await tap('.nl-page .study-notes__trash');await tap('.nl-page .study-notes__delete-confirm');await $('.nl-row').first().waitFor();
+  assert.equal(await $('.nl-row').count(),3);assert.equal(writes.length,android?0:2);
+  await back();assert.equal(await $('#note-library[open]').count(),0);
+  await enter();await tap('.nl-stars');
+  assert.equal(await $('.nl-row').count(),1);assert.match(await $('.nl-row').first().innerText(),/安静下来/);
+  await $('.nl-row').first().tap();await page.evaluate(()=>dispatchEvent(new CustomEvent('paper-note-scope-changed')));
+  assert.equal(await $('#note-library[open],.nl-row,.nl-page').count(),0);
+  assert.deepEqual(errors,[]);console.log('PASS',android?'Android guest':'mobile web account','library, lookup, citations, editing, round, fold, back and deletion');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

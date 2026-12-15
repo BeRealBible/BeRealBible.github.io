@@ -39,7 +39,8 @@
   .study-notes__icon:not(.study-notes__copy):hover:not(:disabled){background:#a4774011}
   .study-notes__copy:hover:not(:disabled){color:#573926}
 }
-.study-notes__toolbar .study-notes__copy:active:not(:disabled){background:#a4774016}
+html:not([data-phone-finder]) .study-notes__toolbar .study-notes__copy:active:not(:disabled){background:#a4774016}
+    html[data-phone-finder] .study-notes__toolbar .study-notes__copy:active:not(:disabled){color:#913f30}
 .study-notes__icon:disabled{opacity:.46;cursor:default}
 .study-notes__copy-toast{position:absolute;z-index:1;inset-inline-end:4px;inset-block-start:calc(100% + 4px);pointer-events:none;white-space:nowrap}
 .study-notes__copy-toast:not(:empty){padding:5px 9px;border:1px solid #d7c7ac;border-radius:5px;background:#fffaee;color:#634d3b;

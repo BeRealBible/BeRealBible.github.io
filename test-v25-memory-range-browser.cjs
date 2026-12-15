@@ -103,7 +103,7 @@ async function check(browser,touch){
     await page.goto(origin+'/?ref=GEN.3:6&curl=off',{timeout:90000});
     await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
     assert.equal(await page.evaluate(()=>window.PAPER_ANDROID===true),native);
-    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
+    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
     if(touch){
       await click($('.mw-nav [data-order]'));await click($('.mw-menu [data-limit="3"]'));
       await click($('.mw-menu [data-done]'));
@@ -171,7 +171,7 @@ async function check(browser,touch){
       // Joined print labels use 24:29-30, while the single canonical text row owns both numbers.
       await page.evaluate(k=>localStorage.setItem(k,JSON.stringify([{code:'GEN',ref:'24:25–28',count:0}])),key);
       await page.reload();await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
-      await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
+      await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
       await click($('.mw-nav [data-order]'));await click($('.mw-menu [data-value=walk]'));
       await click($('.mw-menu [data-done]'));
       await click($('.mc-list [data-expand]').first());await scroll.locator('svg').first().waitFor();
@@ -204,7 +204,7 @@ async function check(browser,touch){
       const samples=[{code:'2CO',ref:'5:19',count:0},{code:'GEN',ref:'3:6',count:0},{code:'PSA',ref:'19:10',count:0}];
       await page.evaluate(({key,samples})=>localStorage.setItem(key,JSON.stringify(samples)),{key,samples});
       await page.reload();await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
-      await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
+      await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
       await click($('.mc-list [data-expand]').first());
       const sheets=$('.mw-leaf .mw-scroll svg');
       await sheets.nth(2).waitFor({state:'attached'});

@@ -289,6 +289,7 @@
         active:()=>scope()===id,online:()=>win.navigator.onLine!==false,transport:win.V25Account.noteTransport(id),
         spansEnabled:win.V25Account.noteSpanEnabled,locks:win.navigator.locks,makeChannel:win.BroadcastChannel&&((key)=>new win.BroadcastChannel(key)),
         retrySoon(){if(!timer)timer=win.setTimeout(()=>{timer=0;if(scope()===id)model.refresh();},2500);}});
+      model.ids=local.ids;
       models.set(id,model);model.listen(notesChanged);model.refresh();return model;
     };
     if(notesEnabled){
@@ -386,13 +387,14 @@
           load().then(render,()=>{if(status.isConnected){status.removeAttribute('aria-busy');status.textContent='问答未能载入。请关闭后重试。';}});
         }
     }
-    function renderMaterial(scroll,description,model,profile,initial){
+    function renderMaterial(scroll,description,model,profile,initial,library){
+      const notice=library?.notice||feedback;
       const doc=scroll.ownerDocument,make=(tag,cls,text)=>{
         const el=doc.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;
       };
       const header=make('div','study-material__header'),bar=make('div','study-material__bar'),tabs=make('div','study-material__tabs');
       tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','经文资料');
-      const slip=scroll.closest('.compare-slip'),owner=slip.id,parts={};
+      const slip=library?.dialog||scroll.closest('.compare-slip'),owner=slip.id,parts={};
       for(const [key,label] of [['notes','笔记'],['qa','问答']]){
         const button=make('button','study-material__tab',label),panel=make('div','study-material__panel');
         button.type='button';button.id=owner+'-tab-'+key;panel.id=owner+'-pane-'+key;
@@ -436,6 +438,12 @@
       const viewTimes=make('div','study-notes__times'),editTimes=make('div','study-notes__times');
       function paintTimes(node,id){
         const {created,updated,days}=win.V25Notes.times(model.get(id)?.times);
+        if(library&&node===viewTimes){
+          const date=created||updated;
+          const label=date?(created?'写于 ':'编辑于 ')+new Date(date).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'}):'';
+          if(node.textContent!==label)node.textContent=label;
+          return;
+        }
         const format=t=>{
           const d=new Date(t),pad=n=>String(n).padStart(2,'0');
           return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
@@ -464,7 +472,7 @@
       viewer.append(viewTitle,viewBody,viewTimes,viewStatus,references,deletePrompt);
       const refEditor=win.V25NoteRefEditor({doc,parser,books:paper.books,editable:win.V25Account?.noteReanchorEnabled===true,
         spansEnabled:win.V25Account?.noteSpanEnabled===true,
-        preview:openCitation,closePreview:closeCitation,openSearch:openNoteSearch,closeSearch:closeNoteSearch,excerpt:anchor=>{
+        preview:library?library.preview:openCitation,closePreview:closeCitation,openSearch:openNoteSearch,closeSearch:closeNoteSearch,excerpt:anchor=>{
           const loc=parser.locations(anchor)[0],first=scripture.resolve(loc)[0];
           return first?.text||'';
         },browse:anchor=>{
@@ -482,6 +490,12 @@
       compose.append(notebook,hint,status,editTimes);parts.notes.panel.append(listing,viewer,compose);
       let active=null,viewing=null,editing=null,editReturn=null,listTop=0,renderedRefs=null,deleteTarget=null;
       let qaRendered=false,seenText='',composing=false,copyTimer=0;
+      if(library){
+        bar.hidden=true;
+        noteBar.insertBefore(library.heading,actions);actions.prepend(library.star);
+        viewTitle.hidden=true;
+        viewer.insertBefore(viewTimes,viewBody);
+      }
       const idForNew=()=> 'N:'+win.crypto.randomUUID().replaceAll('-','').toUpperCase();
       const fromItem=item=>describe((item.anchorObjects||item.refs).map(grammar.decode));
       function currentDescriptor(id){
@@ -505,6 +519,7 @@
         labelButton(back,editing&&editReturn?'返回笔记详情':'返回笔记列表');
       }
       function showNoteScreen(screen){
+        library?.screen(screen);
         listing.hidden=screen!=='list';viewer.hidden=screen!=='view';compose.hidden=screen!=='edit';
         if(screen!=='view'){
           if(deletePrompt.open)deletePrompt.close();
@@ -521,7 +536,7 @@
         if(model)newNote();else open(description.objects,add,'write');
       });
       function listNotes(){
-        if(editing||viewing||active!=='notes')return;
+        if(library||editing||viewing||active!=='notes')return;
         const matches=model?.query(description.objects)||[],frag=doc.createDocumentFragment();
         if(!model){frag.append(make('p','study-notes__empty','登录后可查看自己的云端笔记。'));listing.replaceChildren(frag);return;}
         const focusedId=doc.activeElement?.dataset.noteId;
@@ -540,7 +555,13 @@
       function passage(anchor){
         const card=make('div','study-notes__passage'),book=scripture.index(anchor.code);
         const cross=anchor.endCh>anchor.ch;
-        card.append(make('h4','study-notes__passage-title',grammar.label(book?.book.name||anchor.code,anchor)));
+        const title=grammar.label(book?.book.name||anchor.code,anchor);
+        if(library){
+          const link=button(title,'study-notes__passage-title');
+          link.setAttribute('aria-label','查看上下文：'+title);
+          link.onclick=()=>library.preview({locations:parser.locations(anchor)},{anchor:link});
+          card.append(link);
+        }else card.append(make('h4','study-notes__passage-title',title));
         let hasText=false;
         for(const {ch,rows} of passageRows(anchor,scripture,parser)){
           if(!rows.length)continue;
@@ -578,7 +599,7 @@
         if(!editing&&!viewing)listTop=scroll.scrollTop;
         editing=null;editReturn=null;refEditor.reset();viewing=id;
         paintViewing();showNoteScreen('view');scroll.scrollTop=top;
-        focus.focus({preventScroll:true});
+        (library&&focus===viewTitle?library.heading:focus).focus({preventScroll:true});
       }
       function show(key){
         if(active===key)return;
@@ -610,7 +631,7 @@
       },{capture:true,passive:true,signal});
       scroll.addEventListener('pointerdown',event=>{
         const target=event.target;
-        if(event.pointerType!=='touch'||!event.isPrimary||!active||
+        if(library||event.pointerType!=='touch'||!event.isPrimary||!active||
           (!tabTarget(target)&&target.closest?.('button:not(.study-notes__open),[role=button],a,textarea,input,select,[contenteditable]')))return;
         swipe={id:event.pointerId,x:event.clientX,y:event.clientY,time:win.performance.now(),from:active,horizontal:false};
       },{passive:true,signal});
@@ -664,6 +685,7 @@
       field.addEventListener('compositionstart',()=>{composing=true;});
       field.addEventListener('compositionend',e=>{composing=false;record(e);});
       function returnToList(){
+        if(library)return library.back();
         const id=viewing;
         editing=null;viewing=null;editReturn=null;refEditor.reset();showNoteScreen('list');listNotes();
         if(active==='notes')scroll.scrollTop=listTop;else parts.notes.top=listTop;
@@ -676,10 +698,11 @@
       }
       back.addEventListener('click',backOne);
       const parent=scroll.closest('.compare-slip');
+      const inView=()=>!!parent||!!library?.dialog.open;
       const detachView=win.V25OverlayBack.register(viewer,{parent,layer:1,
-        active:()=>!!parent&&!noteBar.hidden&&active==='notes'&&!!(viewing||editReturn),dismiss:backOne});
+        active:()=>inView()&&!noteBar.hidden&&active==='notes'&&!!(viewing||editReturn),dismiss:backOne});
       const detachEdit=win.V25OverlayBack.register(compose,{parent,layer:2,
-        active:()=>!!parent&&!noteBar.hidden&&active==='notes'&&!!editing,dismiss:backOne});
+        active:()=>inView()&&!noteBar.hidden&&active==='notes'&&!!editing,dismiss:backOne});
       copy.addEventListener('click',async()=>{
         if(!viewing||profile!==scope())return;
         const id=viewing,desc=currentDescriptor(id),tools=win.PaperTextSelection;
@@ -690,7 +713,7 @@
         const ok=await writeNoteClipboard(win,tools,payload);
         if(signal.aborted||!viewer.isConnected||active!=='notes'||viewing!==id||profile!==scope())return;
         if(ok||tools.fallbackCopy(doc,manualCopy,payload.text))showCopyToast();
-        else{clearCopyToast();feedback('浏览器未允许自动复制，可手动复制已选文字');}
+        else{clearCopyToast();notice('浏览器未允许自动复制，可手动复制已选文字');}
       });
       trash.addEventListener('click',()=>{
         if(!viewing||profile!==scope()||deletePrompt.open)return;
@@ -702,11 +725,11 @@
       confirmDelete.addEventListener('click',()=>{
         const target=deleteTarget;deleteTarget=null;deletePrompt.close();
         if(!target||viewing!==target.desc.noteId||profile!==scope())return;
-        if(!model.remove(target.desc,target.body,viewer))feedback('笔记已变更或仍在同步，请稍后重试。');
+        if(!model.remove(target.desc,target.body,viewer))notice('笔记已变更或仍在同步，请稍后重试。');
       });
       const off=model?.listen((key,source)=>{
         if(key&&(key===viewing||key===editing?.noteId)&&source==='removed'){
-          returnToList();feedback('笔记已删除');return;
+          returnToList();notice('笔记已删除');return;
         }
         if(editing&&key==null){statusText();return;}
         if(editing&&key===editing.noteId){
@@ -734,7 +757,8 @@
         else if(!active)show(availability.hasAny(description.objects)?'qa':'notes');
         else if(editing)returnToList();
       };
-      request(initial);
+      if(library){show('notes');startViewing(library.id);}
+      else request(initial);
       return {request,dispose(){if(deletePrompt.open)deletePrompt.close();clearCopyToast();swipeEvents.abort();refEditor.dispose();detachEdit();detachView();off?.();}};
     }
     function open(next,restore,mode='view'){
@@ -915,7 +939,16 @@
       win.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)setMarking(e.newValue!=='0');});
       let markPreference=null;try{markPreference=win.localStorage.getItem(KEY);}catch{}setMarking(markPreference!=='0');
     }
-    return {open,openChapterBadge,notesEnabled,hasAny:objects=>availability.hasAny(objects)||!!notes()?.query(objects).length,
+    function mountLibrary(){
+      if(!notesEnabled||!root.hasAttribute('data-phone-finder'))return;
+      return win.V25NoteLibrary?.mount({stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,
+        render(scroll,model,library){
+          const item=model.get(library.id);
+          return renderMaterial(scroll,fromNote(item),model,scope(),null,library);
+        }});
+    }
+    function fromNote(item){return describe((item.anchorObjects||item.refs).map(grammar.decode));}
+    return {open,openChapterBadge,notesEnabled,mountLibrary,hasAny:objects=>availability.hasAny(objects)||!!notes()?.query(objects).length,
       openSettings(){if(!settings.open)settings.showModal();}};
   }
   return {buildAvailability,createAvailability,createReferenceIndex,createIndex,chapterOf,paperCueLine,chapterCountBox,describeSelection,noteStarts,formatNoteCopy,mount};

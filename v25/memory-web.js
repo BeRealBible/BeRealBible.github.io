@@ -202,7 +202,7 @@
     const more=document.createElement('dialog'),dialog=document.createElement('dialog'),back=document.createElement('button');
     more.id='memory-more';more.setAttribute('aria-label','更多');
     const cardsIcon=icon('M6 3h12M4 6h16M2 9h20v12H2zM9 9v7l3-2 3 2V9');
-    more.innerHTML='<button>'+cardsIcon+'背经卡片<span aria-hidden="true">›</span></button>';
+    more.innerHTML='<button aria-controls="memory-deck">'+cardsIcon+'背经卡片<span aria-hidden="true">›</span></button>';
     dialog.id='memory-deck';dialog.className='mw';dialog.setAttribute('aria-label','背经卡片');
     dialog.innerHTML=[
       '<div class="mc-shell">',

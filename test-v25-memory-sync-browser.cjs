@@ -159,7 +159,7 @@ async function foreground(d){
     pc.offline=true;await pc.ctx.setOffline(true);
     await p.waitForFunction(()=>!navigator.onLine);
     await p.evaluate(()=>PaperImmersion.showChrome());
-    await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
+    await p.locator('.rh-more').click();await p.locator('#memory-more [aria-controls="memory-deck"]').click();
     const view='paper:v25:memory-view:1:'+scope('a'),originalPrefs=JSON.stringify(prefs.a);
     await p.locator('.mw-nav [data-order]').click();
     await p.locator('.mw-menu [data-value="walk"]').click();
@@ -189,7 +189,7 @@ async function foreground(d){
     // Editing on either mobile reader queues a deletion plus a new range.
     const app=phone.page;
     await app.bringToFront();await app.evaluate(()=>PaperImmersion.showChrome());
-    await app.locator('.rh-more').tap();await app.locator('#memory-more button').tap();
+    await app.locator('.rh-more').tap();await app.locator('#memory-more [aria-controls="memory-deck"]').tap();
     const edit=app.locator('.mw-nav [data-edit]');
     assert.ok(await edit.isDisabled());
     await app.locator('.mc-item').filter({hasText:'创世记 '+shared}).tap();
@@ -215,7 +215,7 @@ async function foreground(d){
     await login(pc,'b');await expectDeck(pc,other);
     await waitCloud(()=>cloud.b[key('2:8')]);
     await p.evaluate(()=>PaperImmersion.showChrome());
-    await p.locator('.rh-more').click();await p.locator('#memory-more button').click();
+    await p.locator('.rh-more').click();await p.locator('#memory-more [aria-controls="memory-deck"]').click();
     assert.equal(await p.locator('.mw-nav [data-order]').evaluate(n=>n.value),'recent');
     assert.equal(await p.locator('.mw-menu [data-limit][aria-checked=true]').getAttribute('data-limit'),'0');
     console.log('PASS 随机偏好仅留本设备，账号隔离且不进入同步');

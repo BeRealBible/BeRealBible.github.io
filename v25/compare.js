@@ -84,7 +84,7 @@
     tools.setAttribute('role','group');tools.setAttribute('aria-label','浮窗操作');
     tools.append(back,jump,pin,minimize,exit);head.append(name,tools);
     panel.append(head,scroll,resize);home.append(panel);
-    const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,active:()=>!config?.picker,...select});
+    const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,active:()=>!config?.picker&&!config?.readOnly,...select});
     const pickingHints=['data-verse-picking','aria-keyshortcuts','aria-description'].map(attr=>[attr,scroll.getAttribute(attr)]);
     const clock=()=>win.performance.now();
     function limits(){
@@ -302,7 +302,7 @@
         heading.append(control);
       }else{
         heading.textContent=title;heading.dataset.studyChapter=code+'.'+chapter;
-        if(select?.onStudy){heading.tabIndex=0;heading.setAttribute('aria-description',select.onWriteNote?'长按或按回车选择整章，写笔记或查看资料。':'长按或按回车选择整章，查看经文问答。');}
+        if(!config.readOnly&&select?.onStudy){heading.tabIndex=0;heading.setAttribute('aria-description',select.onWriteNote?'长按或按回车选择整章，写笔记或查看资料。':'长按或按回车选择整章，查看经文问答。');}
       }
       section.append(heading);
       let paragraph;
@@ -425,7 +425,7 @@
       panel.setAttribute('aria-label',config.ariaLabel||'经文对照浮窗');
       scroll.setAttribute('aria-label',study?(config.material?'经文资料列表':'思考问答列表'):'浮窗经文');
       for(const [attr,value] of pickingHints){
-        if(study||config.picker||value===null)scroll.removeAttribute(attr);
+        if(study||config.picker||config.readOnly||value===null)scroll.removeAttribute(attr);
         else scroll.setAttribute(attr,value);
       }
       exit.title=study?(config.material?'关闭资料浮窗':'关闭问答浮窗'):'关闭经文浮窗';exit.setAttribute('aria-label',exit.title);
@@ -551,29 +551,30 @@
     function openPreview(locs,settings){
       const rows=scripture.from(locs);
       if(!rows.length||rows.some(row=>row.code!==rows[0].code))return false;
-      if(preview.panel.hidden)makeRoom(settings.keepOpen);
+      if(preview.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
       const pin=(selected,seed)=>display(selected,settings.keywords?.length?
         {seed,keywords:settings.keywords,label:'对照 · 搜索命中'}:{seed,highlightRows:settings.highlightRows},
         {promote:true,keepOpen:settings.keepOpen});
       return preview.open({...settings,rows,
-        onPin:pin,
-        onJump:settings.onJump||((row)=>{preview.close('jump');onJump?.(row);})});
+        onPin:settings.readOnly?null:pin,
+        onJump:settings.readOnly?null:settings.onJump||((row)=>{preview.close('jump');onJump?.(row);})});
     }
     function openNotePick(loc,{owner,picker,keywords,onClose}){
       const rows=Array.isArray(loc)?scripture.from(loc):scripture.resolve(loc);if(!rows.length||!owner?.isConnected)return false;
-      if(preview.panel.hidden)makeRoom(sourcePin(owner));
-      return preview.open({kind:'note-pick',label:'选取关联经文',ariaLabel:'选取关联经文浮窗',rows,keywords,picker,
+      const portal=owner.closest('#note-library');
+      if(preview.panel.hidden&&!portal)makeRoom(sourcePin(owner));
+      return preview.open({portal,kind:'note-pick',label:'选取关联经文',ariaLabel:'选取关联经文浮窗',rows,keywords,picker,
         focus:true,onBack:true,onClose});
     }
     // Portaling into the active dialog keeps the same preview interactive
     // above its caller, without a second scripture renderer or a new slot.
-    function openCitation(reference,{anchor,portal}={}){
+    function openCitation(reference,{anchor,portal,readOnly}={}){
       if(!reference?.locations?.length||!anchor?.isConnected||portal&&!portal.contains(anchor))return false;
       if(citationAnchor===anchor&&!preview.panel.hidden){preview.close('dismiss',true);return true;}
       const highlightRows=scripture.from(reference.locations.filter(loc=>!loc.whole));
       const keepOpen=sourcePin(anchor);
       const ok=openPreview(reference.locations,{kind:'footnote',label:'引用经文',ariaLabel:'引用经文浮窗',
-        focus:true,anchor,portal,keepOpen,highlightRows,
+        focus:true,anchor,portal,keepOpen,highlightRows,readOnly,
         onClose(_,restore){
           if(citationAnchor===anchor)citationAnchor=null;
           anchor.setAttribute('aria-expanded','false');

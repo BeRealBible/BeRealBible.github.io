@@ -274,7 +274,7 @@
     };
     tab.onclick=()=>open();noteClose.onclick=()=>{if(note)closeNote(note.owner,true);};
     root.V25OverlayBack.register(panel,{
-      layer:()=>document.querySelector('.compare-slip:not([hidden])')?48:31,
+      layer:()=>note?.portal||document.querySelector('.compare-slip:not([hidden])')?48:31,
       // A verse preview hides the ordinary finder, but closing the verse
       // reveals that same finder as the next layer.
       active:()=>!panel.hidden||mode==='preview'&&windows.preview.is('search'),
@@ -327,7 +327,9 @@
       closeGroups();remember();
       const saved={mode,start,scope,mount,trails,trail:trail(),query:input.value,queryKind};
       if(windows.preview.is('search'))windows.preview.close('screen');
-      note={...options,saved};mode='browse';scope='all';mount=null;trails={};
+      const portal=options.owner.closest('#note-library');
+      if(portal)portal.append(panel);
+      note={...options,saved,portal};mode='browse';scope='all';mount=null;trails={};
       noteUI();scopeUI();input.value=options.query;refresh(true,'keyword');
       if(input.value.trim())(list.firstElementChild||noteClose).focus({preventScroll:true});
       else input.focus({preventScroll:true});
@@ -337,6 +339,7 @@
       if(!note||owner&&owner!==note.owner&&!owner.contains(note.owner))return false;
       const {anchor:entry,saved}=note;
       if(windows.preview.is('note-pick'))windows.preview.close('screen');
+      if(note.portal)tab.before(panel);
       closeGroups();note=null;noteUI();
       mode=fromBack&&saved.mode!=='off'?'tucked':saved.mode==='preview'?'browse':saved.mode;
       start=saved.start;scope=saved.scope;mount=saved.mount;trails=saved.trails;input.value=saved.query;

@@ -70,7 +70,7 @@ async function check(browser,width){
       assert.ok(Math.abs(r.x-after.x)<2&&Math.abs(r.y-after.y)<2,label+'：左上角保持不变');
       assert.equal(await panel.getAttribute('data-adjust'),null);
     };
-    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
+    await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
     await click($('.mc-item').first());await click($('.mw-nav [data-float]'));
     await drag(preview,'背经列表',6,19);
     assert.ok(await $('#memory-deck').isVisible());
