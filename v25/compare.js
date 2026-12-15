@@ -141,6 +141,9 @@
         Object.assign(panel.style,{zoom:String(z),left:left/z+'px',top:top/z+'px',right:'auto',bottom:'auto',
           width:width/z+'px',height:height/z+'px'});
         if(config.material)panel.style.setProperty('--note-ui-scale',String(Math.min(1,1.2/z)));
+        // Allow a fingertip to miss the visible fold by 22 screen pixels
+        // regardless of paper zoom. The handle starts inside a 1px border.
+        panel.style.setProperty('--slip-grip-outset',(1+22/z)+'px');
         panel.dataset.slipScale=String(z);
         if(mark?.el?.isConnected)scroll.scrollTop=mark.el.offsetTop-mark.offset;
         else if(mark?.top!=null)scroll.scrollTop=mark.top;

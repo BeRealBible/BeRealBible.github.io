@@ -158,11 +158,13 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 /* A near miss must hit the same button before an outside pointerdown
    dismisses a preview. Keep the scrollport clipped, not the grip. */
 .compare-slip:not([data-collapsed]){overflow:visible}
-@supports (overflow-clip-margin:14px){
-  .compare-slip:not([data-collapsed]){overflow:clip;overflow-clip-margin:14px}
+@supports (overflow-clip-margin:23px){
+  .compare-slip:not([data-collapsed]){overflow:clip;overflow-clip-margin:var(--slip-grip-outset,23px)}
 }
 .compare-slip__resize{position:absolute;z-index:2;bottom:0;right:0;width:28px;height:28px;cursor:nwse-resize;touch-action:none;color:#795f43}
-.compare-slip__resize::before{content:"";position:absolute;inset:0 -12px -12px 0}
+.compare-slip__resize::before{
+  content:"";position:absolute;inset:0 calc(-1 * var(--slip-grip-outset,23px)) calc(-1 * var(--slip-grip-outset,23px)) 0
+}
 .compare-slip__resize::after{content:"";position:absolute;right:0;bottom:0;width:16px;height:16px;background:linear-gradient(135deg,#fff5d8 0,#f1e1b9 46%,#a38655 50%,#cfb58b 53%,#b79a6e);clip-path:polygon(100% 0,0 100%,100% 100%);pointer-events:none}
 .compare-slip__resize:hover::after{filter:brightness(1.06)}
 .paper-selection-tools[hidden]{display:none}
@@ -180,7 +182,6 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 }
 @media(max-width:639px),(any-pointer:coarse){
   .compare-slip__resize{width:31px;height:31px}
-  .compare-slip__resize::before{right:-14px;bottom:-14px}
 }
 @media(prefers-reduced-transparency:reduce){.compare-slip[data-collapsed],#vf-tab{background:#f4e8cd}}
 @media(forced-colors:active){

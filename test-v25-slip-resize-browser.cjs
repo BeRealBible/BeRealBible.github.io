@@ -35,6 +35,22 @@ async function check(browser,width){
     const drag=async(panel,label,ox,oy)=>{
       await panel.waitFor();await wait();
       const r=await panel.boundingBox();
+      // A short touch, a failed long press or an OS cancellation must not be
+      // interpreted as an outside dismissal or leave the next drag captured.
+      const cx=r.x+r.width-5,cy=r.y+r.height+16;
+      if(touch)await page.touchscreen.tap(cx,cy);else await page.mouse.click(cx,cy);
+      await wait();
+      assert.ok(await panel.isVisible(),label+'：折角下方轻点即松手误关');
+      if(touch){
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:cx,y:cy,id:1}]});
+        await page.waitForTimeout(550);
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+      }else{
+        await page.mouse.down();await page.mouse.move(cx+4,cy+3);await page.mouse.up();
+      }
+      await wait();
+      assert.ok(await panel.isVisible(),label+'：按住后松手或取消误关');
+      assert.equal(await panel.getAttribute('data-adjust'),null);
       const x=Math.min(width-2,r.x+r.width+ox),y=r.y+r.height+oy;
       const target=await panel.evaluate((panel,{x,y})=>document.elementFromPoint(x,y)===panel.querySelector('.compare-slip__resize'),{x,y});
       const send=(type,t=0)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x-35*t,y:y-42*t,id:1}]});
@@ -46,6 +62,9 @@ async function check(browser,width){
         if(touch){for(let i=1;i<=5;i++)await send('touchMove',i/5);}
         else await page.mouse.move(x-35,y-42,{steps:5});
       }finally{if(touch)await send('touchEnd');else await page.mouse.up();}
+      // Do not let the next independent tap land in the browser's
+      // post-drag click suppression window.
+      if(touch)await page.waitForTimeout(380);
       await wait();const after=await panel.boundingBox();
       assert.ok(after&&after.width<r.width-20&&after.height<r.height-23,label+'：应缩小且不关闭');
       assert.ok(Math.abs(r.x-after.x)<2&&Math.abs(r.y-after.y)<2,label+'：左上角保持不变');
@@ -53,15 +72,19 @@ async function check(browser,width){
     };
     await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more button'));
     await click($('.mc-item').first());await click($('.mw-nav [data-float]'));
-    await drag(preview,'背经',6,8);
+    await drag(preview,'背经列表',6,19);
     assert.ok(await $('#memory-deck').isVisible());
     // Tapping well beyond the hit area still dismisses a temporary reading.
     await click($('.mc-top h2'));await preview.waitFor({state:'hidden'});
+    await click($('.mw-nav [data-cards]'));
+    await click($('.mw-nav [data-float]'));
+    await drag(preview,'背经卡片',-5,19);
+    await page.evaluate(()=>V25ScriptureWindows.preview.close());
     await click($('.mw-nav [data-more]'));await click($('.mw-more [data-close-deck]'));
     await $('#memory-deck').waitFor({state:'hidden'});
     await page.evaluate(()=>V25ScriptureWindows.open({code:'GEN',ref:'1:2'}));
     const fixed=$('#v25-compare');
-    await drag(fixed,'固定经文',6,-8);
+    await drag(fixed,'固定经文',19,-8);
     await fixed.locator('button[aria-label="关闭经文浮窗"]').press('Enter');
     await fixed.waitFor({state:'hidden'});
     await page.evaluate(()=>V25ScriptureWindows.openStudy({key:'resize',title:'创 1',material:true,render(scroll){
@@ -85,7 +108,7 @@ async function check(browser,width){
     await page.evaluate(()=>V25ScriptureWindows.openPreview([{code:'GEN',ref:'1:2'}],{kind:'search'}));
     await drag(preview,'搜索预览',-8,8);
     assert.deepEqual(errors,[]);
-    console.log('PASS',width,native?'Android':'web','浮窗右下边缘向外容错、拖动缩小、远处关闭及确认按钮');
+    console.log('PASS',width,native?'Android':'web','浮窗折角轻触、长按取消、偏外拖动、远处关闭及确认按钮');
   }finally{await ctx.close();}
 }
 (async()=>{
