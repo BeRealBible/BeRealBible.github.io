@@ -17,18 +17,9 @@
       /^\/paper-bible-demo\/(?:index\.html)?$/.test(location.pathname));
   }
   const validTime=t=>Number.isSafeInteger(t)&&t>0&&t<8640000000000000;
-  const day=t=>{const d=new Date(t);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());};
-  // Calendar days, not ten keystrokes. Retain only the last edit per day,
-  // plus the original creation and latest update independently of this window.
-  function times(raw={},now=Date.now()){
-    const dates=new Map(),start=day(now)-9*86400000;
-    for(const t of Array.isArray(raw.days)?raw.days:[]){
-      if(!validTime(t))continue;
-      const key=day(t);
-      if(key>=start&&key<=day(now)&&t>(dates.get(key)||0))dates.set(key,t);
-    }
-    return {created:validTime(raw.created)?raw.created:null,updated:validTime(raw.updated)?raw.updated:null,
-      days:[...dates.values()].sort((a,b)=>b-a)};
+  // Only two durable clocks. Ignore the retired per-day list in old caches and ZIPs.
+  function times(raw){
+    return {created:validTime(raw?.created)?raw.created:null,updated:validTime(raw?.updated)?raw.updated:null};
   }
   function createStore({storage,scope,describe,createIndex}){
     const prefix=PREFIX+encodeURIComponent(scope)+':', keyFor=id=>prefix+encodeURIComponent(id);
@@ -65,9 +56,9 @@
       if(!item&&!was&&!drafts.has(id))return true;
       if(item&&was?.text===text&&JSON.stringify(was.anchorObjects??was.refs)===JSON.stringify(item.anchorObjects??item.refs)&&!drafts.has(id))return true;
       if(item){
-        const prev=times(was?.times,validTime(editAt)?editAt:Date.now());
+        const prev=times(was?.times);
         if(validTime(editAt)){
-          item.times=times({created:was?prev.created:editAt,updated:editAt,days:[editAt,...prev.days]},editAt);
+          item.times={created:was?prev.created:editAt,updated:editAt};
         }else if(was?.times){
           // Replaying the journal or fetching an old note is not an edit.
           item.times=source==='cloud'?{...prev,updated:null}:prev;
@@ -82,7 +73,20 @@
       if(item)data.items.set(id,item);else data.items.delete(id);
       data.index=null;notify(id,source);return durable;
     }
-    return {get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
+    function setTimes(id,raw){
+      const item=load().items.get(id);
+      if(!item||!storage||drafts.has(id)||!raw)return;
+      const incoming=times(raw),prev=times(item.times);
+      const next={created:incoming.created??prev.created,updated:incoming.updated??prev.updated};
+      if(next.created===prev.created&&next.updated===prev.updated)return;
+      try{
+        const key=keyFor(id),saved=JSON.parse(storage.getItem(key));
+        if(saved?.text!==item.text||JSON.stringify(saved.anchorObjects??saved.refs)!==JSON.stringify(item.anchorObjects??item.refs))return;
+        storage.setItem(key,JSON.stringify({...saved,times:next}));
+        item.times=next;notify(id,'cloud');
+      }catch{/* Re-read on next sync; never replace an unsaved draft. */}
+    }
+    return {setTimes,get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
       write,isDurable:id=>!drafts.has(id),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
       invalidate(key){if(key==null||key.startsWith(prefix)){snapshot=null;notify();}}};

@@ -21,6 +21,7 @@
       config.notesOrigin===location.origin&&/^\/(?:index\.html)?$/.test(location.pathname)))return null;
     if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(config.url)||!/^sb_publishable_[\w-]+$/.test(config.publishableKey))return null;
     return {url:config.url.replace(/\/$/,''),publishableKey:config.publishableKey,
+      ...(config.noteTimesEnabled===true&&config.noteSpanEnabled===true&&config.noteReanchorEnabled===true?{noteTimesEnabled:true}:{}),
       ...(config.noteReanchorEnabled===true?{noteReanchorEnabled:true}:{}),
       ...(config.noteReanchorEnabled===true&&config.noteSpanEnabled===true?{noteSpanEnabled:true}:{})};
   }
@@ -125,6 +126,7 @@
       return result.status===204?null:result.json();
     }
     return {
+      noteTimes:(access,seeds)=>request('/rest/v1/rpc/paper_v25_note_times_v1',{access,body:{seeds}}),
       send:email=>request('/auth/v1/otp',{body:{email,create_user:true}}),
       verify:async(email,token)=>unpack(await request('/auth/v1/verify',{body:{email,token,type:'email'}})),
       refresh:async s=>unpack(await request('/auth/v1/token?grant_type=refresh_token',{body:{refresh_token:s.refresh}})),
@@ -136,7 +138,8 @@
       writeNote:(access,note)=>{
         if(note.changesRefs&&!config.noteReanchorEnabled)throw Error('暂时无法同步经文关联。');
         if(note.anchorObjects&&!config.noteSpanEnabled)throw Error('暂时无法同步跨章关联。');
-        return request('/rest/v1/rpc/paper_v25_note_write'+(config.noteSpanEnabled?'_v3':config.noteReanchorEnabled?'_v2':''),{access,body:{
+        return request('/rest/v1/rpc/paper_v25_note_write'+(config.noteTimesEnabled?'_v4':config.noteSpanEnabled?'_v3':config.noteReanchorEnabled?'_v2':''),{access,body:{
+          ...(config.noteTimesEnabled?{created_ms:note.created??null,edited_ms:note.edited??null}:{}),
           anchor_key:note.noteKey,anchors:note.refs,note_body:note.text,expected_revision:note.revision,mutation_id:note.id,
           ...(config.noteSpanEnabled?{anchor_objects:note.anchorObjects??null}:{})}});
       },
@@ -157,6 +160,11 @@
     });}catch{return null;}
   }
   function mount(win){
+    const features={};
+    const account=mountReader(win,features);
+    return account&&Object.assign(account,features);
+  }
+  function mountReader(win,features){
     const config=configFor(win.location,win.V25_ACCOUNT_CONFIG),doc=win.document;
     if(!config||!doc.getElementById('paper-account-open'))return null;
     const $=id=>doc.getElementById('paper-account-'+id),dialog=$('dialog');
@@ -384,6 +392,8 @@
       if(vault.shared&&(e.key===vault.key||e.key===null))reconcile();
       if(active&&e.key===profile?.cacheKey)win.dispatchEvent(new CustomEvent('paper-account-data'));
     });
+    // Augment the common facade without replacing Android's delta transport.
+    if(config.noteTimesEnabled)features.noteTimes=(scope,seeds)=>notesCall(scope,access=>client.noteTimes(access,seeds));
     const noteScope=()=>session?prefix+':'+session.id:null;
     async function notesCall(scope,callback){
       if(!session||noteScope()!==scope)throw Error('请先登录 BeRealBible 账号。');

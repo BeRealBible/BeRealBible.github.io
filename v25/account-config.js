@@ -7,4 +7,5 @@ window.V25_ACCOUNT_CONFIG=Object.freeze({
   pagesIsolationVerified:true,
   noteReanchorEnabled:true,
   noteSpanEnabled:true,
+  noteTimesEnabled:true,
 });

@@ -285,6 +285,7 @@
       if(models.has(id))return models.get(id);
       let storage,sessionStorage,timer=0;try{storage=win.localStorage;sessionStorage=win.sessionStorage;}catch{}
       const local=win.V25Notes.createStore({storage,scope:id,describe,createIndex:createReferenceIndex});
+      if(win.V25Account.noteTimes)local.noteTimes=seeds=>win.V25Account.noteTimes(id,seeds);
       const model=win.V25NoteSync.create({model:local,describe,storage,sessionStorage,scope:id,
         active:()=>scope()===id,online:()=>win.navigator.onLine!==false,transport:win.V25Account.noteTransport(id),
         spansEnabled:win.V25Account.noteSpanEnabled,locks:win.navigator.locks,makeChannel:win.BroadcastChannel&&((key)=>new win.BroadcastChannel(key)),
@@ -437,30 +438,16 @@
       const viewBody=make('p','study-notes__view-text'),viewStatus=make('p','study-notes__status');
       const viewTimes=make('div','study-notes__times'),editTimes=make('div','study-notes__times');
       function paintTimes(node,id){
-        const {created,updated,days}=win.V25Notes.times(model.get(id)?.times);
-        if(library&&node===viewTimes){
-          const date=created||updated;
-          const label=date?(created?'写于 ':'编辑于 ')+new Date(date).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'}):'';
-          if(node.textContent!==label)node.textContent=label;
-          return;
-        }
+        const {created,updated}=win.V25Notes.times(model.get(id)?.times);
         const format=t=>{
           const d=new Date(t),pad=n=>String(n).padStart(2,'0');
           return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
         };
         const summary=[created&&'创建 '+format(created),updated&&'最近更新 '+format(updated)].filter(Boolean);
-        const stamp=JSON.stringify([id,summary,days.map(format)]);
+        const stamp=JSON.stringify([id,summary]);
         if(node.stamp===stamp)return;
-        const expanded=node.note===id&&node.querySelector('details')?.open;
-        node.note=id;node.stamp=stamp;node.replaceChildren();
+        node.stamp=stamp;node.replaceChildren();
         for(const text of summary)node.append(make('span','',text));
-        if(days.length){
-          const details=make('details','');
-          details.open=!!expanded;
-          details.append(make('summary','','近 10 天修改记录（本机）'));
-          for(const t of days)details.append(make('div','',format(t)));
-          node.append(details);
-        }
       }
       viewStatus.setAttribute('role','status');viewStatus.dataset.unsaved='true';
       const references=make('section','study-notes__references'),passages=make('div','study-notes__passages');

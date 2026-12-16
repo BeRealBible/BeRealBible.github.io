@@ -68,12 +68,45 @@
     // Android's delta reader skips the bodies of already acknowledged,
     // durable revisions. Keep their receipt separate from this session's
     // edits. An empty delta is NOT a new acknowledgement of arbitrary text.
+    // Existing clients may already have trustworthy clocks on the original device.
+    // Never seed a different body, stale revision, tombstone or pending local draft.
+    async function reconcileTimes(rows,known){
+      const delta=known instanceof Map;
+      if(!model.noteTimes)return;
+      const bodies=new Map(rows.map(r=>[r.note_key,r]));
+      let clocks=delta?await model.noteTimes([]):rows;
+      if(!active())return;
+      const current=r=>{
+        if(!validId(r.note_key)||!Number.isSafeInteger(r.revision)||r.revision<1||!r.times)return false;
+        const body=bodies.get(r.note_key),s=states.get(r.note_key);
+        if(s?.pending.length||s?.revision>r.revision)return false;
+        return body?body.revision===r.revision&&!!body.body?.trim():known?.get(r.note_key)===r.revision;
+      };
+      const seeds=[];
+      for(const r of clocks){
+        if(!current(r))continue;
+        const local=model.get(r.note_key),row=bodies.get(r.note_key);
+        if(!local?.times||!model.isDurable(r.note_key))continue;
+        if(row&&(row.body!==local.text||JSON.stringify(row.anchor_objects??row.refs)!==JSON.stringify(local.anchorObjects??local.refs)))continue;
+        const c=r.times.created?null:local.times.created,u=r.times.updated?null:local.times.updated;
+        if(c||u)seeds.push({k:r.note_key,r:r.revision,c,u});
+      }
+      for(let i=0;i<seeds.length&&active();i+=250)clocks=await model.noteTimes(seeds.slice(i,i+250));
+      if(!active())return;
+      for(const r of clocks){
+        if(!current(r))continue;
+        const row=bodies.get(r.note_key);
+        if(row)row.times=r.times;
+        else model.setTimes?.(r.note_key,r.times);
+      }
+    }
     const io=transport;
     let receipts=new Map(),checked=false,readFailed=false,reportRead=false;
     transport={...io,write:note=>io.write(note),async list(known){
       try{
         const rows=await io.list(known);
         if(!Array.isArray(rows))throw Error('Invalid note collection');
+        if(active()&&model.noteTimes)await reconcileTimes(rows,known);
         if(active()){
           reportRead=readFailed||!checked;
           receipts=new Map(known);
@@ -97,7 +130,7 @@
           while(active()&&online()&&s.pending.length&&!s.blocked){
             const e=s.pending[0],body=apply(s.base,e.change),target=e.refs?identified(descriptor(e.refs),key):s.baseDesc;
             const reply=await transport.write({noteKey:key,refs:target.refs??refsOf(target),anchorObjects:target.anchorObjects,text:body,revision:s.revision,id:e.id,
-              changesRefs:!!e.refs});
+              edited:e.at,created:e.created,changesRefs:!!e.refs});
             if(reply?.ok===false){
               // A refresh may not have arrived yet. Rebase only when the
               // server confirms the exact same prior text; never overwrite a
@@ -115,6 +148,7 @@
             }
             if(reply?.ok!==true||!Number.isSafeInteger(reply.revision)||reply.revision!==s.revision+1)throw Error('Invalid note acknowledgement');
             s.base=body;s.baseDesc=target;s.revision=reply.revision;s.pending.shift();persist();
+            if(!e.remove&&!s.pending.length&&active())model.setTimes?.(key,reply.times);
             if(e.remove){s.text='';model.write(target,'','removed');}
           }
         }catch{s.failed=true;if(active())retrySoon();}
@@ -129,10 +163,16 @@
         if(typeof r.body!=='string'||r.body.length>TEXT_LIMIT||!Number.isSafeInteger(r.revision)||r.revision<1)continue;
         const desc=identified(descriptor(r.anchor_objects??r.refs),r.note_key),key=desc.noteId;
         if(!validDesc(desc)||!validId(key))continue;
-        const old=states.get(key);if(old?.pending.length||old&&old.revision>=r.revision)continue;
+        const old=states.get(key);
+        if(old?.pending.length||old?.revision>=r.revision)continue;
         states.set(key,{desc,baseDesc:desc,revision:r.revision,base:r.body,text:r.body,pending:[],blocked:false,running:false,failed:false,
           removeRejected:!!r.body.trim()&&old?.removeRejected});
         model.write(desc,r.body,'cloud');
+      }
+      // A time backfill is independent of the text revision.
+      for(const r of remote){
+        const s=states.get(r.note_key);
+        if(r.times&&s&&!s.pending.length&&s.revision===r.revision&&s.text===r.body)model.setTimes?.(r.note_key,r.times);
       }
     }
     function refresh(){
@@ -219,8 +259,9 @@
       if(s.text!==text){
         s.removeRejected=false;
         if(seen!==undefined&&s.text!==seen)s.blocked=true;
-        s.pending.push({id:id(),change:delta(s.text,text)});s.text=text;persist();
-        model.write(s.desc,text,source,Date.now());
+        const at=Date.now(),created=model.get(key)?.times?.created??(!s.revision&&!s.text?at:null);
+        s.pending.push({id:id(),change:delta(s.text,text),at,created});s.text=text;persist();
+        model.write(s.desc,text,source,at);
       }
       process(s);notify(key,source);return durable;
     }
@@ -230,8 +271,9 @@
       if(!s||s.blocked||removing(s)||(expected!==undefined&&s.desc.key!==expected))return false;
       if(next.key===s.desc.key)return true;
       s.desc=identified(next,key);
-      s.pending.push({id:id(),change:[0,0,''],refs:refsOf(next)});persist();
-      model.write(s.desc,s.text,source,Date.now());process(s);notify(key,source);return true;
+      const at=Date.now();
+      s.pending.push({id:id(),change:[0,0,''],refs:refsOf(next),at,created:cached?.times?.created??null});persist();
+      model.write(s.desc,s.text,source,at);process(s);notify(key,source);return true;
     }
     function remove(desc,seen,source){
       const key=desc.noteId??desc.key;

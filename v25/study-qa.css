@@ -140,8 +140,6 @@ html:not([data-phone-finder]) .study-notes__toolbar .study-notes__copy:active:no
 .study-notes__field:focus{outline:2px solid #a17b5e;outline-offset:-1px}
 .study-notes__sync-hint{margin:.4em 0 0;font-size:.77em;color:#6a5744}
 .study-notes__times:not(:empty){display:flex;flex-wrap:wrap;gap:0 1em;margin:.5em 0;color:#715c46;font:normal .8em/1.65 var(--ui,sans-serif);font-variant-numeric:tabular-nums}
-.study-notes__times details{flex-basis:100%}
-.study-notes__times summary{width:fit-content;padding:.25em 0;cursor:pointer;color:#755036}
 .study-notes__status{margin:.35em 0 0}.study-notes__status:empty{display:none}.study-notes__status[data-unsaved=true]{color:#8e2d20}
 .study-notes__link{min-height:2.5em;padding:.15em .35em;border:0;background:transparent;color:#69412d;font:inherit;font-size:.85em;cursor:pointer;flex:none}
 .study-notes__link:hover{text-decoration:underline}

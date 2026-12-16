@@ -39,9 +39,8 @@ const oneKey=[...m.keys()][0];assert.ok(!eligible(oneKey+':physical-821d','physi
   store.write(a,'最后一笔',null,at(12,20));
   const t=times(store.get(a.key).times,at(12,21));
   assert.equal(t.created,at(1));assert.equal(t.updated,at(12,20));
-  assert.equal(t.days.length,10);assert.equal(t.days.at(-1),at(3));
-  assert.equal(t.days[0],at(12,20));
-  assert.deepEqual(times(t,at(24)).days,[]);
+  assert.deepEqual(Object.keys(t).sort(),['created','updated']);
+  assert.deepEqual(times({...t,days:[at(1)]}),t);
   store=createStore(opts);
   assert.equal(store.get(a.key).times.created,at(1));
   store.write(a,'最后一笔','cloud');assert.equal(store.get(a.key).times.updated,at(12,20));

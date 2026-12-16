@@ -66,21 +66,22 @@ async function visit(browser,width,holdNotes,ref='2SA.3:1'){
         await holdNotes;
         return respond([...cloud.values()].filter(row=>row.owner===who));
       }
-      if(u.pathname.endsWith('/paper_v25_note_write'+(enableSpans?'_v3':enableLinks?'_v2':''))){
+      if(u.pathname.endsWith('/paper_v25_note_write'+(enableSpans?'_v4':enableLinks?'_v2':''))){
         writes.push({who,...args});
         if(writes.length===1)await hold;
         const key=who+':'+args.anchor_key,old=cloud.get(key);
         if((old?.revision||0)!==args.expected_revision)return respond({ok:false,revision:old?.revision||0,body:old?.body||'',refs:old?.refs??null});
         const revision=args.expected_revision+1;
-        cloud.set(key,{owner:who,note_key:args.anchor_key,refs:args.anchors,anchor_objects:args.anchor_objects??null,body:args.note_body,revision});
-        return respond({ok:true,revision});
+        const times=enableSpans?{created:old?.times?.created??args.created_ms,updated:args.edited_ms}:undefined;
+        cloud.set(key,{owner:who,note_key:args.anchor_key,refs:args.anchors,anchor_objects:args.anchor_objects??null,body:args.note_body,revision,times});
+        return respond({ok:true,revision,times});
       }
       return respond({},404);
     }
     if(u.origin!==origin)return route.abort();
     if(u.href===previous)return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Previous page for Back test</title>'});
     if(u.pathname==='/v25/account-config.js')return route.fulfill({contentType:'text/javascript',body:
-      `window.V25_ACCOUNT_CONFIG=${JSON.stringify({url:api,publishableKey:'sb_publishable_demo',notesOrigin:origin,pagesIsolationVerified:true,noteReanchorEnabled:enableLinks,noteSpanEnabled:enableSpans})};`});
+      `window.V25_ACCOUNT_CONFIG=${JSON.stringify({url:api,publishableKey:'sb_publishable_demo',notesOrigin:origin,pagesIsolationVerified:true,noteReanchorEnabled:enableLinks,noteSpanEnabled:enableSpans,noteTimesEnabled:enableSpans})};`});
     if(liveAssets)return route.continue(); // Still use the intercepted fake account service, never real notes.
     const f=path.resolve(__dirname,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
     if(!f.startsWith(__dirname+path.sep))return route.abort();
@@ -159,9 +160,13 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await status.getByText('已同步',{exact:true}).waitFor();
     assert.deepEqual(writes.map(x=>x.note_body),['a','ab','abc','ab','ab笔']);
     assert.deepEqual(writes[0].anchors,[['2SA',4,1,1]]);
+    if(enableSpans){
+      assert.ok(writes.every(n=>Number.isSafeInteger(n.edited_ms)&&n.created_ms===writes[0].created_ms));
+      assert.equal(writes[0].created_ms,writes[0].edited_ms);
+    }
     const dates=desk.dialog.locator('.study-notes__editor .study-notes__times');
-    assert.match(await dates.textContent(),/创建 \d{4}-.*最近更新 \d{4}-.*近 10 天/);
-    assert.equal(await dates.locator('details div').count(),1);
+    assert.match(await dates.textContent(),/创建 \d{4}-.*最近更新 \d{4}-/);
+    assert.equal(await dates.locator('details').count(),0);
     assert.equal(await desk.page.locator('#paper-account-heading').textContent(),'账号');
     assert.equal(await desk.page.locator('#paper-account-resume').count(),0);
     assert.deepEqual(desk.qaRequests,[],'writing a note does not load the QAP collection');
