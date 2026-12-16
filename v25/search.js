@@ -70,45 +70,21 @@
     const addresses=create({...citationLinks,scripture});
     let mode='off',start=null,lookup,results=[],seen=new Set(),current=-1,anchor=null,q='',queryKind='locate',saveTimer,geom='',wide=false;
     let located=null,addressChoice=null,addressCursor=-1;
-    let scope='all',trails={},note=null,facet=null,passagePick=null;
+    let scope='all',trails={},note=null,passagePick=null;
     const contextStream=root.V25AddressStream.create({viewport:scroll,host:passage,renderVerse:verseRow});
-    const scopes=$('vf-scopes'),groupButton=$('vf-group'),choices=$('vf-groups'),allButton=$('vf-all'),pickBook=$('vf-pick-book'),
-      bookNames=new Map(root.BIBLE_SOURCE.books.map(b=>[b.code,b.name]));
-    function closeGroups(focus=false){
-      if(choices.hidden)return;
-      const opener=facet==='books'?pickBook:groupButton;facet=null;
-      choices.hidden=true;scroll.hidden=false;opener.setAttribute('aria-expanded','false');
-      layout();restoreRow();if(focus)opener.focus({preventScroll:true});
-    }
-    function openFacet(type){
-      if(scopes.hidden)return;
-      if(!choices.hidden){const same=facet===type;closeGroups(same);if(same)return;}
-      const opener=type==='books'?pickBook:groupButton;facet=type;
-      choices.dataset.kind=type;choices.setAttribute('aria-label',type==='books'?'指定书卷':'书卷分类');
-      const options=type==='books'?root.BIBLE_SOURCE.books.map(b=>[b.short,'book:'+b.code,b.name]):
-        Object.keys(groups).map(name=>[name,name,name]);
-      choices.replaceChildren(...options.map(([text,value,name])=>{
-        const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',name);b.title=name;
-        b.setAttribute('aria-pressed',String(value===scope));
-        b.onclick=()=>{closeGroups(true);switchScope(value);};return b;
-      }));
-      remember();choices.hidden=false;scroll.hidden=true;opener.setAttribute('aria-expanded','true');layout();
-      (choices.querySelector('[aria-pressed=true]')||choices.firstChild).focus({preventScroll:true});
-    }
-    groupButton.onclick=()=>openFacet('groups');
-    pickBook.onclick=()=>openFacet('books');
-    choices.addEventListener('keydown',e=>{
-      const cols=facet==='books'?4:2,keys={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols},items=[...choices.children];
-      if(Object.hasOwn(keys,e.key)){e.preventDefault();items[(items.indexOf(e.target)+keys[e.key]+items.length)%items.length].focus();}
+    const scopes=$('vf-scopes');
+    const {set:setScope,close:closeGroups}=root.V25BookFilter.mount({
+      bar:scopes,panel:$('vf-groups'),parent:panel,onChange:switchScope,
+      onToggle(open){
+        if(open)remember();
+        scroll.hidden=open;layout();
+        if(!open)restoreRow();
+      }
     });
     input.addEventListener('focus',()=>closeGroups());
     function scopeUI(){
       scopes.hidden=queryKind!=='keyword'||!q;
-      const local=scope.startsWith('book:'),code=local?scope.slice(5):null;
-      allButton.setAttribute('aria-pressed',String(scope==='all'));
-      const grouped=Object.hasOwn(groups,scope);groupButton.textContent=grouped?scope:'分类';groupButton.toggleAttribute('data-current',grouped);
-      pickBook.textContent=local?(bookNames.get(code)||'书卷'):'书卷';pickBook.setAttribute('aria-label',local?'指定书卷：'+bookNames.get(code):'指定书卷');
-      pickBook.toggleAttribute('data-current',local);
+      setScope(scope);
     }
     const trail=()=>({current,seen:[...seen],anchor,count:list.children.length,passage:contextStream.snapshot(),passagePick,addressChoice});
     function applyTrail(t){
@@ -129,7 +105,6 @@
       if(scope===next||scopes.hidden)return;
       remember();trails[scope]=trail();scope=next;mode='browse';refresh(true);applyTrail(trails[next]);scopeUI();layout();persist();
     }
-    allButton.onclick=()=>{closeGroups();switchScope('all');};
     widenSearch.onclick=()=>{
       closeGroups();switchScope('all');
       (list.firstElementChild||input).focus({preventScroll:true});
@@ -279,7 +254,6 @@
       // reveals that same finder as the next layer.
       active:()=>!panel.hidden||mode==='preview'&&windows.preview.is('search'),
       dismiss:()=>note?closeNote(note.owner,true,true):tuck()});
-    root.V25OverlayBack.register(choices,{parent:panel,layer:1,active:()=>!panel.hidden&&!choices.hidden,dismiss:()=>closeGroups(true)});
     $('vf-origin').onclick=()=>{if(start){tuck();restore(start);}};
     function finish(){setMode('off');start=null;scope='all';trails={};scopeUI();input.value='';refresh(true,'locate');stage.focus({preventScroll:true});}
     end.onclick=finish;
@@ -541,7 +515,7 @@
     let stored;try{stored=JSON.parse(sessionStorage.getItem(key));}catch{}
     refresh(true);
     if(stored?.start&&['browse','preview','read','tucked'].includes(stored.mode)){
-      start=stored.start;scope=stored.scope||'all';input.value=stored.q;
+      start=stored.start;scope=root.V25BookFilter.valid(stored.scope)?stored.scope:'all';input.value=stored.q;
       refresh(true,stored.queryKind==='locate'?'locate':'keyword');trails=stored.trails||{};applyTrail(stored);mode=stored.mode;scopeUI();layout();persist();
       if(mode==='preview')resumePreview();
     }

@@ -207,7 +207,11 @@
     dialog.innerHTML=[
       '<div class="mc-shell">',
         '<div class="mc-top"><h2>背经卡片</h2><button data-total title="选择顺序和数量"></button></div>',
-        '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
+        '<div class="mw-scope"></div>',
+        '<div class="mw-browse">',
+          '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
+          '<div class="mw-choices" hidden></div>',
+        '</div>',
         '<div class="mc-study" aria-label="背经卡片" role="group" hidden></div>',
         '<button data-mw-counter aria-live="polite" title="选择顺序和数量" hidden></button>',
         '<nav class="mw-nav" aria-label="背经工具栏">',
@@ -243,14 +247,39 @@
     let deck=[],total=0,at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     // Session only: switching layouts and returning from the book keep the
     // current batch, whereas opening from More starts at the newest card.
-    let batchStart=0;
+    let batchStart=0,bookScope='all';
+    const bar=$('.mw-scope'),panel=$('.mw-choices');
+    const books=window.V25BookFilter.mount({
+      bar,panel,parent:dialog,
+      onToggle(open){
+        shell.toggleAttribute('data-choosing',open);
+        list.inert=open;
+        if(open){hideExtra();notice();cancelHold();}
+        showTools();
+      },
+      onChange(next){
+        bookScope=next;
+        deal(false,false,selected?.id);
+      }
+    });
+    shell.addEventListener('click',e=>{
+      if(books.open&&!bar.contains(e.target)&&!e.target.closest('.v25-book-grid'))books.close();
+    },true);
     const studying=()=>dialog.open&&!stageCards.hidden;
     const managing=()=>!manage.hidden;
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
-    const forget=()=>{back.hidden=true;anchor=null;};
-    function offerReturn(loc){
-      if(session===scope()&&deck.length){anchor=position(loc);back.hidden=false;}
+    // A single, page-bound shortcut for both reading surfaces. Never persist
+    // a note query or reopen a stale session after moving to another chapter.
+    let resumeNotes=null;
+    const forget=()=>{back.hidden=true;anchor=null;resumeNotes=null;};
+    function offerReturn(loc=current(),resume=null){
+      forget();
+      if(!resume&&(session!==scope()||!deck.length))return;
+      resumeNotes=resume;
+      back.textContent=resume?'‹ 返回笔记':'‹ 返回背经';
+      anchor=position(loc);back.hidden=false;
     }
+    more.addEventListener('click',e=>{if(e.target.closest('[aria-controls=note-library]'))forget();});
     function notice(message='',card=null,delay=3500){
       clearTimeout(timer);undo=card;toast.hidden=!message;
       toast.firstChild.textContent=message;$('[data-undo]').hidden=!card;
@@ -281,7 +310,7 @@
       hideTimer=setTimeout(()=>{
         if(!dialog.open)return;
         const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement));
-        if(pressed!==null||focused||filters.open||!extra.hidden||confirmBox.open||
+        if(pressed!==null||focused||filters.open||books.open||!extra.hidden||confirmBox.open||
            dialog.querySelector('.compare-slip')||document.querySelector('dialog[open]:not(#memory-deck)')){
           scheduleHide(1000);return;
         }
@@ -350,10 +379,10 @@
       $('[data-mw-counter]').textContent=limited?prefix+progress:progress;
     }
     function mode(cards){
-      filters.close();notice();cancelHold();leaveManage();list.replaceChildren();clearSlides();
+      books.close();filters.close();notice();cancelHold();leaveManage();list.replaceChildren();clearSlides();
       dialog.toggleAttribute('data-study-mode',cards);
       hideExtra();showTools();
-      list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
+      bar.hidden=$('.mw-browse').hidden=list.hidden=$('.mc-top').hidden=$('[data-cards]').hidden=cards;
       stageCards.hidden=$('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
       $('[data-cards]').disabled=true;
       edit.disabled=small.disabled=!cards;
@@ -404,6 +433,8 @@
       if(!deck.length){
         list.innerHTML=total?
           '<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「换一组」重新抽取，或选「不限」查看全部。</p></div>':
+          bookScope!=='all'?
+          '<div class="mc-empty"><strong>这个范围还没有卡片</strong><p>选「全书」查看所有背经卡片。</p></div>':
           '<div class="mc-empty"><strong>还没有背经卡片</strong><p>在书页或浮窗长按经文，点「背经」加入。<br>每张可选同一章内连续的 1 至 5 节。</p></div>';
         return;
       }
@@ -439,7 +470,10 @@
       renderList(keep);
     }
     function readDeck(rows){
-      return rows.map(r=>{
+      // Scope the projection, never the journal passed to save(). This also
+      // keeps random draws, batch counts and post-sync refreshes in scope.
+      const visible=bookScope==='all'?rows:rows.filter(r=>window.V25BookFilter.matches(bookScope,r.code));
+      return visible.map(r=>{
         const c=selection(scripture,[r]);if(!c)throw Error('Unknown citation');
         // Legacy counts stay in storage. Until statistics resume, give every
         // card the same weight in the shared walk sampler.
@@ -460,14 +494,17 @@
       const byId=new Map(all.map(c=>[c.id,c]));
       return deck.map(c=>byId.get(c.id)).filter(Boolean);
     }
-    function deal(cards=false,advance=false){
+    function deal(cards=false,advance=false,keepId){
       at=0;selected=null;
       try{
         const all=readDeck(records());
         batchStart=advance&&order.value==='recent'?batchStart+filters.limit:0;
         deck=project(all,true);total=all.length;
       }catch{deck=[];total=0;batchStart=0;showList();notice('无法读取本机背经卡片');return;}
-      if(cards&&deck.length)openCard(0);else showList();
+      if(cards&&deck.length)return openCard(0);
+      const kept=keepId?deck.findIndex(c=>c.id===keepId):-1;
+      if(kept>=0){at=kept;listTop=0;}
+      showList(kept>=0);
     }
 
     function manageInfo(){
@@ -495,13 +532,13 @@
       editor.stop();
       saveRange.hidden=true;
       $('[data-total]').disabled=$('[data-mw-counter]').disabled=false;
-      picked.clear();manage.hidden=true;nav.hidden=false;
+      bar.inert=false;picked.clear();manage.hidden=true;nav.hidden=false;
       dialog.removeAttribute('data-managing');
       showTools();markRows();
     }
     function startManage(card){
       if(!card||managing()||motion||!dialog.open)return;
-      filters.close();hideExtra();notice();selected=null;
+      books.close();bar.inert=true;filters.close();hideExtra();notice();selected=null;
       picked.add(card.id);dialog.setAttribute('data-managing','');
       manage.hidden=false;nav.hidden=true;showTools();manageInfo();
       $('[data-total]').disabled=$('[data-mw-counter]').disabled=true;
@@ -973,7 +1010,7 @@
     function enter(fresh){
       window.V25MemorySync.sync().catch(()=>{});
       forget();window.PaperImmersion?.hideChrome();
-      if(fresh){session=scope();filters.restore();listReturn=null;}
+      if(fresh){session=scope();filters.restore();bookScope=books.set('all');listReturn=null;}
       dialog.showModal();
       if(fresh){deal();return;}
       // The shortcut resumes the round, not the saved initial list view.
@@ -984,7 +1021,11 @@
       }else if(deck.length)openCard(at,true);
       else showList();
     }
-    back.onclick=()=>{if(anchor&&session===scope())enter(false);else forget();};
+    back.onclick=()=>{
+      if(!anchor||anchor!==position(current()))return forget();
+      if(resumeNotes){const resume=resumeNotes;forget();resume();return;}
+      if(session===scope())enter(false);else forget();
+    };
     more.querySelector('button').onclick=()=>{more.close();enter(true);};
     function moreMenu(){
       const rect=document.querySelector('.rh-more').getBoundingClientRect();
@@ -1025,7 +1066,7 @@
     // never scripture text or a second copy of the user's card library.
     const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>{
       if(!dialog.open||session!==scope())return null;
-      const page=active(),state={order:order.value,limit:filters.limit,batchStart,
+      const page=active(),state={order:order.value,limit:filters.limit,batchStart,bookScope,
         draw:order.value==='walk'?deck.map(c=>c.id):null,
         card:page?.card.id,selected:selected?.id};
       if(page){
@@ -1044,6 +1085,7 @@
     },state=>{
       filters.restore();
       if(!state||state.order!==order.value||state.limit!==filters.limit)return false;
+      bookScope=books.set(state.bookScope);
       const all=readDeck(records()),byId=new Map(all.map(c=>[c.id,c]));
       batchStart=Number.isInteger(state.batchStart)&&state.batchStart>=0&&filters.limit&&
         state.batchStart%filters.limit===0?state.batchStart:0;

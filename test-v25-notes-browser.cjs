@@ -9,7 +9,7 @@ const enableSpans=enableLinks&&process.env.V25_NOTES_NO_SPANS!=='1';
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png','.webp':'image/webp'};
 const cors={'access-control-allow-origin':origin,'access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'POST,OPTIONS'};
 const accounts={a:{id:'27426463-0000-0000-0000-000000000001',email:'a@example.test'},b:{id:'27426463-0000-0000-0000-000000000002',email:'b@example.test'}};
-const cloud=new Map(),writes=[];
+const cloud=new Map(),writes=[],noteKinds={a:{},b:{}};
 const shots=process.env.V25_NOTES_SCREENSHOTS;
 async function snapshot(reader,name){
   if(!shots)return;
@@ -62,6 +62,10 @@ async function visit(browser,width,holdNotes,ref='2SA.3:1'){
         return respond({access_token:token,refresh_token:token,expires_in:3600,user:accounts[token]});
       }
       if(!accounts[who])return respond({},401);
+      if(u.pathname.endsWith('/paper_v25_sync')&&args.edition_key==='note-kinds-v1'){
+        assert.deepEqual(args.guest_import,{});
+        return respond(Object.assign(noteKinds[who],args.changes));
+      }
       if(u.pathname.endsWith('/paper_v25_note_list'+(enableSpans?'_v2':''))){
         await holdNotes;
         return respond([...cloud.values()].filter(row=>row.owner===who));
@@ -142,6 +146,12 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     const edit=desk.dialog.getByRole('textbox',{name:'笔记正文'}),status=desk.dialog.getByRole('status');
     await edit.waitFor();assert.ok(await edit.evaluate(el=>el===document.activeElement));
     assert.equal(await desk.dialog.getByRole('button',{name:'保存',exact:true}).count(),0);
+    const kinds=reader=>reader.dialog.getByRole('group',{name:'笔记类型',exact:true});
+    const selectedKind=reader=>kinds(reader).getByRole('button',{pressed:true}).textContent();
+    const chooseKind=(reader,name)=>kinds(reader).getByRole('button',{name,exact:true}).click();
+    const leading=el=>el.evaluate(node=>{const css=getComputedStyle(node);return +(parseFloat(css.lineHeight)/parseFloat(css.fontSize)).toFixed(2);});
+    assert.deepEqual(await kinds(desk).getByRole('button').allTextContents(),['感动','备注','摘抄','其他']);
+    assert.equal(await selectedKind(desk),'感动');assert.equal(await leading(edit),1.82);
     assert.equal(writes.length,0,'do not create a cloud record just by opening the editor');
     await desk.page.keyboard.insertText('a');
     await until(()=>writes.length===1);
@@ -198,6 +208,10 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     }finally{releasePhone();}
     await phone.page.waitForFunction(()=>document.querySelector('#stage [data-chapter-total="2SA.4"] [data-chapter-count="notes"]')?.textContent==='1');
     assert.equal(await field.inputValue(),'','late cloud notes must not take over a new draft');
+    assert.ok(await kinds(phone).evaluate(el=>[...el.children].every(button=>{
+      const box=button.getBoundingClientRect(),first=el.firstElementChild.getBoundingClientRect();
+      return Math.abs(box.top-first.top)<1&&button.scrollWidth<=button.clientWidth+1&&box.height>=32;
+    })),'four note types fit in one accessible row on a narrow screen');
     const before=await phone.dialog.boundingBox();
     await snapshot(phone,'phone-note');
     assert.ok(before.height>=400,'the initial material window has room to write');
@@ -394,9 +408,12 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     assert.ok(await readNote(phone).locator('[data-note-verse="2SA.4:1"]').isVisible(),'the entire cited verse is immediately visible');
     assert.ok(await readNote(phone).evaluate(el=>{
       const pane=el.closest('.compare-slip__scroll');
-      return pane.scrollWidth<=pane.clientWidth+1&&el.querySelector('.study-notes__view-text').getBoundingClientRect().bottom<
-        el.querySelector('.study-notes__references').getBoundingClientRect().top;
-    }),'the narrow view keeps the note above the verses without horizontal overflow');
+      return pane.scrollWidth<=pane.clientWidth+1&&el.querySelector('.study-notes__references').getBoundingClientRect().bottom<
+        el.querySelector('.study-notes__view-text').getBoundingClientRect().top;
+    }),'the narrow view keeps verses above the note without horizontal overflow');
+    assert.equal(await leading(readNote(phone).locator('.study-notes__view-text')),1.82);
+    assert.equal(await leading(readNote(phone).locator('.study-notes__passage p').first()),1.72);
+    assert.equal(await readNote(phone).locator('.study-notes__kind').textContent(),'感动');
     assert.ok(!await field.isVisible());
     assert.equal(await addNote(phone).count(),0,'the plus belongs to the list, not the detail');
     assert.ok(await phone.page.evaluate(()=>document.activeElement.tagName!=='TEXTAREA'),'reading a note never raises the keyboard');
@@ -427,8 +444,13 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       const button=el.getBoundingClientRect(),field=el.closest('.compare-slip').querySelector('.study-notes__field').getBoundingClientRect();
       return el.textContent===''&&!!el.querySelector('svg')&&button.bottom<=field.top;
     }),'the editor arrow is above the field and icon-only');
+    await field.fill('   ');await field.fill('');
+    assert.match(await field.getAttribute('placeholder'),/空白不会覆盖原文/);
+    assert.match(await phone.dialog.locator('.study-notes__editor .study-notes__status').textContent(),/已保留上次内容/);
     await finishEdit(phone).tap();
     assert.ok(await readNote(phone).isVisible());assert.ok(!await field.isVisible());
+    assert.equal(await readNote(phone).locator('.study-notes__view-text').textContent(),'ab笔');
+    assert.equal(writes.length,5,'clearing an editor is not a deletion');
     const phoneActions=phone.dialog.getByRole('group',{name:'笔记操作',exact:true});
     assert.equal(await phoneActions.getByRole('button').count(),3);
     assert.ok(await phoneActions.evaluate(el=>[...el.children].every((child,i)=>{
@@ -464,6 +486,10 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     const original=writes[0].anchor_key,add=addNote(desk);
     assert.equal(await desk.dialog.locator('.study-material__bar').getByRole('button',{name:'新增笔记'}).count(),1);
     await add.click();assert.equal(await edit.inputValue(),'');assert.equal(writes.length,5);
+    assert.equal(await selectedKind(desk),'感动');
+    await chooseKind(desk,'摘抄');
+    assert.equal(await selectedKind(desk),'摘抄');
+    assert.equal(writes.length,5,'selecting a type alone does not create a blank note');
     await edit.fill('另一条独立笔记');await status.getByText('已同步',{exact:true}).waitFor();
     const second=writes.at(-1).anchor_key;assert.notEqual(second,original);
     assert.deepEqual(writes.at(-1).anchors,[['2SA',4,1,1]]);
@@ -474,9 +500,19 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await returnToNotes(desk).click();
     assert.deepEqual((await desk.dialog.locator('.study-notes__text').allTextContents()).sort(),['ab笔','另一条独立笔记'].sort());
     await noteButton(desk,'另一条独立笔记').press('Enter');
-    assert.ok(await readNote(desk).getByRole('heading',{name:'笔记正文'}).evaluate(el=>el===document.activeElement));
+    assert.ok(await readNote(desk).getByRole('heading',{name:'引用经文'}).evaluate(el=>el===document.activeElement));
+    assert.equal(await readNote(desk).locator('.study-notes__kind').textContent(),'摘抄');
     await editNote(desk).click();
     assert.equal(await edit.inputValue(),'另一条独立笔记');
+    assert.equal(await selectedKind(desk),'摘抄');
+    const beforeType=writes.length;
+    await chooseKind(desk,'备注');await finishEdit(desk).click();
+    assert.equal(await readNote(desk).locator('.study-notes__kind').textContent(),'备注');
+    await editNote(desk).click();
+    assert.equal(await selectedKind(desk),'备注');
+    assert.equal(writes.length,beforeType,'changing type never rewrites the body');
+    await until(()=>Object.values(noteKinds.a).includes('1'));
+    assert.deepEqual(noteKinds.b,{});
     assert.equal(cloud.get('a:'+original).body,'ab笔');
     if(!enableLinks){
       assert.equal(await desk.dialog.getByRole('button',{name:/修改关联：/}).count(),0);
@@ -589,7 +625,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await refInput.fill('爱是恒久忍耐');
     assert.equal(await desk.dialog.locator('.study-notes__result').count(),0);
     await refInput.press('Enter');
-    await finder.getByRole('button',{name:'分类',exact:true}).click();
+    await finder.getByRole('button',{name:'书卷分类',exact:true}).click();
     await cats.getByRole('button',{name:'四福音书',exact:true}).click();
     await finder.getByText('未找到经文',{exact:true}).waitFor();
     await finder.getByRole('button',{name:'四福音书',exact:true}).click();
@@ -716,7 +752,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     const showNote=readNote(desk),psalm=showNote.locator('.study-notes__passage').filter({has:desk.page.getByRole('heading',{name:'诗篇 1章',exact:true})});
     assert.equal(await showNote.locator('.study-notes__view-text').textContent(),literal);
     assert.equal(await showNote.locator('.study-notes__view-text em').count(),0,'saved notes remain plain text');
-    assert.ok(await showNote.evaluate(el=>el.querySelector('.study-notes__view-text').compareDocumentPosition(el.querySelector('.study-notes__references'))&Node.DOCUMENT_POSITION_FOLLOWING));
+    assert.ok(await showNote.evaluate(el=>el.querySelector('.study-notes__references').compareDocumentPosition(el.querySelector('.study-notes__view-text'))&Node.DOCUMENT_POSITION_FOLLOWING));
     assert.deepEqual(await psalm.locator('[data-note-verse]').evaluateAll(els=>els.map(el=>[el.dataset.noteVerse,el.lastChild.textContent])),await desk.page.evaluate(()=>
       BIBLE_SOURCE.books.find(b=>b.code==='PSA').chapters.find(c=>Number(c.chapter)===1).verses.map(([n,text])=>['PSA.1:'+n,text])));
     await snapshot(desk,'desktop-note-detail');

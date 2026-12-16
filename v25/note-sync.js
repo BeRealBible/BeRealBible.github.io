@@ -62,7 +62,9 @@
         const baseDesc=identified(initial,key),last=e.pending.findLast(edit=>edit.refs!==undefined);
         const desc=last?identified(descriptor(last.refs),key):baseDesc;
         const text=removing(e)?e.base:e.pending.reduce((body,edit)=>apply(body,edit.change),e.base);if(text.length>TEXT_LIMIT)continue;
-        states.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});model.write(desc,text);
+        states.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});
+        const first=e.pending[0];
+        model.write(first.kind&&model.KINDS?.includes(first.kind)?{...desc,kind:first.kind,kindPending:first.id}:desc,text);
       }
     }catch{/* Damaged or locked browser storage never prevents reading or sign-in. */}
     // Android's delta reader skips the bodies of already acknowledged,
@@ -99,6 +101,82 @@
         if(row)row.times=r.times;
         else model.setTimes?.(r.note_key,r.times);
       }
+    }
+    // The profile RPC merges only changed keys, under the authenticated user's lock.
+    // Never serialize a body, anchor, raw note ID, or device clock into this partition.
+    const kindKeys=new Map(),removedKinds=new Set();
+    let kindFlight,kindAgain=false,kindFailed=false,disposed=false;
+    async function kindKey(key){
+      if(!kindKeys.has(key)){
+        const bytes=new TextEncoder().encode(scope+'\0'+key);
+        const hash=new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes));
+        const hex=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+        kindKeys.set(key,'paper-bible-v25-trails-v1:kind:'+hex+':note-kinds-v1');
+      }
+      return kindKeys.get(key);
+    }
+    const live=()=>!disposed&&active()&&online();
+    const confirmed=key=>{
+      const s=states.get(key);
+      return !removing(s)&&!s?.blocked&&(s?.revision||receipts.has(key));
+    };
+    const pendingKinds=()=>model.noteKinds&&(removedKinds.size||model.ids().some(k=>model.get(k)?.kindPending));
+    async function exchangeKinds(){
+      if(!live())return false;
+      const keys=model.ids().filter(confirmed),removed=[...removedKinds];
+      if(!keys.length&&!removed.length)return true;
+      await Promise.all([...keys,...removed].filter(k=>!kindKeys.has(k)).map(kindKey));
+      if(!live())return false;
+      const sent=new Map(),patch={};
+      for(const key of removed)if(!model.get(key))patch[kindKeys.get(key)]='0';
+      for(const key of keys){
+        const item=model.get(key);
+        if(!item?.kindPending||!confirmed(key)||!model.isDurable(key))continue;
+        sent.set(key,item.kindPending);
+        patch[kindKeys.get(key)]=String(model.KINDS.indexOf(item.kind));
+      }
+      const remote=await model.noteKinds(patch);
+      if(!live()||!remote||typeof remote!=='object'||Array.isArray(remote))return false;
+      for(const [k,v] of Object.entries(patch))if(remote[k]!==v)return false;
+      for(const key of removed)removedKinds.delete(key);
+      let ok=true;
+      for(const key of keys){
+        const value=remote[kindKeys.get(key)],item=model.get(key);
+        // Omitted keys are not permission to reset a cached choice. Ignore stale
+        // acknowledgements and pulls that raced a later local edit or deletion.
+        if(value===undefined||!item||!confirmed(key)||item.kindPending!==sent.get(key))continue;
+        if(typeof value!=='string'||!/^[0-3]$/.test(value)){ok=false;continue;}
+        if(!model.setKind(key,model.KINDS[Number(value)],'kind-cloud'))ok=false;
+      }
+      return ok;
+    }
+    function syncKinds(changed=false){
+      if(!model.noteKinds||!live())return Promise.resolve(true);
+      // A slow RPC may span several periodic reads. Only an actual new edit
+      // needs a second round before this flight can resolve.
+      if(kindFlight){if(changed)kindAgain=true;return kindFlight;}
+      const run=async()=>{
+        let ok;
+        do{
+          kindAgain=false;
+          try{ok=await (locks?locks.request(journalPrefix+'kinds',exchangeKinds):exchangeKinds());}
+          catch{ok=false;}
+        }while(ok&&kindAgain&&live());
+        if(live()&&kindFailed!==!ok){kindFailed=!ok;notify();}
+        return ok;
+      };
+      return kindFlight=Promise.resolve().then(run).finally(()=>{kindFlight=null;});
+    }
+    function setKind(key,kind,source){
+      if(disposed||!active()||!validId(key)||removing(states.get(key))||!model.get(key))return false;
+      if(model.get(key).kind===kind)return true;
+      if(!model.setKind(key,kind,source,model.noteKinds?id():undefined))return false;
+      syncKinds(true);return true;
+    }
+    async function refreshAll(){
+      const ok=await refresh();
+      if(ok)await syncKinds();
+      return ok; // A metadata failure never suppresses successfully loaded notes.
     }
     const io=transport;
     let receipts=new Map(),checked=false,readFailed=false,reportRead=false;
@@ -149,6 +227,10 @@
             if(reply?.ok!==true||!Number.isSafeInteger(reply.revision)||reply.revision!==s.revision+1)throw Error('Invalid note acknowledgement');
             s.base=body;s.baseDesc=target;s.revision=reply.revision;s.pending.shift();persist();
             if(!e.remove&&!s.pending.length&&active())model.setTimes?.(key,reply.times);
+            if(!s.pending.length&&model.noteKinds){
+              if(!body.trim()&&e.resetKind)removedKinds.add(key);
+              if(removedKinds.has(key)||model.get(key)?.kindPending)syncKinds(true);
+            }
             if(e.remove){s.text='';model.write(target,'','removed');}
           }
         }catch{s.failed=true;if(active())retrySoon();}
@@ -243,6 +325,7 @@
           merge(rows);notify();
         }
         if(missing())throw Error('有本机笔记未在云端找到，已保留原文');
+        if(!await syncKinds()||pendingKinds())throw Error('笔记类型尚未同步，已保留本机记录');
       }
       return true;
     }
@@ -260,8 +343,12 @@
         s.removeRejected=false;
         if(seen!==undefined&&s.text!==seen)s.blocked=true;
         const at=Date.now(),created=model.get(key)?.times?.created??(!s.revision&&!s.text?at:null);
-        s.pending.push({id:id(),change:delta(s.text,text),at,created});s.text=text;persist();
-        model.write(s.desc,text,source,at);
+        const item=model.get(key),edit={id:id(),change:delta(s.text,text),at,created};
+        const first=!item&&model.KINDS?.includes(desc.kind);
+        if(model.noteKinds&&first&&(desc.kind!==model.KINDS[0]||s.revision))edit.kind=desc.kind;
+        if(model.noteKinds&&!text.trim()&&item&&(item.kindPending||item.kind!==model.KINDS[0]))edit.resetKind=true;
+        s.pending.push(edit);s.text=text;persist();
+        model.write(first?{...s.desc,kind:desc.kind,kindPending:edit.kind?edit.id:undefined}:s.desc,text,source,at);
       }
       process(s);notify(key,source);return durable;
     }
@@ -283,7 +370,9 @@
       // Existing RPCs accept an empty body as a revisioned deletion; keep
       // the visible note intact until its own deletion is acknowledged.
       s.removeRejected=false;
-      s.pending.push({id:id(),change:[0,s.text.length,''],remove:true});
+      const item=model.get(key);
+      const resetKind=model.noteKinds&&(item.kindPending||item.kind!==model.KINDS[0]);
+      s.pending.push({id:id(),change:[0,s.text.length,''],remove:true,...(resetKind?{resetKind:true}:{})});
       persist();process(s);notify(key,source);return true;
     }
     function status(key){
@@ -296,6 +385,10 @@
       }
       if(s?.removeRejected)return {text:'这条笔记在另一设备已变更，本次未删除。',warn:true};
       if(model.get(key)){
+        if(model.get(key).kindPending){
+          if(!model.isDurable(key))return {text:'本机空间不足，笔记类型尚未保存',warn:true,pending:true};
+          return {text:'类型已记在本机 · 待同步',warn:kindFailed||!online(),pending:true};
+        }
         if(!online())return {text:'离线 · 正在查看本机笔记',warn:true};
         if(readFailed)return {text:'暂时无法读取云端笔记，请检查登录状态后重试同步。',warn:true};
         if(s?.revision)return {text:'已同步',warn:false};
@@ -306,12 +399,12 @@
       if(s?.revision)return {text:'已同步',warn:false};
       return {text:'',warn:false};
     }
-    return {get:model.get,query:model.query,write,remove,reanchor,status,refresh,resume,syncNow,invalidate:model.invalidate,
+    return {get:model.get,query:model.query,write,setKind,remove,reanchor,status,refresh:refreshAll,resume,syncNow,invalidate:model.invalidate,
       descriptor:key=>states.get(key)?.desc,ready:()=>loaded,
       body:key=>states.get(key)?.text??model.get(key)?.text??'',
-      hasPending:()=>[...states.values()].some(s=>s.pending.length),
+      hasPending:()=>[...states.values()].some(s=>s.pending.length)||!!pendingKinds(),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
-      dispose(){releaseOwner?.();channel?.close();channel=null;offModel();listeners.clear();}};
+      dispose(){disposed=true;releaseOwner?.();channel?.close();channel=null;offModel();listeners.clear();}};
   }
   return {create,delta,apply};
 });

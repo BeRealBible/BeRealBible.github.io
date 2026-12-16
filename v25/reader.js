@@ -1010,7 +1010,7 @@
       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
       constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
       searchAnchor=requested?.search?preciseRef:null;
-      if(requested?.fromMemory)memory?.offerReturn(readingLocation());
+      if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes);
       const location=readingLocation();
       // Desktop navigation turns the current physical copy; it never
       // steals a matching chapter's seat or allocates a sixth book.
@@ -1046,10 +1046,10 @@
     feedback,
   });
   const studyObjects=(locations,chapters)=>[...scripture.from(locations,true),...chapters];
-  const openStudy=study&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus));
+  const openStudy=study&&((locations,chapters,focus,mode)=>study.open(studyObjects(locations,chapters),focus,mode));
   const hasStudy=study&&((locations,chapters)=>study.hasAny(studyObjects(locations,chapters)));
   const onWriteNote=study?.notesEnabled&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus,'write'));
-  const memory=(window.V25MemoryWeb||window.V25MemoryCards)?.mount({stage,paper,scripture,
+  const memory=window.V25MemoryWeb?.mount({stage,paper,scripture,
     openSettings:()=>study?.openSettings(),
     openPreview:(locs,options)=>compare.openPreview(locs,options),
     closePreview:reason=>compare.preview.close(reason),
@@ -1058,8 +1058,8 @@
   compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,memory,
     onStudy:openStudy,hasStudy,onWriteNote,onHide:container=>finder?.closeNote(container),
     marks:()=>selection?.verseHighlights,onBegin:()=>selection?.reset({keepFocus:true}),
-    onRead:loc=>history?.visitFloat(loc),onJump:({page,code,ref})=>{
-      if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true});
+    onRead:loc=>history?.visitFloat(loc),onJump:({page,code,ref},fromNotes)=>{
+      if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true,fromNotes});
     }});
   history=window.PaperReadingHistory?.create({host:$('reading-history'),storage,books:window.BIBLE_SOURCE.books,pageCount:LAST_PAGE+1,byChapter:true,
     onMore:memory&&(()=>{interrupt();memory.more();}),
@@ -1127,47 +1127,7 @@
     slideCamera(to,'directoryPan',()=>{transform();chapters.focus();});
   }
   if(quickDirectory&&window.V25BookGroups){
-    const list=$('v25-book-directory-groups'),byCode=new Map(D.books.map((b,i)=>[b.code,{book:b,i}])),cells=[];
-    const firstNew=byCode.get('MAT')?.i??39;
-    for(const [groupIndex,[group,codes]] of Object.entries(window.V25BookGroups).entries()){
-      const section=document.createElement('section'),description='v25-directory-category-'+groupIndex;
-      section.className='v25-book-directory__group';section.setAttribute('aria-label',group);
-      section.dataset.palette=String(groupIndex);
-      for(const code of codes.split(' ')){
-        const item=byCode.get(code);if(!item)continue;
-        const button=document.createElement('button'),name=document.createElement('span');
-        button.type='button';button.className='v25-book-directory__book';
-        button.dataset.book=code;button.title=item.book.name;button.setAttribute('aria-label',item.book.name);
-        button.setAttribute('aria-describedby',description);
-        if(!section.childElementCount){
-          const label=document.createElement('span');label.className='v25-book-directory__label';
-          label.id=description;label.textContent=group;button.append(label);
-        }
-        name.className='v25-book-directory__name';
-        const bits=Array.from(item.book.short);
-        if(bits.length===2&&/^[上下前后一二三]$/.test(bits[1])){
-          const suffix=document.createElement('span');suffix.className='v25-book-directory__suffix';suffix.textContent=bits[1];
-          name.append(document.createTextNode(bits[0]),suffix);
-        }else name.textContent=item.book.short;
-        button.append(name);button.onclick=()=>showDirectoryCut(item.i);section.append(button);
-        cells.push({button,groupIndex,testament:item.i<firstNew?'old':'new'});
-      }
-      list.append(section);
-    }
-    // Set a separate weight for cell, category and testament boundaries.
-    // Every cell is one book in both orientations.
-    const edge=(cell,other)=>!other?'none':other.groupIndex===cell.groupIndex?'1px solid var(--dir-inner-edge)':
-      other.testament===cell.testament?'1px solid var(--dir-category-edge)':'2px solid var(--dir-testament-edge)';
-    for(const [i,cell] of cells.entries())for(const cols of [6,11]){
-      cell.button.style.setProperty('--north-'+cols,edge(cell,cells[i-cols]));
-      cell.button.style.setProperty('--west-'+cols,edge(cell,i%cols?cells[i-1]:null));
-    }
-    list.addEventListener('keydown',e=>{
-      const i=cells.findIndex(cell=>cell.button===e.target);if(i<0)return;
-      const n=parseInt(getComputedStyle(list).getPropertyValue('--dir-columns'),10),col=i%n;
-      const step={ArrowUp:-n,ArrowDown:n,ArrowLeft:col>0?-1:0,ArrowRight:col<n-1?1:0}[e.key];
-      if(step===undefined)return;e.preventDefault();if(step)cells[i+step]?.button.focus();
-    });
+    window.V25BookFilter.directory($('v25-book-directory-groups'),D.books,showDirectoryCut);
   }
   function openPicker(){
     interrupt();$('book-picker-books').hidden=false;$('book-picker-chapters').hidden=true;$('book-picker-back').hidden=true;

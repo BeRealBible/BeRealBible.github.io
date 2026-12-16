@@ -28,7 +28,7 @@ const data=examples.map(([text,...refs],i)=>{
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'zh-CN',
     reducedMotion:'reduce',serviceWorkers:'block'});
-  const errors=[],writes=[];
+  const errors=[],writes=[],privateKinds={};
   let remote=data.map(n=>({note_key:n.id,refs:n.refs,anchor_objects:n.anchorObjects,body:n.text,revision:1})),complete;
   const hold=new Promise(resolve=>complete=resolve);
   const route=async r=>{
@@ -39,6 +39,8 @@ const data=examples.map(([text,...refs],i)=>{
       if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
       if(u.pathname.endsWith('/otp'))return send({});
       if(u.pathname.endsWith('/verify'))return send({access_token:'a',refresh_token:'a',expires_in:3600,user});
+      if(u.pathname.endsWith('/paper_v25_sync')&&req.postDataJSON().edition_key==='note-kinds-v1')
+        return send(Object.assign(privateKinds,req.postDataJSON().changes));
       if(u.pathname.includes('paper_v25_note_list')){await hold;return send(remote);}
       if(u.pathname.includes('paper_v25_note_write')){
         const args=req.postDataJSON();writes.push(args);
@@ -134,12 +136,32 @@ const data=examples.map(([text,...refs],i)=>{
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.readerChrome),'visible');
   }
   await shot('list');
+  await tap('.nl-kind');
+  assert.deepEqual(await $('.nl-choices button').allInnerTexts(),['全部类型','感动','备注','摘抄','其他']);
+  await tap('.nl-choices [data-value="感动"]');assert.equal(await $('.nl-row').count(),data.length);
+  for(const kind of ['备注','摘抄','其他']){
+    await tap('.nl-kind');await tap('.nl-choices [data-value="'+kind+'"]');
+    assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-walk').isDisabled());
+  }
+  await tap('.nl-reset');
+  assert.equal(await lib().locator('select').count(),0);
+  const books=async code=>{await tap('.nl-scope [data-scope=books]');await tap('.nl-choices [data-book="'+code+'"]');};
+  const all=()=>tap('.nl-scope [data-scope=all]');
+  await tap('.nl-scope [data-scope=groups]');await tap('.nl-choices [data-group="摩西五经"]');
+  assert.equal(await $('.nl-row').count(),2);
+  await tap('.nl-scope [data-scope=books]');assert.equal(await $('.nl-choices [data-book]').count(),66);await shot('books');
+  await back();assert.equal(await $('.nl-row').count(),2);await all();
+  await $('.nl-query').fill('约3 16');assert.equal(await $('.nl-row').count(),2);
+  await $('.nl-query').fill('YHFY3:16');assert.equal(await $('.nl-row').count(),2);
+  await $('.nl-query').fill('林前13:4');assert.match(await $('.nl-meta strong').innerText(),/哥林多前书/);
+  await $('.nl-query').fill('');
   await $('.nl-row').first().tap();await tap('.nl-star');await back();await tap('.nl-stars');
   assert.equal(await $('.nl-row').count(),1);
-  await tap('.nl-walk');assert.equal(await body(),data[0].text);await tap('.nl-next');
+  await tap('.nl-walk');assert.equal(await body(),data[0].text);assert.ok(await $('.nl-next').isHidden());await back();
   await tap('.nl-stars');assert.equal(await $('.nl-row').count(),data.length);
   await $('.nl-query').fill('等候清晨');assert.equal(await $('.nl-text mark').innerText(),'等候清晨');
   await $('.nl-row').first().tap();
+  assert.equal(await $('.nl-page .study-notes__view-text mark').innerText(),'等候清晨');
   const portion=()=>$('.nl-page').evaluate(el=>el.scrollTop/(el.scrollHeight-el.clientHeight));
   await $('.nl-page').evaluate(el=>el.scrollTop=(el.scrollHeight-el.clientHeight)*.4);
   await page.waitForTimeout(150);
@@ -151,15 +173,28 @@ const data=examples.map(([text,...refs],i)=>{
   await $('.nl-query').fill('约3:16');assert.equal(await $('.nl-row').count(),2);
   await $('.nl-query').fill('绝无此词');assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-walk').isDisabled());
   await tap('.nl-reset');
-  await $('.nl-book').selectOption('GEN');assert.equal(await $('.nl-row').count(),2);
-  await $('.nl-sort').selectOption('bible');await $('.nl-row').first().tap();
+  await books('GEN');assert.equal(await $('.nl-row').count(),2);
+  await tap('.nl-sort');await shot('sort');await tap('.nl-choices [data-value=bible]');await $('.nl-row').first().tap();
   assert.equal(await body(),data[7].text);assert.ok(await $('.nl-page [data-note-verse]').count()>=4);
-  await back();assert.equal(await $('.nl-book').inputValue(),'GEN');
-  await $('.nl-book').selectOption('');await $('.nl-query').fill('爱不是');
+  await back();assert.equal(await $('.nl-scope [data-scope=books]').innerText(),'创世记');
+  await all();await $('.nl-query').fill('爱不是');
   await $('.nl-row').first().tap();assert.equal(await body(),data[1].text);await shot('detail');
   await page.setViewportSize({width:812,height:844});await page.waitForTimeout(150);await shot('wide');
-  assert.ok(await $('.nl-page .study-notes__view').evaluate(el=>el.querySelector('.study-notes__references').getBoundingClientRect().left>el.querySelector('.study-notes__view-text').getBoundingClientRect().right));
+  assert.ok(await $('.nl-page .study-notes__view').evaluate(el=>el.querySelector('.study-notes__references').getBoundingClientRect().bottom<=el.querySelector('.study-notes__view-text').getBoundingClientRect().top+1));
   await $('.nl-page .study-notes__passage-title').first().tap();await $('#note-library .compare-slip:not([hidden])').waitFor();
+  const preview='#note-library #v25-scripture-preview ';
+  await $(preview+'.compare-slip__scroll').press('Shift+Space');
+  await $(preview+'[data-note]').waitFor();await shot('selection');
+  await back();assert.ok(await $(preview+'[data-action=notes]').isVisible());
+  await tap(preview+'[data-action=jump]');
+  await $('#memory-return').waitFor();assert.match(await $('#memory-return').innerText(),/返回笔记/);
+  await shot('return');await tap('#memory-return');await lib().waitFor();assert.equal(await body(),data[1].text);
+  await $('.nl-page .study-notes__passage-title').first().tap();
+  await tap(preview+'[data-action=notes]');
+  await $('.compare-slip[data-material]:visible').first().waitFor();
+  await $('#memory-return').waitFor();await tap('#memory-return');
+  await lib().waitFor();assert.equal(await body(),data[1].text);
+  await $('.nl-page .study-notes__passage-title').first().tap();
   await back();assert.equal(await body(),data[1].text);
   await tap('.nl-page [aria-label="编辑笔记"]');
   await tap('.nl-page .study-notes__search-toggle');
@@ -173,12 +208,24 @@ const data=examples.map(([text,...refs],i)=>{
   assert.equal(await $('#note-library #verse-finder').count(),0);
   await page.setViewportSize({width:320,height:640});await page.waitForTimeout(150);
   const field=$('.nl-page .study-notes__field');assert.equal(await field.inputValue(),data[1].text);assert.equal(writes.length,0);
+  assert.deepEqual(await $('.nl-page .study-notes__kinds button').allInnerTexts(),['感动','备注','摘抄','其他']);
+  await $('.nl-page .study-notes__kinds button').nth(2).tap();
   await shot('edit');
   await field.fill(data[1].text+' 记得。');await page.waitForTimeout(300);
   await back();assert.ok((await body()).endsWith('记得。'));await back();
   assert.equal(await $('.nl-query').inputValue(),'爱不是');
-  await $('.nl-query').fill('');await $('.nl-book').selectOption('JHN');
+  await tap('.nl-kind');await tap('.nl-choices [data-value="摘抄"]');assert.equal(await $('.nl-row').count(),1);
+  assert.equal(await $('.nl-meta small').innerText(),'摘抄');
+  await books('JHN');await shot('types');assert.equal(await $('.nl-row').count(),1);
+  await tap('.nl-stars');assert.equal(await $('.nl-row').count(),0);
+  await tap('.nl-stars');await all();
+  await tap('.nl-kind');await shot('kind-menu');await tap('.nl-choices [data-value=""]');
+  await $('.nl-query').fill('');await books('JHN');
   await tap('.nl-walk');const first=await body();await shot('walk');
+  const progress=await $('.nl-read output').innerText();
+  await $('.nl-page .study-notes__passage-title').first().tap();
+  await tap(preview+'[data-action=jump]');await $('#memory-return').waitFor();await tap('#memory-return');
+  assert.equal(await body(),first);assert.equal(await $('.nl-read output').innerText(),progress);
   const cdp=await ctx.newCDPSession(page);
   async function swipe(dx,dy){
     const points=t=>[{x:160-dx/2+t*dx,y:300-dy/2+t*dy}];

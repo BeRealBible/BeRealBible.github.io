@@ -393,6 +393,8 @@
       if(active&&e.key===profile?.cacheKey)win.dispatchEvent(new CustomEvent('paper-account-data'));
     });
     // Augment the common facade without replacing Android's delta transport.
+    // Isolated account-only partition, like memory-v1. No guest import or reading profile.
+    features.noteKinds=(scope,edits)=>notesCall(scope,access=>client.exchange(access,'note-kinds-v1',edits,{}));
     if(config.noteTimesEnabled)features.noteTimes=(scope,seeds)=>notesCall(scope,access=>client.noteTimes(access,seeds));
     const noteScope=()=>session?prefix+':'+session.id:null;
     async function notesCall(scope,callback){

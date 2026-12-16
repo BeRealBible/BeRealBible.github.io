@@ -6,6 +6,11 @@
   'use strict';
   const PREFIX='paper-bible-v25-private-notes-v1:';
   const LIMIT=100000;
+  // The order is also the wire code. Old records need neither migration nor a write.
+  const KINDS=Object.freeze(['感动','备注','摘抄','其他']);
+  const kindOf=value=>KINDS.includes(value)?value:KINDS[0];
+  const kindFields=item=>({...(item.kind!==KINDS[0]?{kind:item.kind}:{}),
+    ...(item.kindPending?{kindPending:item.kindPending}:{})});
   const validId=id=>typeof id==='string'&&id.length<=4096&&/^[A-Z0-9.:-]+(?:\|[A-Z0-9.:-]+)*$/.test(id);
   function enabled(location,configuredOrigin,pagesIsolationVerified){
     if(location.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname))return true;
@@ -33,7 +38,8 @@
         if(!raw||typeof raw.text!=='string'||!raw.text.trim()||raw.text.length>LIMIT||!Array.isArray(raw.refs))return null;
         const objects=(raw.anchorObjects??raw.refs).map(grammar.decode);if(!objects.every(Boolean))return null;
         const desc=describe(objects),id=raw.id??desc.key;
-        return desc.key&&validId(id)&&keyFor(id)===key?{id,...links(desc),label:desc.fullTitle,text:raw.text,
+        return desc.key&&validId(id)&&keyFor(id)===key?{id,...links(desc),label:desc.fullTitle,text:raw.text,kind:kindOf(raw.kind),
+          ...(typeof raw.kindPending==='string'&&KINDS.includes(raw.kind??KINDS[0])?{kindPending:raw.kindPending}:{}),
           ...(raw.times?{times:times(raw.times)}:{})}:null;
       }catch{return null;}
     }
@@ -56,6 +62,10 @@
       if(!item&&!was&&!drafts.has(id))return true;
       if(item&&was?.text===text&&JSON.stringify(was.anchorObjects??was.refs)===JSON.stringify(item.anchorObjects??item.refs)&&!drafts.has(id))return true;
       if(item){
+        // Editing text or moving the anchor must never undo a separate classification.
+        item.kind=was?.kind??kindOf(desc.kind);
+        const pending=was?was.kindPending:desc.kindPending;
+        if(pending)item.kindPending=pending;
         const prev=times(was?.times);
         if(validTime(editAt)){
           item.times={created:was?prev.created:editAt,updated:editAt};
@@ -67,11 +77,27 @@
       let durable=false;
       try{
         if(!storage)throw Error();
-        if(item)storage.setItem(key,JSON.stringify({...(id===desc.key?{}:{id}),...links(desc),text:item.text,times:item.times}));else storage.removeItem(key);
+        if(item)storage.setItem(key,JSON.stringify({...(id===desc.key?{}:{id}),...links(desc),text:item.text,times:item.times,...kindFields(item)}));else storage.removeItem(key);
         drafts.delete(id);durable=true;
       }catch{drafts.set(id,item);}
       if(item)data.items.set(id,item);else data.items.delete(id);
       data.index=null;notify(id,source);return durable;
+    }
+    function setKind(id,kind,source,pending){
+      const item=load().items.get(id);
+      if(!item||!KINDS.includes(kind)||!storage||drafts.has(id))return false;
+      if(item.kind===kind&&item.kindPending===pending)return true;
+      try{
+        const key=keyFor(id),saved=JSON.parse(storage.getItem(key));
+        // Another tab may have saved an edit before its storage event reaches us.
+        if(saved?.text!==item.text||kindOf(saved.kind)!==item.kind||saved.kindPending!==item.kindPending||
+          JSON.stringify(saved.anchorObjects??saved.refs)!==JSON.stringify(item.anchorObjects??item.refs))return false;
+        delete saved.kind;delete saved.kindPending;
+        storage.setItem(key,JSON.stringify({...saved,...kindFields({kind,kindPending:pending})}));
+      }catch{return false;}
+      item.kind=kind;
+      if(pending)item.kindPending=pending;else delete item.kindPending;
+      notify(id,source);return true;
     }
     function setTimes(id,raw){
       const item=load().items.get(id);
@@ -86,10 +112,10 @@
         item.times=next;notify(id,'cloud');
       }catch{/* Re-read on next sync; never replace an unsaved draft. */}
     }
-    return {setTimes,get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
+    return {KINDS,setKind,setTimes,get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
       write,isDurable:id=>!drafts.has(id),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
       invalidate(key){if(key==null||key.startsWith(prefix)){snapshot=null;notify();}}};
   }
-  return {enabled,createStore,LIMIT,times};
+  return {enabled,createStore,LIMIT,times,KINDS};
 });

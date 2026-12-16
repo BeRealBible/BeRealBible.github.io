@@ -68,6 +68,9 @@
     const resize=btn('compare-slip__resize','','拖动调整浮窗大小；也可使用方向键');
     const back=action('back','返回搜索结果','M20 12H4m7-7-7 7 7 7',()=>close('back',true));
     const jump=action('jump','在主书查看','M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',()=>{if(activeRow)config?.onJump?.(activeRow);});
+    const note=action('notes','转到笔记','M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 19c0-1 .9-2 2-2h14M8 8h7m-7 4h4',()=>{
+      if(activeRow)config?.onNotes?.(activeRow,scroll);
+    });
     const pin=action('pin','固定经文浮窗','m15 4 5 5-3 1-3 4 .5 2.5L13 18l-7-7 1.5-1.5 2.5.5 4-3 1-3ZM9.5 14.5 4 20',()=>config?.onPin?.(config.rows,activeRow));
     let notePicked=[];
     const noteOptions=new WeakMap();
@@ -82,7 +85,7 @@
     name.onclick=()=>{if(collapsed)onExpand?.();};
     scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','浮窗经文');
     tools.setAttribute('role','group');tools.setAttribute('aria-label','浮窗操作');
-    tools.append(back,jump,pin,minimize,exit);head.append(name,tools);
+    tools.append(back,note,jump,pin,minimize,exit);head.append(name,tools);
     panel.append(head,scroll,resize);home.append(panel);
     const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,active:()=>!config?.picker&&!config?.readOnly,...select});
     const pickingHints=['data-verse-picking','aria-keyshortcuts','aria-description'].map(attr=>[attr,scroll.getAttribute(attr)]);
@@ -104,7 +107,7 @@
     }
     function reflow(restore=null){
       if(!config||panel.hidden||collapsed)return;
-      const view=limits(),z=config.picker?1:getZoom(),compact=win.innerWidth<640,slot=panel.dataset.slot;
+      const view=limits(),z=config.picker||config.kind==='note-citation'?1:getZoom(),compact=win.innerWidth<640,slot=panel.dataset.slot;
       const editing=editor&&doc.activeElement===editor;
       if(!editing||!resting||Math.abs(view.width-resting.width)>24||Math.abs(view.scale-resting.scale)>.02||view.height>resting.height)resting=view;
       const keyboard=editing&&(compact||win.matchMedia('(pointer:coarse)').matches)&&resting.height-view.height>=90;
@@ -430,7 +433,7 @@
       }
       exit.title=study?(config.material?'关闭资料浮窗':'关闭问答浮窗'):'关闭经文浮窗';exit.setAttribute('aria-label',exit.title);
       if(study){bookTitle.textContent=config.material?'经文资料':'思考问答';refTitle.textContent=config.title;}
-      back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=role==='preview';
+      note.hidden=!config.onNotes;back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=role==='preview';
       if(config.picker)panel.insertBefore(noteFooter,resize);
       manual=null;foldedMark=null;panel.removeAttribute('style');
       collapse(false);
@@ -568,14 +571,22 @@
     }
     // Portaling into the active dialog keeps the same preview interactive
     // above its caller, without a second scripture renderer or a new slot.
-    function openCitation(reference,{anchor,portal,readOnly}={}){
+    function openCitation(reference,{anchor,portal,leaveLibrary}={}){
       if(!reference?.locations?.length||!anchor?.isConnected||portal&&!portal.contains(anchor))return false;
       if(citationAnchor===anchor&&!preview.panel.hidden){preview.close('dismiss',true);return true;}
       const highlightRows=scripture.from(reference.locations.filter(loc=>!loc.whole));
       const keepOpen=sourcePin(anchor);
-      const ok=openPreview(reference.locations,{kind:'footnote',label:'引用经文',ariaLabel:'引用经文浮窗',
-        focus:true,anchor,portal,keepOpen,highlightRows,readOnly,
-        onClose(_,restore){
+      const ok=openPreview(reference.locations,{kind:leaveLibrary?'note-citation':'footnote',label:'引用经文',ariaLabel:'引用经文浮窗',
+        focus:true,anchor,portal,keepOpen,highlightRows,
+        onNotes:leaveLibrary&&onWriteNote&&((row,restore)=>
+          onStudy([row],[],restore,'chapter-notes')||onWriteNote([row],[],restore)),
+        onJump:leaveLibrary&&(row=>{
+          preview.close('jump');
+          onJump(row,leaveLibrary());
+        }),
+        onClose(reason,restore){
+          // Promote the same live selection, not an inert window behind the library.
+          if(reason==='pin'&&leaveLibrary)memory?.offerReturn(undefined,leaveLibrary());
           if(citationAnchor===anchor)citationAnchor=null;
           anchor.setAttribute('aria-expanded','false');
           if(restore&&anchor.isConnected)anchor.focus({preventScroll:true});

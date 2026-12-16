@@ -286,6 +286,7 @@
       let storage,sessionStorage,timer=0;try{storage=win.localStorage;sessionStorage=win.sessionStorage;}catch{}
       const local=win.V25Notes.createStore({storage,scope:id,describe,createIndex:createReferenceIndex});
       if(win.V25Account.noteTimes)local.noteTimes=seeds=>win.V25Account.noteTimes(id,seeds);
+      if(win.V25Account.noteKinds)local.noteKinds=edits=>win.V25Account.noteKinds(id,edits);
       const model=win.V25NoteSync.create({model:local,describe,storage,sessionStorage,scope:id,
         active:()=>scope()===id,online:()=>win.navigator.onLine!==false,transport:win.V25Account.noteTransport(id),
         spansEnabled:win.V25Account.noteSpanEnabled,locks:win.navigator.locks,makeChannel:win.BroadcastChannel&&((key)=>new win.BroadcastChannel(key)),
@@ -434,7 +435,9 @@
         trash=iconButton('删除笔记','M4 6h16m-4 0V3H8v3M6 6l1 14h10l1-14m-8 4v6m4-6v6','study-notes__trash');
       actions.append(edit,copy,trash);noteBar.append(back,actions,copyToast);header.append(noteBar,manualCopy);
       const viewer=make('article','study-notes__view');
-      const viewTitle=make('h2','study-notes__view-title','笔记正文');viewTitle.tabIndex=-1;
+      const viewTitle=make('h2','study-notes__view-title','笔记正文');
+      const viewMeta=make('div','study-notes__meta'),viewKind=make('span','study-notes__kind');
+      viewMeta.append(viewTitle,viewKind);
       const viewBody=make('p','study-notes__view-text'),viewStatus=make('p','study-notes__status');
       const viewTimes=make('div','study-notes__times'),editTimes=make('div','study-notes__times');
       function paintTimes(node,id){
@@ -451,12 +454,13 @@
       }
       viewStatus.setAttribute('role','status');viewStatus.dataset.unsaved='true';
       const references=make('section','study-notes__references'),passages=make('div','study-notes__passages');
-      references.append(make('h3','study-notes__refs-title','引用经文'),passages);
+      const refsTitle=make(library?'h3':'h2','study-notes__refs-title','引用经文');
+      refsTitle.tabIndex=-1;references.append(refsTitle,passages);
       const deletePrompt=make('dialog','study-qa study-notes__delete-prompt'),deleteHeading=make('h3','','删除这条笔记？'),
         deleteButtons=make('div','study-notes__delete-actions'),cancelDelete=button('取消'),confirmDelete=button('确认删除','study-notes__delete-confirm');
       deleteHeading.id=owner+'-delete-title';deletePrompt.setAttribute('aria-labelledby',deleteHeading.id);cancelDelete.autofocus=true;
       deleteButtons.append(cancelDelete,confirmDelete);deletePrompt.append(deleteHeading,deleteButtons);
-      viewer.append(viewTitle,viewBody,viewTimes,viewStatus,references,deletePrompt);
+      viewer.append(references,viewMeta,viewBody,viewTimes,viewStatus,deletePrompt);
       const refEditor=win.V25NoteRefEditor({doc,parser,books:paper.books,editable:win.V25Account?.noteReanchorEnabled===true,
         spansEnabled:win.V25Account?.noteSpanEnabled===true,
         preview:library?library.preview:openCitation,closePreview:closeCitation,openSearch:openNoteSearch,closeSearch:closeNoteSearch,excerpt:anchor=>{
@@ -473,7 +477,27 @@
             next.refs?.length>grammar.MAX||((model.descriptor(id)||model.get(id))&&!model.reanchor(id,next,compose,key)))return false;
           editing={...next,noteId:id};refEditor.setRefs(editing.objects);statusText();return true;
         }});
-      const notebook=make('div','study-notes__box');notebook.append(refEditor.root,field);
+      const kinds=win.V25Notes.KINDS,kindPicker=make('div','study-notes__kinds');
+      kindPicker.setAttribute('role','group');kindPicker.setAttribute('aria-label','笔记类型');
+      let kind;
+      function showKind(next){
+        if(kind===next)return;
+        kind=next;
+        for(const option of kindPicker.children)option.setAttribute('aria-pressed',String(option.textContent===kind));
+      }
+      for(const name of kinds){
+        const option=button(name,'study-notes__kind-option');
+        option.addEventListener('mousedown',e=>{if(doc.activeElement===field&&!composing)e.preventDefault();});
+        option.addEventListener('click',()=>{
+          if(!editing||profile!==scope()||kind===name)return;
+          // A new, empty note has no record yet. Keep its type on this editor only.
+          const id=editing.noteId;
+          if(model.get(id)&&!model.setKind(id,name,compose)){notice('未能保存笔记类型，请稍后重试。');return;}
+          showKind(name);
+        });
+        kindPicker.append(option);
+      }
+      const notebook=make('div','study-notes__box');notebook.append(refEditor.root,kindPicker,field);
       compose.append(notebook,hint,status,editTimes);parts.notes.panel.append(listing,viewer,compose);
       let active=null,viewing=null,editing=null,editReturn=null,listTop=0,renderedRefs=null,deleteTarget=null;
       let qaRendered=false,seenText='',composing=false,copyTimer=0;
@@ -481,7 +505,7 @@
         bar.hidden=true;
         noteBar.insertBefore(library.heading,actions);actions.prepend(library.star);
         viewTitle.hidden=true;
-        viewer.insertBefore(viewTimes,viewBody);
+        viewMeta.append(viewTimes);
       }
       const idForNew=()=> 'N:'+win.crypto.randomUUID().replaceAll('-','').toUpperCase();
       const fromItem=item=>describe((item.anchorObjects||item.refs).map(grammar.decode));
@@ -531,9 +555,11 @@
         for(const item of matches){
           const article=make('article','study-notes__item'),openNote=button('','study-notes__open');
           const excerpt=item.text.trim().replace(/\s+/g,' '),name=excerpt.length>60?excerpt.slice(0,60)+'…':excerpt;
-          openNote.dataset.noteId=item.id;openNote.setAttribute('aria-label','查看笔记：'+name+'，'+item.label);
+          const type=item.kind||kinds[0],meta=make('span','study-notes__meta');
+          meta.append(make('span','study-notes__address',item.label),make('span','study-notes__kind',type));
+          openNote.dataset.noteId=item.id;openNote.setAttribute('aria-label','查看笔记：'+name+'，'+item.label+'，'+type);
           openNote.addEventListener('click',()=>startViewing(item.id));
-          openNote.append(make('span','study-notes__text',item.text),make('span','study-notes__address',item.label));
+          openNote.append(meta,make('span','study-notes__text',item.text));
           article.append(openNote);frag.append(article);
         }
         listing.replaceChildren(frag);
@@ -572,6 +598,7 @@
         if(viewBody.textContent!==content)viewBody.textContent=content;
         const warning=warn||removing?text:'';
         if(viewStatus.textContent!==warning)viewStatus.textContent=warning;
+        viewKind.textContent=model.get(viewing)?.kind||kinds[0];
         paintTimes(viewTimes,viewing);
         const key=desc?.key||'';
         if(renderedRefs!==key){
@@ -581,12 +608,12 @@
         trash.disabled=!key||!body.trim()||!!pending;
         trash.title=pending?'同步完成后可删除':'删除笔记';
       }
-      function startViewing(id,top=0,focus=viewTitle){
+      function startViewing(id,top=0,focus=library?.heading||refsTitle){
         if(profile!==scope())return;
         if(!editing&&!viewing)listTop=scroll.scrollTop;
         editing=null;editReturn=null;refEditor.reset();viewing=id;
         paintViewing();showNoteScreen('view');scroll.scrollTop=top;
-        (library&&focus===viewTitle?library.heading:focus).focus({preventScroll:true});
+        focus.focus({preventScroll:true});
       }
       function show(key){
         if(active===key)return;
@@ -646,16 +673,22 @@
       },{capture:true,signal});
       function statusText(){
         if(!editing)return;
-        const {text,warn}=model.status(editing.noteId);
+        const {text,warn}=model.status(editing.noteId),item=model.get(editing.noteId);
+        if(item)showKind(item.kind||kinds[0]);
         paintTimes(editTimes,editing.noteId);
-        status.dataset.unsaved=warn?'true':'false';if(status.textContent!==text)status.textContent=text;
+        const blank=!!seenText.trim()&&!field.value.trim();
+        const placeholder=blank?'空白不会覆盖原文。':'在这里写笔记…';
+        if(field.placeholder!==placeholder){field.placeholder=placeholder;hint.hidden=blank;}
+        const info=blank?'已保留上次内容。要删除，请在笔记详情中操作。'+(warn?text:''):text;
+        status.dataset.unsaved=String(warn||blank);if(status.textContent!==info)status.textContent=info;
       }
       function startEditing(desc,id,fromView=false){
         if(profile!==scope())return;
         if(!editing&&!viewing&&active==='notes')listTop=scroll.scrollTop;
         editReturn=fromView?{id,top:scroll.scrollTop}:null;
         viewing=null;editing={...desc,noteId:id};showNoteScreen('edit');
-        refEditor.reset();composing=false;field.value=seenText=model.body(id);statusText();syncHeader();
+        refEditor.reset();composing=false;field.value=seenText=model.body(id);
+        showKind(model.get(id)?.kind||kinds[0]);statusText();syncHeader();
         refEditor.setRefs(desc.objects);
         show('notes');
         scroll.scrollTop=0;
@@ -663,11 +696,13 @@
       }
       function record(e){
         if(editing&&profile===scope()&&!e.isComposing&&!composing){
-          const text=field.value;model.write(editing,text,compose,seenText);seenText=text;statusText();syncHeader();
+          const text=field.value;
+          // Only the explicit confirmation may send an empty body (a deletion).
+          if(text.trim()){model.write({...editing,kind},text,compose,seenText);seenText=text;}
+          statusText();syncHeader();
         }
       }
-      // Candidate text is not committed. Once entered, a character, paste or
-      // deletion goes immediately into the cloud journal without a debounce.
+      // Never save IME candidates. Commit nonblank edits immediately, without a debounce.
       field.addEventListener('input',record);
       field.addEventListener('compositionstart',()=>{composing=true;});
       field.addEventListener('compositionend',e=>{composing=false;record(e);});
@@ -722,7 +757,7 @@
         if(editing&&key===editing.noteId){
           const latest=model.descriptor(key);
           if(latest){editing=latest;refEditor.setRefs(latest.objects);}
-          if(source==='cloud'&&!composing){
+          if(source==='cloud'&&!composing&&field.value===seenText){
             const a=field.selectionStart,z=field.selectionEnd;
             field.value=seenText=model.body(key);field.setSelectionRange(a,z);
           }

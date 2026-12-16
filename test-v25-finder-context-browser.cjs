@@ -230,7 +230,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.equal(await finder.locator('#vf-list button').count(),0);
         await enter();
         await scopes.waitFor();
-        assert.deepEqual(await scopes.getByRole('button').allTextContents(),['全书','分类','书卷']);
+        assert.deepEqual(await scopes.getByRole('button').allTextContents(),['全书','书卷分类','书卷']);
         await finder.locator('#vf-list button').first().waitFor();
         await activate(scopes.getByRole('button',{name:'指定书卷',exact:true}));
         await activate(finder.getByRole('group',{name:'指定书卷'}).getByRole('button',{name:'创世记',exact:true}));
