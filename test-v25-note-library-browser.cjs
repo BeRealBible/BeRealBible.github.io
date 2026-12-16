@@ -7,7 +7,9 @@ const demo=process.argv[3]==='--demo';
 const origin='http://127.0.0.1:37217',api='https://library-test.supabase.co';
 const user={id:'27426463-0000-0000-0000-000000000001',email:'one@example.test'};
 const examples=[
-  ['安静下来，才发现这句话说的是「今天」。不必在今天就把明天的担忧也背起来。',['MAT',6,34,34]],
+  ['安静下来，才发现这句话说的是「今天」。不必在今天就把明天的担忧也背起来。',['MAT',6,34,34],
+   ['PSA',23,1,3],['MRK',9,24,24],['LUK',6,31,31],['ACT',1,8,8],['ROM',8,28,28],
+   ['GAL',5,22,23],['EPH',2,8,9],['JAS',1,5,5],['REV',22,21,21]],
   ['爱不是抽象的道理。今天要留出时间，认真听一个人把话说完。',['JHN',3,16,17],['1CO',13,4,7]],
   ['清早读这一篇，想起昨天散步时经过的小溪。水流不急，却从没有停过。',['PSA',1]],
   ['面对未知时，我总想先得到整张地图。这里却只说，你要去。',['GEN',12,1,3]],
@@ -18,6 +20,11 @@ const examples=[
   [demo?'读到这里，想起那次迟来的道歉。承认自己的亏欠比解释更需要勇气。':'长文测试。'.repeat(300)+'等候清晨',['JHN',3,18,19]],
   [demo?'在路上停一停，留心那些原本会错过的相遇。':'<img src=x onerror=alert(1)>',['JHN',4,1,1]]
 ];
+const many=process.argv[3]==='--large';
+if(many){
+  examples.length=0;
+  for(let i=0;i<1200;i++)examples.push(['第'+i+'份 回顾 '+(i%10?'':'祷告 ')+'安静地读经。'.repeat(48)+'仍有盼望。',['JHN',3,16,16]]);
+}
 const data=examples.map(([text,...refs],i)=>{
   const t=Date.UTC(2026,10,28-i*5);
   return {id:'N:'+i,text,refs:refs[0].length===5?[['GEN',1,31,31],['GEN',2,1,3]]:refs,
@@ -127,6 +134,30 @@ const data=examples.map(([text,...refs],i)=>{
     },data);
     complete();
   }
+  if(many){
+    const input=$('.nl-query'),rows=$('.nl-row');
+    await page.getByText('1200 篇',{exact:true}).waitFor();
+    assert.ok(await rows.count()>0&&await rows.count()<=64,'only render a screen and buffer');
+    await input.fill('盼望 祷告');
+    assert.equal(await $('.nl-count').innerText(),'120 篇');
+    await tap('.nl-walk');assert.ok((await $('.nl-read output').innerText()).includes('1 / 120'));
+    await back();
+    for(let i=0;i<5&&await rows.count()<120;i++){
+      await $('.nl-list').evaluate(el=>el.scrollTop=el.scrollHeight);
+      await page.waitForTimeout(100);
+    }
+    assert.equal(await rows.count(),120);
+    const last=rows.last(),id=await last.getAttribute('data-note-id');
+    await last.tap();await back();assert.equal(await last.getAttribute('data-note-id'),id);
+    assert.ok(await $('.nl-list').evaluate(el=>el.scrollTop>0));
+    await input.fill('无结果');await page.waitForTimeout(160);assert.equal(await rows.count(),0);
+    await input.fill('回顾');assert.equal(await $('.nl-count').innerText(),'1200 篇');
+    assert.ok(await rows.count()<=64);
+    await input.fill('第1199份');assert.equal(await rows.count(),1);
+    await tap('.nl-walk');assert.ok((await body()).startsWith('第1199份'));
+    assert.deepEqual(errors,[]);console.log('PASS 1200 notes, bounded rows, scroll, return, walk, clear and last hit');
+    return;
+  }
   await $('.nl-row').nth(data.length-1).waitFor({state:'attached'});await page.waitForTimeout(180);
   assert.equal(await $('.nl-row').count(),data.length);assert.equal(await $('.nl-row img').count(),0);
   assert.ok(await $('.nl-text').first().evaluate(el=>el.getBoundingClientRect().height>24));
@@ -147,7 +178,8 @@ const data=examples.map(([text,...refs],i)=>{
   assert.equal(await lib().locator('select').count(),0);
   const books=async code=>{await tap('.nl-scope [data-scope=books]');await tap('.nl-choices [data-book="'+code+'"]');};
   const all=()=>tap('.nl-scope [data-scope=all]');
-  for(const [name,n] of [['旧约',4],['新约',6]]){
+  // A note spanning both testaments belongs to each exactly once.
+  for(const [name,n] of [['旧约',5],['新约',6]]){
     await tap('.nl-scope [data-scope=groups]');await shot('groups');
     await tap('.nl-choices [data-group="'+name+'"]');assert.equal(await $('.nl-row').count(),n);
     await tap('.nl-walk');assert.ok((await $('.nl-read output').innerText()).includes(name+' · 1 / '+n));
@@ -157,6 +189,29 @@ const data=examples.map(([text,...refs],i)=>{
   assert.equal(await $('.nl-row').count(),2);
   await tap('.nl-scope [data-scope=books]');assert.equal(await $('.nl-choices [data-book]').count(),66);await shot('books');
   await back();assert.equal(await $('.nl-row').count(),2);await all();
+  const search=$('.nl-query');
+  await search.fill('  认真　 道理  ');
+  assert.equal(await $('.nl-row').count(),1);
+  assert.deepEqual(await $('.nl-text mark').allTextContents(),['道理','认真']);
+  await shot('keywords');await $('.nl-row').first().tap();
+  assert.deepEqual(await $('.nl-page .study-notes__view-text mark').allTextContents(),['道理','认真']);
+  assert.equal(await body(),data[1].text);await back();
+  await search.fill('认真 盼望');assert.equal(await $('.nl-row').count(),0);
+  await search.fill('约 3 16 认真');assert.equal(await $('.nl-row').count(),1);
+  await search.fill('诗篇');assert.equal(await $('.nl-row').count(),2);
+  await search.fill('约3');assert.equal(await $('.nl-row').count(),3);
+  await search.fill('YHFY 3 16');assert.equal(await $('.nl-row').count(),2);
+  await search.evaluate(q=>{
+    q.value='绝无此词';
+    q.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+  });
+  assert.equal(await $('.nl-row').count(),0);assert.equal(await $('.nl-count').innerText(),'0 篇');
+  assert.ok(await $('.nl-list').isHidden()&&await $('.nl-walk').isDisabled());
+  assert.equal(await $('.nl-empty h2').innerText(),'没有匹配的笔记');await shot('zero');
+  await search.evaluate(q=>{
+    q.value='散步';q.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+  });
+  assert.equal(await $('.nl-row').count(),1);assert.match(await $('.nl-text').innerText(),/小溪/);
   await $('.nl-query').fill('约3 16');assert.equal(await $('.nl-row').count(),2);
   await $('.nl-query').fill('YHFY3:16');assert.equal(await $('.nl-row').count(),2);
   await $('.nl-query').fill('林前13:4');assert.match(await $('.nl-meta strong').innerText(),/哥林多前书/);
@@ -203,11 +258,12 @@ const data=examples.map(([text,...refs],i)=>{
   await $('.nl-page .study-notes__passage-title').first().tap();
   await back();assert.equal(await body(),data[1].text);
   await tap('.nl-page [aria-label="编辑笔记"]');
-  const toggle=$('.nl-page .study-notes__anchor-head strong + .study-notes__search-toggle');
-  const plusPath=await toggle.locator('path').getAttribute('d');
-  await toggle.tap();
-  assert.equal(await toggle.locator('path').getAttribute('d'),plusPath);
-  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  // Android recreates the page during the fold handoff below.
+  const toggle=()=>$('.nl-page .study-notes__anchor-head strong + .study-notes__search-toggle');
+  const plusPath=await toggle().locator('path').getAttribute('d');
+  await toggle().tap();
+  assert.equal(await toggle().locator('path').getAttribute('d'),plusPath);
+  assert.equal(await toggle().getAttribute('aria-expanded'),'true');
   await $('.nl-page .study-notes__ref-input').fill('拔示巴进入内室见王');
   await tap('.nl-page .study-notes__keyword');
   await lib().getByRole('button',{name:/列王纪上 1:15/}).tap();
@@ -226,7 +282,7 @@ const data=examples.map(([text,...refs],i)=>{
       [...choices.children].every(b=>b.clientHeight>=32&&b.scrollWidth<=b.clientWidth+1&&b.getBoundingClientRect().right<=box.right+1);
   }),'compact single row at 320px');
   assert.equal(await $('.nl-page .study-notes__chips > .study-notes__search-toggle').count(),0);
-  assert.ok(await toggle.isVisible());
+  assert.ok(await toggle().isVisible());
   await shot('edit');
   await field.fill(data[1].text+' 记得。');await page.waitForTimeout(300);
   await back();assert.ok((await body()).endsWith('记得。'));await back();
@@ -273,7 +329,24 @@ const data=examples.map(([text,...refs],i)=>{
   await back();assert.equal(await $('#note-library[open]').count(),0);
   await enter();await tap('.nl-stars');
   assert.equal(await $('.nl-row').count(),1);assert.match(await $('.nl-row').first().innerText(),/安静下来/);
-  await $('.nl-row').first().tap();await page.evaluate(()=>dispatchEvent(new CustomEvent('paper-note-scope-changed')));
+  await page.setViewportSize({width:320,height:640});
+  if(android)await page.evaluate(()=>document.documentElement.style.setProperty('--paper-android-top-overlay','42px'));
+  await $('.nl-row').first().tap();await tap('.nl-page [aria-label="编辑笔记"]');
+  for(const width of [320,812,320]){
+    await page.setViewportSize({width,height:640});await page.waitForTimeout(220);
+    assert.equal(await $('.nl-page .study-notes__chip').count(),10);
+    assert.ok(await toggle().evaluate(b=>{
+      const r=b.getBoundingClientRect(),panel=b.closest('.nl-page');
+      return panel.scrollTop===0&&document.activeElement===panel.querySelector('.study-notes__field')&&
+        b.hasAttribute('data-at-limit')&&r.top>=panel.querySelector('.study-material__header').getBoundingClientRect().bottom
+        &&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }),'add button stays beside the heading, clear of the sticky toolbar');
+  }
+  await shot('ten');
+  await toggle().tap();
+  await lib().getByText('每条笔记最多关联 10 处经文',{exact:true}).filter({visible:true}).waitFor();
+  assert.equal(await $('.nl-page .study-notes__chip').count(),10);
+  await page.evaluate(()=>dispatchEvent(new CustomEvent('paper-note-scope-changed')));
   assert.equal(await $('#note-library[open],.nl-row,.nl-page').count(),0);
   assert.deepEqual(errors,[]);console.log('PASS',android?'Android guest':'mobile web account','library, lookup, citations, editing, round, fold, back and deletion');
  }finally{await browser.close();}

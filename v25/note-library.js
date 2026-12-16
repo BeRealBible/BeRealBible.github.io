@@ -7,6 +7,40 @@
   const starIcon=icon('m12 3 2.9 5.8 6.4.9-4.7 4.6 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.6 6.4-.9Z');
   const walkIcon=icon('M4 17a2 2 0 1 0 .1 0M6 19h10a3.5 3.5 0 1 0 0-7H8a3.5 3.5 0 1 1 0-7h12m-3-3 3 3-3 3');
   const compact=value=>value.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  // A space joins independent keywords, not adjacent characters. Keep
+  // coordinates like “约 3 16” together, including in “约 3 16 盼望”.
+  function searchParts(value,parser){
+    const raw=value.normalize('NFKC').trim();
+    if(!raw)return [];
+    function part(text){
+      const key=compact(text),refs=text.length>40?[]:parser.finder(text).flatMap(hit=>
+        hit.span?[hit.span]:hit.chapter?[hit.chapter]:hit.anchors);
+      if(!refs.length)return {key};
+      // 诗篇 and 1CO are book names; neither specifies a chapter.
+      const bookOnly=!/[\d章節节]|[〇零一二三四五六七八九十百]$/u.test(key.replace(/^[1-3](?=[a-z])/u,''));
+      const codes=new Set(refs.map(ref=>ref.code));
+      if(bookOnly)return {key,at:r=>codes.has(r[0])};
+      const targets=refs.flatMap(parser.segments);
+      return {key,at:r=>codes.has(r[0])&&parser.segments(window.V25NoteRefs.decode(r)).some(a=>
+        targets.some(b=>a.code===b.code&&a.ch===b.ch&&(b.lo==null||a.lo!=null&&a.lo<=b.hi&&a.hi>=b.lo)))};
+    }
+    const tokens=raw.split(/\s+/u);
+    if(tokens.length===1)return [part(raw)];
+    const coordinate=/^[\d〇零一二两兩三四五六七八九十百第章篇节節:至到–—-]+$/u;
+    if(tokens.some(t=>coordinate.test(t))||/[a-z]/iu.test(raw)){
+      const whole=part(raw);
+      if(whole.at)return [whole];
+    }
+    const parts=[];
+    for(let i=0;i<tokens.length;i++){
+      let end=i;
+      while(end+1<tokens.length&&coordinate.test(tokens[end+1]))end++;
+      const joined=end>i&&part(tokens.slice(i,end+1).join(' '));
+      if(joined?.at){parts.push(joined);i=end;}
+      else parts.push(part(tokens[i]));
+    }
+    return parts;
+  }
   const updated=item=>item.times?.updated||item.times?.created||0;
   function stamp(item,sort){
     const t=sort==='old'?item.times?.created:updated(item);
@@ -35,7 +69,7 @@
       '<header><button class="nl-exit" autofocus aria-label="返回读经">'+icon('M15 5l-7 7 7 7')+'</button>',
       '<h1>我的笔记</h1><span class="nl-count" role="status"></span></header>',
       '<div class="nl-tools"><label class="nl-find">'+icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6'),
-      '<input class="nl-query" type="search" aria-label="搜索笔记或经文出处" placeholder="搜索笔记或经文出处" enterkeyhint="search" autocomplete="off" maxlength="256">',
+      '<input class="nl-query" type="search" aria-label="搜索笔记或经文出处" placeholder="搜索笔记或出处，空格分词" enterkeyhint="search" autocomplete="off" maxlength="256">',
       '<button type="button" class="nl-clear" aria-label="清空搜索" hidden>'+icon('M7 7l10 10M17 7 7 17')+'</button></label>',
       '<div class="nl-scope"></div></div><div class="nl-results"><div class="nl-choices" hidden></div>',
       '<div class="nl-list" aria-label="笔记列表"></div>',
@@ -176,7 +210,18 @@
         failed=!ok;schedule();
       });
     }
-    function row(item,term){
+    // The note store replaces the record on text or reference changes.
+    // Keep search keys in this open session only, never in another data store.
+    let keys=new WeakMap(),lastQuery='',terms=[];
+    function searchKey(item){
+      let cached=keys.get(item);
+      if(!cached){
+        cached={body:compact(item.text),label:compact(item.label)};
+        keys.set(item,cached);
+      }
+      return cached;
+    }
+    function row(item){
       const el=document.createElement('button');
       el.className='nl-row';el.dataset.noteId=item.id;
       const saved=favorite(item.id);
@@ -191,32 +236,49 @@
       type.textContent=item.kind||kinds[1][0];
       el.querySelector('strong').after(type);
       el.querySelector('.nl-meta span').textContent=stamp(item,sort.value);
-      const preview=el.querySelector('.nl-text'),text=item.text.trim().replace(/\s+/g,' ');
-      const hit=term?text.toLowerCase().indexOf(term):-1;
-      if(hit<0)preview.textContent=text.slice(0,320);
+      const preview=el.querySelector('.nl-text'),text=item.text.trim();
+      const body=terms.length&&searchKey(item).body;
+      if(!body||!terms.some(term=>body.includes(term)))preview.textContent=text.slice(0,320);
       else{
-        const start=Math.max(0,hit-12),mark=document.createElement('mark');
-        mark.textContent=text.slice(hit,hit+term.length);
-        preview.append((start?'…':'')+text.slice(start,hit),mark,text.slice(hit+term.length,hit+256));
+        // Offset mapping is only needed for visible snippets, never for
+        // scanning the whole library. Marks contain original text, not HTML.
+        let hit=Infinity;
+        for(const term of terms){
+          const offset=body.indexOf(term);
+          if(offset>=0)hit=Math.min(hit,offset);
+        }
+        if(hit&&body.length!==text.length){
+          const first=window.V25Words.ranges(text.slice(0,hit+320),terms)[0];
+          hit=(first||window.V25Words.ranges(text,terms)[0])?.[0]??0;
+        }
+        const start=Math.max(0,hit-12);
+        if(start)preview.append('…');
+        window.V25Words.paint(preview,text.slice(start,hit+320),terms);
       }
       return el;
     }
+    // Match and count the entire collection, but only build a screenful
+    // and a buffer. Scrolling and tabbing append from the current result set.
+    const batch=32;
+    function appendRows(end){
+      const fragment=document.createDocumentFragment();
+      for(let i=list.childElementCount;i<end&&i<matches.length;i++)fragment.append(row(matches[i]));
+      list.append(fragment);
+    }
+    function extend(){
+      if(list.childElementCount>=matches.length||!dialog.open||index.hidden)return;
+      if(list.scrollTop+2*list.clientHeight>=list.scrollHeight||list.lastElementChild===document.activeElement)
+        appendRows(list.childElementCount+batch);
+    }
+    list.addEventListener('scroll',extend,{passive:true});
+    list.addEventListener('focusin',extend);
+    new ResizeObserver(extend).observe(list);
     function filter(reset=true){
-      const top=reset?0:list.scrollTop,needle=compact(query.value),savedOnly=onlyStars();
-      // Keep chapter/verse separators intact. A book-only finder suggestion
-      // previews 1:1 in the directory, but indexes the entire book here.
-      const refs=needle?parser.finder(query.value.trim()).flatMap(hit=>hit.span?[hit.span]:hit.anchors):[];
-      const bookOnly=!/[\d０-９〇零一二三四五六七八九十百]$/u.test(needle)&&!/[章節节\d０-９]/u.test(needle);
-      const places=bookOnly?new Set(refs.map(r=>r.code)):null;
-      const segments=bookOnly?[]:refs.flatMap(parser.segments);
-      const addresses=new Map();
-      for(const ref of segments){
-        const key=ref.code+':'+ref.ch;
-        if(!addresses.has(key))addresses.set(key,[]);
-        addresses.get(key).push(ref);
-      }
-      const matchAddress=anchor=>places?places.has(anchor.code):parser.segments(anchor).some(a=>
-        addresses.get(a.code+':'+a.ch)?.some(b=>b.lo==null||a.lo!=null&&a.lo<=b.hi&&a.hi>=b.lo));
+      if(reset)list.scrollTop=0;
+      const end=reset?batch:Math.max(batch,list.childElementCount);
+      const savedOnly=onlyStars(),type=kind.value,order=sort.value;
+      const parts=searchParts(query.value,parser);
+      terms=parts.map(part=>part.key);lastQuery=query.value;
       const target=n=>(n.anchorObjects||n.refs)[matchedPlace.get(n.id)??0];
       function bible(a,b){
         const x=target(a),y=target(b);
@@ -224,39 +286,47 @@
       }
       matchedPlace.clear();
       matches=items.filter(n=>{
-        if(savedOnly&&!favorite(n.id)||kind.value&&(n.kind||kinds[1][0])!==kind.value)return false;
+        if(type&&(n.kind||kinds[1][0])!==type)return false;
         const anchors=n.anchorObjects||n.refs;
-        const first=anchors.findIndex(r=>picker.matches(range,r[0]));
+        const first=range==='all'?0:anchors.findIndex(r=>picker.matches(range,r[0]));
         if(first<0)return false;
-        const hit=refs.length?anchors.findIndex(r=>picker.matches(range,r[0])&&matchAddress(window.V25NoteRefs.decode(r))):-1;
-        if(needle&&hit<0&&!compact(n.text).includes(needle)&&(refs.length||!compact(n.label).includes(needle)))return false;
-        matchedPlace.set(n.id,hit>=0?hit:first);
+        let hit=-1;
+        if(parts.length){
+          const {body,label}=searchKey(n);
+          for(const part of parts){
+            const at=part.at?anchors.findIndex(r=>picker.matches(range,r[0])&&part.at(r)):-1;
+            if(at>=0){if(hit<0)hit=at;}
+            else if(!body.includes(part.key)&&(part.at||!label.includes(part.key)))return false;
+          }
+        }
+        if(savedOnly&&!favorite(n.id))return false;
+        if(hit>=0||first>0)matchedPlace.set(n.id,hit>=0?hit:first);
         return true;
       });
       const earlier=n=>n.times?.created||Infinity;
-      matches.sort((a,b)=>(sort.value==='bible'?bible(a,b):sort.value==='old'?earlier(a)-earlier(b):updated(b)-updated(a))||
+      matches.sort((a,b)=>(order==='bible'?bible(a,b):order==='old'?earlier(a)-earlier(b):updated(b)-updated(a))||
         bible(a,b)||a.id.localeCompare(b.id));
       clear.hidden=!query.value;
       const total=matches.length;
-      const filtered=!!(needle||range!=='all'||kind.value||savedOnly);
+      const filtered=!!(parts.length||range!=='all'||type||savedOnly);
       $('.nl-tools').hidden=$('.nl-actions').hidden=!model||(!items.length&&!filtered);
       $('.nl-count').textContent=model&&items.length?total+' 篇':'';
       updateTools();
       walk.querySelector('span').textContent=total===1?'读这一篇':'随机漫步';
       walk.disabled=!total;list.hidden=!total;empty.hidden=!!total;
-      const term=query.value.trim().replace(/\s+/g,' ').toLowerCase();
-      const fragment=document.createDocumentFragment();
-      for(const item of matches)fragment.append(row(item,term));
-      list.replaceChildren(fragment);list.scrollTop=top;
-      if(total)return;
+      list.replaceChildren();
+      if(total){appendRows(end);return;}
       if(!model){
         if(window.V25Account?.openDialog)message('登录后查看笔记','在这里查找和回顾你写过的读经笔记。','nl-login');
         else message('当前预览不支持账号笔记','请在正式站登录后查看。');
+      }else if(!model.ready()&&items.length){
+        const retry=failed||!navigator.onLine;
+        message('本机没有匹配的笔记',retry?'暂未同步，请检查网络和登录状态。':'正在同步其他笔记…',retry?'nl-retry':'nl-reset');
       }else if(!model.ready()){
         if(model.local)message('无法读取本机笔记','请检查本机存储，稍后重新打开。');
         else if(failed||!navigator.onLine)message('暂时无法读取笔记','请检查网络和登录状态后重试。','nl-retry');
         else message('正在读取笔记…','');
-      }else if(needle||range!=='all'||kind.value)message('没有匹配的笔记','试试其他关键词、书卷或笔记类型。','nl-reset');
+      }else if(parts.length||range!=='all'||type)message('没有匹配的笔记','试试减少关键词，或调整筛选条件。','nl-reset');
       else if(onlyStars())message('还没有收藏','打开一篇笔记，点星标即可收藏到本机。','nl-reset');
       else message('还没有笔记','读经时长按经文，点「写笔记」。'+(model.local?'当前笔记只保存在本机。':''));
     }
@@ -264,9 +334,11 @@
       starred.setAttribute('aria-pressed','false');kind.value='';filters.set(range='all');query.value='';filter();
     }
     $('.nl-reset').onclick=reset;$('.nl-retry').onclick=load;
-    query.oninput=e=>{if(!e.isComposing)filter();};
-    query.oncompositionend=()=>filter();
-    query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)query.blur();};
+    // Android IMEs may report the last replacement only as composing
+    // input. Never leave a previous query's rows or walk action live.
+    function search(){if(lastQuery!==query.value)filter();}
+    for(const event of ['input','compositionend','search','change'])query.addEventListener(event,search);
+    query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){search();query.blur();}};
     clear.onclick=e=>{e.preventDefault();query.value='';filter();query.focus();};
     $('.nl-exit').onclick=()=>dialog.close();
     $('.nl-login').onclick=()=>{login=true;dialog.close();window.V25Account.openDialog();};
@@ -286,6 +358,10 @@
       return row?{id:row.dataset.noteId,y:row.getBoundingClientRect().top-area.top}:null;
     }
     function restoreList(){
+      if(listAnchor){
+        const position=matches.findIndex(n=>n.id===listAnchor.id);
+        if(position>=list.childElementCount)appendRows(position+batch);
+      }
       list.scrollTop=listTop;
       if(!listAnchor)return;
       const row=locateList(listAnchor.id);
@@ -309,15 +385,15 @@
     }
     function revealHit(){
       if(editing||round||!page)return;
-      const value=query.value.trim(),body=page.querySelector('.study-notes__view-text');
-      const text=body?.textContent||'',hit=value?text.toLowerCase().indexOf(value.toLowerCase()):-1;
+      const body=page.querySelector('.study-notes__view-text');
       let target;
-      if(hit>=0){
-        target=document.createElement('mark');target.textContent=text.slice(hit,hit+value.length);
-        body.replaceChildren(text.slice(0,hit),target,text.slice(hit+value.length));
-      }else if(matchedPlace.get(current)>0){
-        target=page.querySelectorAll('.study-notes__passage')[matchedPlace.get(current)];
+      if(terms.length&&body){
+        const text=body.textContent;
+        body.replaceChildren();window.V25Words.paint(body,text,terms);
+        target=body.querySelector('mark');
       }
+      if(!target&&matchedPlace.get(current)>0)
+        target=page.querySelectorAll('.study-notes__passage')[matchedPlace.get(current)];
       if(!target)return;
       const box=target.getBoundingClientRect(),area=page.getBoundingClientRect();
       if(box.top<area.top+58||box.bottom>area.bottom){
@@ -407,7 +483,8 @@
     dialog.addEventListener('change',()=>handoff?.changed());
     function clearSession(){
       unlisten?.();unlisten=null;disposePage();editing=false;model=current=returnId=round=null;
-      items=matches=[];filters.close();list.replaceChildren();query.value='';
+      items=matches=[];terms=[];keys=new WeakMap();lastQuery=query.value='';
+      filters.close();list.replaceChildren();
       listAnchor=null;scrolls.clear();matchedPlace.clear();
       clearTimeout(toastTimer);toast.textContent='';
     }

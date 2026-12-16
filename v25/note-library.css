@@ -10,8 +10,9 @@
 #memory-more [aria-controls=note-library]{border-top:1px solid var(--mc-line);border-radius:0 0 4px 4px}
 .nl-frame{
   position:absolute;left:0;top:var(--nl-top);height:100%;height:var(--nl-height);width:100%;box-sizing:border-box;
-  padding:max(var(--nl-inset,0px),env(safe-area-inset-top,0px),var(--paper-android-top-overlay,0px)) env(safe-area-inset-right,0px)
-    env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  --nl-safe-top:max(var(--nl-inset,0px),env(safe-area-inset-top,0px),var(--paper-android-top-overlay,0px));
+  --nl-safe-bottom:env(safe-area-inset-bottom,0px);
+  padding:var(--nl-safe-top) env(safe-area-inset-right,0px) var(--nl-safe-bottom) env(safe-area-inset-left,0px);
   background:linear-gradient(150deg,#f4ead766,transparent 38%);overscroll-behavior:none
 }
 html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
@@ -119,8 +120,13 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
   border-width:1px 1px 0 0;transform:rotate(45deg);margin:0 3px}
 .nl-page .study-notes__passage .compare-slip__paragraph{font:17px/var(--note-passage-leading) var(--nl-serif);color:#594638;margin:0 0 .5em}
 .nl-page .study-notes__passage sup{font:11px/1 var(--ui,sans-serif);color:var(--nl-red);margin-right:3px}
-.nl-page .study-notes__editor{padding-top:8px;font:16px/1.65 var(--ui,sans-serif)}
-.nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);height:clamp(125px,calc(var(--nl-height) - 310px),570px)}
+/* Use the new gutter immediately on a fold. Even a one-frame transition
+   can wrap the chips into extra rows while the focused field is measured. */
+.nl-page .study-notes__editor{padding-top:8px;font:16px/1.65 var(--ui,sans-serif);transition-property:none}
+/* Size against usable space so focusing the field does not scroll the
+   association heading under the toolbar on narrow screens with insets. */
+.nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);
+  height:clamp(125px,calc(var(--nl-height) - var(--nl-safe-top) - var(--nl-safe-bottom) - 320px),570px)}
 .nl-page .study-notes__ref-input{font-size:16px}
 .nl-page .study-notes__chips button{min-height:32px}
 .nl-page .study-notes__chip-control{min-width:32px}
