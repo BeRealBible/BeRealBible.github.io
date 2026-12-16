@@ -497,7 +497,8 @@
         });
         kindPicker.append(option);
       }
-      const notebook=make('div','study-notes__box');notebook.append(refEditor.root,kindPicker,field);
+      back.after(kindPicker);
+      const notebook=make('div','study-notes__box');notebook.append(refEditor.root,field);
       compose.append(notebook,hint,status,editTimes);parts.notes.panel.append(listing,viewer,compose);
       let active=null,viewing=null,editing=null,editReturn=null,listTop=0,renderedRefs=null,deleteTarget=null;
       let qaRendered=false,seenText='',composing=false,copyTimer=0;
@@ -525,6 +526,7 @@
       function syncHeader(){
         add.hidden=active!=='notes'||listing.hidden;
         noteBar.hidden=active!=='notes'||!listing.hidden;actions.hidden=viewer.hidden;
+        kindPicker.hidden=compose.hidden;
         manualCopy.hidden=noteBar.hidden||viewer.hidden;
         if(manualCopy.hidden)clearCopyToast();
         labelButton(back,editing&&editReturn?'返回笔记详情':'返回笔记列表');

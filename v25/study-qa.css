@@ -20,10 +20,10 @@
 .study-material__tab[aria-selected=true]{border-bottom-color:#895c44;color:#4b2e21;font-weight:650}
 .study-material__tab:focus-visible,.study-notes__link:focus-visible{outline:2px solid #8e644b;outline-offset:-2px}
 .study-material__panel[hidden],.study-notes__editor[hidden],.study-notes__list[hidden],.study-notes__view[hidden]{display:none}
-:root{--note-leading:1.82;--note-passage-leading:1.72}
+:root{--note-leading:1.82;--note-passage-leading:1.72;--note-type-ink:#807568}
 .study-notes__item{border-bottom:1px solid #cdbb9d69}
 .study-notes__meta{display:flex;align-items:center;gap:.3em .55em;flex-wrap:wrap}
-.study-notes__kind{flex:none;padding:.18em .52em;border-radius:4px;background:#efe3cf;color:#79412f;font:550 .75em/1.4 var(--ui,sans-serif)}
+.study-notes__kind{flex:none;padding:.1em .4em;border-radius:3px;background:#a28a6810;color:var(--note-type-ink);font:400 .74em/1.3 var(--ui,sans-serif)}
 .study-notes__open{display:grid;gap:.3em;position:relative;width:100%;min-height:44px;padding:.72em 1.55em .72em .38em;text-align:left}
 .study-notes__open:hover{background:#a477400e}
 .study-notes__open::after{content:"";width:.39em;height:.39em;border:solid #886446;border-width:1px 1px 0 0;
@@ -68,15 +68,21 @@ html:not([data-phone-finder]) .study-notes__toolbar .study-notes__copy:active:no
 .study-notes__passage .compare-slip__paragraph{margin-inline:0;color:#49392b;font-size:.96em;line-height:var(--note-passage-leading);overflow-wrap:anywhere}
 .study-notes__box{margin-top:.55em;border:1px solid #af997a;border-radius:9px;background:#fffdf6}
 .study-notes__anchors{padding:4px 6px 5px;background:#f6f0e3;border-radius:8px 8px 0 0;border-bottom:1px solid #d3c5ab}
-.study-notes__kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px;background:#f6f0e3;border-bottom:1px solid #d3c5ab}
-.study-notes__kinds .study-notes__kind-option{min-width:0;min-height:34px;padding:0;border:none;border-radius:5px;background:none;color:#654f3b;
-  white-space:nowrap;cursor:pointer;touch-action:manipulation;font:calc(14px * var(--note-ui-scale,1))/1.4 var(--ui,sans-serif)}
-.study-notes__kinds .study-notes__kind-option[aria-pressed=true]{background:#fffdf6;box-shadow:inset 0 0 0 1px #c2a47e;color:#873c2d;font-weight:650}
+/* Keep the four choices beside Back even when a floating sheet is resized.
+   The thin selection line is shorter than the actual hit area. */
+.study-notes__kinds:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  flex:0 1 calc(196px * var(--note-ui-scale,1));min-width:0;margin-inline-end:auto}
+.study-notes__kinds .study-notes__kind-option{display:grid;place-items:center;position:relative;
+  padding:0;border:0;min-width:0;min-height:34px;white-space:nowrap;cursor:pointer;touch-action:manipulation;
+  background:none;color:var(--note-type-ink);font:400 calc(12px * var(--note-ui-scale,1))/1.15 var(--ui,sans-serif)}
+.study-notes__kind-option[aria-pressed=true]{color:#72604c}
+.study-notes__kind-option[aria-pressed=true]::after{content:"";position:absolute;bottom:4px;
+  width:2em;height:1.5px;border-radius:2px;background:#ae9271}
 .study-notes__kinds .study-notes__kind-option:focus-visible{outline:2px solid #86613c;outline-offset:-2px}
 .study-notes__anchors [hidden]{display:none}
-.study-notes__anchor-head{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:16px;color:#7a6550;font:calc(10px * var(--note-ui-scale,1))/1.2 var(--ui,sans-serif)}
+.study-notes__anchor-head{display:flex;align-items:center;gap:3px;color:#7a6550;font:calc(10px * var(--note-ui-scale,1))/1.2 var(--ui,sans-serif)}
 .study-notes__anchor-head>strong{font-weight:650}
-.study-notes__tally{font-variant-numeric:tabular-nums;color:#847159}
+.study-notes__tally{margin-inline-start:auto;font-variant-numeric:tabular-nums;color:#847159}
 .study-notes__chips{display:flex;flex-wrap:wrap;align-items:center;gap:3px;margin:2px 0 0}
 .study-notes__chip{display:inline-flex;align-items:stretch;max-width:100%;border:1px solid #cbbda4;border-radius:4px;background:#f9f4e8;color:#5b4938;font:calc(11px * var(--note-ui-scale,1))/1.18 var(--ui,sans-serif)}
 .study-notes__chip>button{background:none;border:0;padding:0;min-height:23px;color:inherit;font:inherit;cursor:pointer}
@@ -86,8 +92,11 @@ html:not([data-phone-finder]) .study-notes__toolbar .study-notes__copy:active:no
 .study-notes__chip button:hover:not([aria-disabled=true]){background:#ebdfca}
 .study-notes__chip button[aria-disabled=true]{opacity:.43;cursor:not-allowed}
 .study-notes__chip svg,.study-notes__search-toggle svg{display:block;width:calc(11px * var(--note-ui-scale,1));height:calc(11px * var(--note-ui-scale,1));fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.study-notes__chips .study-notes__search-toggle{display:inline-grid;place-items:center;width:25px;min-height:24px;padding:0;border:1px solid #cbbda4;border-radius:4px;color:#73583e}
-.study-notes__chips .study-notes__search-toggle:is(:hover,[aria-expanded=true]){background:#efe4ce}
+.study-notes__anchor-head .study-notes__search-toggle:not([hidden]){
+  display:grid;place-items:center;box-sizing:border-box;width:32px;min-height:28px;margin-block:-2px;
+  padding:0;border:none;border-radius:4px;color:#79593b;touch-action:manipulation}
+.study-notes__anchor-head .study-notes__search-toggle svg{width:15px;height:15px;stroke-width:2}
+.study-notes__anchor-head .study-notes__search-toggle:is(:hover,[aria-expanded=true]){background:#eadfc9}
 .study-notes__search-toggle[data-at-limit]{opacity:.46}
 .study-notes__lookup{position:relative;display:flex;align-items:center;padding:0 4px;background:#fffdf6;border:1px solid #b8a98f;border-radius:4px}
 .study-notes__lookup:focus-within{border-color:#86613c}
@@ -205,7 +214,6 @@ html[data-study-marks] :where(.compare-slip__chunk) [data-note-mark]{text-decora
   .study-qa{width:calc(100% - 18px);max-height:88dvh}
   .study-qa__header,.study-qa__settings{padding-inline:15px}
   .study-notes__chip>button,.study-notes__result,.study-notes__address-option{min-height:29px}
-  .study-notes__chips .study-notes__search-toggle{width:28px;min-height:27px}
   .study-notes__chip-control{min-width:24px}
   /* Keep the iOS editing surface at 16px without painting oversized text. */
   .study-notes__lookup{min-height:27px;overflow:hidden}

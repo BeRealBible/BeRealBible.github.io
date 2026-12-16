@@ -44,16 +44,21 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 .nl-choices{position:absolute;z-index:2;top:2px;max-height:calc(100% - 5px);box-sizing:border-box;
   width:min(530px,calc(100% - 2 * var(--nl-pad)));left:var(--nl-pad);border-radius:5px;background:#f9f1df;
   box-shadow:0 9px 24px #49331828,inset 0 0 0 1px #ab89605c;padding:5px}
+.nl-choices[data-kind=groups]{max-width:360px}
 .nl-choices[data-kind=menu]{top:auto;bottom:4px;width:min(224px,calc(100% - 2 * var(--nl-pad)))}
 .nl-index:has(.nl-kind[aria-expanded=true]) .nl-choices{left:clamp(var(--nl-pad),calc(37.5% - 112px),50%)}
 .nl-results:has(.nl-choices:not([hidden]))::before{content:"";position:absolute;inset:0;background:#faf5e7a8;z-index:1}
 .nl-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:none;padding:2px 4px;
   border-top:1px solid #b599706b;color:#60452e;background:#f9f2e4}
 .nl-actions button{font:13px/1.3 var(--ui,sans-serif);flex-direction:column;gap:3px;min-height:54px}
-.nl-actions button:is([aria-expanded=true],[data-filtered],.nl-walk){color:var(--nl-red);font-weight:600}
+.nl-actions button:is([aria-expanded=true],.nl-walk){color:var(--nl-red);font-weight:600}
+.nl-actions button.nl-kind:is([data-filtered],[aria-expanded=true]){color:#776956;font-weight:400}
+.nl-actions .nl-kind[data-filtered] span{box-shadow:0 1px #b8a489}
+.nl-index:has(.nl-kind[aria-expanded=true]) .v25-book-options button{color:var(--note-type-ink);font-size:14px}
+.nl-index:has(.nl-kind[aria-expanded=true]) .v25-book-options button[aria-pressed=true]{color:#71614e;font-weight:500;box-shadow:inset 0 0 0 1px #cbbca4}
 .nl-actions button[aria-expanded=true]{background:#ede1cb;border-radius:5px}
 .nl-actions svg{width:19px;height:19px}
-.nl-meta small{font:12px/1.4 var(--ui,sans-serif);letter-spacing:.035em;color:var(--nl-muted);white-space:nowrap;flex:none}
+.nl-meta small{font:12px/1.4 var(--ui,sans-serif);letter-spacing:.035em;color:var(--note-type-ink);white-space:nowrap;flex:none}
 .nl-meta small::before{content:"·";margin-right:5px}
 .nl-read nav output{text-align:center;min-width:0;text-wrap:balance}
 .nl-page .study-notes__view-text mark{background:#efd8a6;color:inherit;border-radius:2px}
@@ -94,6 +99,8 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 .nl-page .study-notes__toolbar{justify-content:flex-start;padding:6px max(2px,calc(var(--nl-pad) - 13px))}
 .nl-page .study-notes__toolbar h2{font:600 17px/1.4 var(--nl-serif);margin-right:auto;outline:none}
 .nl-page .study-notes__toolbar .study-notes__icon{width:44px;height:44px}
+.nl-page .study-notes__toolbar:has(.study-notes__kinds:not([hidden])){padding-block:0}
+.nl-page .study-notes__kinds:not([hidden]) + h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .nl-page .study-notes__view,.nl-page .study-notes__editor{
   padding:clamp(18px,4dvh,46px) var(--nl-pad) 48px;box-sizing:border-box;margin:auto;max-width:660px;
   user-select:text;-webkit-user-select:text
@@ -113,10 +120,12 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 .nl-page .study-notes__passage .compare-slip__paragraph{font:17px/var(--note-passage-leading) var(--nl-serif);color:#594638;margin:0 0 .5em}
 .nl-page .study-notes__passage sup{font:11px/1 var(--ui,sans-serif);color:var(--nl-red);margin-right:3px}
 .nl-page .study-notes__editor{padding-top:8px;font:16px/1.65 var(--ui,sans-serif)}
-.nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);height:clamp(125px,calc(var(--nl-height) - 350px),570px)}
+.nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);height:clamp(125px,calc(var(--nl-height) - 310px),570px)}
 .nl-page .study-notes__ref-input{font-size:16px}
 .nl-page .study-notes__chips button{min-height:32px}
-.nl-page .study-notes__chip-control,.nl-page .study-notes__chips .study-notes__search-toggle{min-width:32px}
+.nl-page .study-notes__chip-control{min-width:32px}
+.nl-page .study-notes__anchor-head .study-notes__search-toggle:not([hidden]){min-height:32px}
+.nl-page .study-notes__editor .study-notes__box{margin-top:0}
 .nl-read nav{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--nl-line);
   padding:7px var(--nl-pad);background:var(--nl-paper);color:var(--nl-red)}
 .nl-read nav output{font:14px var(--ui,sans-serif);color:var(--nl-muted);font-variant-numeric:tabular-nums}

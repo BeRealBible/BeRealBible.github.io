@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{catalogue}=require('./v25/search.js'),words=require('./v25/words.js');
+const assert=require('node:assert/strict'),{catalogue,groups}=require('./v25/search.js'),words=require('./v25/words.js');
 const rows=['甲中乙','乙中甲','甲甲乙','甲','乙','Ａ　甲乙'],mk=(texts)=>catalogue({books:[{code:'GEN',short:'创',name:'创世记',chapters:[{chapter:1,verses:texts.map((s,i)=>[i+1,s])}]}]},()=>4),find=mk(rows),refs=q=>find(q).map(r=>r.ref);
 assert.deepEqual(refs('甲　乙'),['1:1','1:3','1:6']);assert.deepEqual(refs('乙 甲'),['1:2']);assert.deepEqual(refs('甲 甲'),['1:3']);assert.deepEqual(refs('a 乙'),['1:6']);
 assert.deepEqual(refs('创 1:2'),['1:2']);assert.deepEqual(find('创 1:2').terms,[]);
@@ -23,4 +23,16 @@ assert.equal(sounds('恩典 3:4').length,0);
 assert.equal(words.soundMatcher(['书'.repeat(65)]),null);
 assert.notEqual(words.soundKey('路'),words.soundKey('律'));
 assert.ok(mk(Array(501).fill('恩典'))('恩点').truncated);
-console.log('PASS ordered exact-first search, scoped homophones, Unicode spans, addresses and result cap');
+// One hit per canonical book so the result cap cannot hide either boundary.
+const codes=Object.values(groups).join(' ').split(' ');
+assert.equal(Object.keys(groups).length,11);assert.equal(new Set(codes).size,66);
+const books=codes.map(code=>({code,short:code,name:code,chapters:[{chapter:1,verses:[[1,'共同的经文']]}]}));
+const lookup=catalogue({books},()=>4),matches=scope=>lookup('共同',scope).map(r=>r.code);
+assert.deepEqual(matches('旧约'),codes.slice(0,39));
+assert.deepEqual(matches('新约'),codes.slice(39));
+assert.deepEqual([matches('旧约')[0],matches('旧约').at(-1),matches('新约')[0],matches('新约').at(-1)],['GEN','MAL','MAT','REV']);
+for(const [name,set] of Object.entries(groups))assert.deepEqual(matches(name),set.split(' '));
+assert.deepEqual(matches(['MAL','MAT']),['MAL','MAT']);
+assert.deepEqual(matches('all'),codes);
+assert.equal(sounds('恩店 平安','旧约').length,2);assert.equal(sounds('恩店 平安','新约').length,0);
+console.log('PASS ordered exact-first search, scoped homophones, Unicode spans, addresses, result cap, 39 + 27 books and 11 categories');

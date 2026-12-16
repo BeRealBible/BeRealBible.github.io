@@ -147,6 +147,12 @@ const data=examples.map(([text,...refs],i)=>{
   assert.equal(await lib().locator('select').count(),0);
   const books=async code=>{await tap('.nl-scope [data-scope=books]');await tap('.nl-choices [data-book="'+code+'"]');};
   const all=()=>tap('.nl-scope [data-scope=all]');
+  for(const [name,n] of [['旧约',4],['新约',6]]){
+    await tap('.nl-scope [data-scope=groups]');await shot('groups');
+    await tap('.nl-choices [data-group="'+name+'"]');assert.equal(await $('.nl-row').count(),n);
+    await tap('.nl-walk');assert.ok((await $('.nl-read output').innerText()).includes(name+' · 1 / '+n));
+    await back();assert.equal(await $('.nl-row').count(),n);
+  }
   await tap('.nl-scope [data-scope=groups]');await tap('.nl-choices [data-group="摩西五经"]');
   assert.equal(await $('.nl-row').count(),2);
   await tap('.nl-scope [data-scope=books]');assert.equal(await $('.nl-choices [data-book]').count(),66);await shot('books');
@@ -197,7 +203,11 @@ const data=examples.map(([text,...refs],i)=>{
   await $('.nl-page .study-notes__passage-title').first().tap();
   await back();assert.equal(await body(),data[1].text);
   await tap('.nl-page [aria-label="编辑笔记"]');
-  await tap('.nl-page .study-notes__search-toggle');
+  const toggle=$('.nl-page .study-notes__anchor-head strong + .study-notes__search-toggle');
+  const plusPath=await toggle.locator('path').getAttribute('d');
+  await toggle.tap();
+  assert.equal(await toggle.locator('path').getAttribute('d'),plusPath);
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
   await $('.nl-page .study-notes__ref-input').fill('拔示巴进入内室见王');
   await tap('.nl-page .study-notes__keyword');
   await lib().getByRole('button',{name:/列王纪上 1:15/}).tap();
@@ -210,6 +220,13 @@ const data=examples.map(([text,...refs],i)=>{
   const field=$('.nl-page .study-notes__field');assert.equal(await field.inputValue(),data[1].text);assert.equal(writes.length,0);
   assert.deepEqual(await $('.nl-page .study-notes__kinds button').allInnerTexts(),['感动','备注','摘抄','其他']);
   await $('.nl-page .study-notes__kinds button').nth(2).tap();
+  assert.ok(await $('.nl-page .study-notes__toolbar').evaluate(bar=>{
+    const choices=bar.querySelector('.study-notes__kinds'),box=bar.getBoundingClientRect();
+    return choices.previousElementSibling===bar.firstElementChild&&box.height<=46&&
+      [...choices.children].every(b=>b.clientHeight>=32&&b.scrollWidth<=b.clientWidth+1&&b.getBoundingClientRect().right<=box.right+1);
+  }),'compact single row at 320px');
+  assert.equal(await $('.nl-page .study-notes__chips > .study-notes__search-toggle').count(),0);
+  assert.ok(await toggle.isVisible());
   await shot('edit');
   await field.fill(data[1].text+' 记得。');await page.waitForTimeout(300);
   await back();assert.ok((await body()).endsWith('记得。'));await back();

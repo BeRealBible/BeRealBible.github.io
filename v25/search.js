@@ -2,13 +2,7 @@
 (function(root){
   'use strict';
   const words=typeof module==='object'&&module.exports?require('./words.js'):root.V25Words,norm=words.key,limit=500;
-  const groups=Object.freeze({
-    '摩西五经':'GEN EXO LEV NUM DEU','历史书':'JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST',
-    '诗歌智慧书':'JOB PSA PRO ECC SNG','大先知书':'ISA JER LAM EZK DAN','小先知书':'HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL',
-    '四福音书':'MAT MRK LUK JHN','使徒行传':'ACT','保罗书信':'ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM',
-    '希伯来书':'HEB','普通书信':'JAS 1PE 2PE 1JN 2JN 3JN JUD','启示录':'REV'
-  });
-  const category=new Map(Object.entries(groups).flatMap(([group,codes])=>codes.split(' ').map(code=>[code,group])));
+  const {groups,matches}=typeof module==='object'&&module.exports?require('./book-filter.js'):root.V25BookFilter;
   function catalogue(source,lookup,scripture){
     const rows=[],byBook=new Map();
     for(const b of source.books){
@@ -32,7 +26,7 @@
       const result=[],need=book?[]:words.terms(raw),allowed=Array.isArray(scope)?new Set(scope):null;
       function collect(bySound){
         for(const r of rows){
-          if(allowed?!allowed.has(r.code):scope!=='all'&&scope!=='book:'+r.code&&scope!==category.get(r.code))continue;
+          if(allowed?!allowed.has(r.code):!matches(scope,r.code))continue;
           let matched;
           if(bySound){
             matched=bySound(r.key);if(!matched)continue;

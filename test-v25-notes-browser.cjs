@@ -212,6 +212,12 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       const box=button.getBoundingClientRect(),first=el.firstElementChild.getBoundingClientRect();
       return Math.abs(box.top-first.top)<1&&button.scrollWidth<=button.clientWidth+1&&box.height>=32;
     })),'four note types fit in one accessible row on a narrow screen');
+    assert.ok(await kinds(phone).evaluate(picker=>{
+      const back=picker.previousElementSibling,rect=picker.getBoundingClientRect(),arrow=back.getBoundingClientRect();
+      return picker.parentElement.matches('.study-notes__toolbar')&&back.matches('button.study-notes__icon')&&
+        rect.left>=arrow.right-1&&Math.abs(rect.top+rect.height/2-arrow.top-arrow.height/2)<1&&
+        picker.parentElement.scrollWidth<=picker.parentElement.clientWidth+1;
+    }),'the four choices share the existing back row');
     const before=await phone.dialog.boundingBox();
     await snapshot(phone,'phone-note');
     assert.ok(before.height>=400,'the initial material window has room to write');
@@ -246,7 +252,11 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       const query=phone.dialog.getByRole('textbox',{name:'经文关键词或地址'});
       assert.ok(!await query.isVisible(),'the note opens with verified links and plus only');
       const phonePlus=phone.dialog.getByRole('button',{name:'添加关联经文',exact:true});
-      assert.ok(await phonePlus.evaluate(el=>el.previousElementSibling?.classList.contains('study-notes__chip')),'plus follows the last association');
+      assert.ok(await phonePlus.evaluate(el=>{
+        const label=el.previousElementSibling,box=el.getBoundingClientRect(),title=label.getBoundingClientRect();
+        return label.textContent==='关联经文'&&el.parentElement.matches('.study-notes__anchor-head')&&
+          box.left>=title.right-1&&box.top<=title.top&&box.bottom>=title.bottom;
+      }),'plus is next to the heading, independent of the association chips');
       await phone.page.evaluate(()=>document.addEventListener('focusin',e=>{
         if(e.target.matches('.study-notes__ref-input'))window.noteRefFocusedInGesture=navigator.userActivation.isActive;
       }));
@@ -829,6 +839,9 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     assert.equal(writes.length,beforeLimit+8,'each confirmation adds exactly one link');
     await refInput.fill('创9:1');await pick('创世记 9:1').click();await inlineConfirm.click();await stamp();
     assert.equal(writes.at(-1).anchors.length,10);
+    assert.equal(await desk.dialog.locator('.study-notes__chips > .study-notes__chip').count(),10);
+    assert.ok(await desk.dialog.locator('.study-notes__anchor-head > .study-notes__search-toggle[data-at-limit]').isVisible(),
+      'the plus stays beside the label after repeated additions, even at the limit');
     await typeRef('创10:1','。');await pick('创世记 10:1').click();
     await desk.dialog.getByText('每条笔记最多关联 10 处经文',{exact:true}).filter({visible:true}).waitFor();
     assert.ok(await inlineConfirm.isDisabled());

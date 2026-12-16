@@ -35,16 +35,33 @@
 .v25-book-panel[data-kind=menu] .v25-book-options{grid-template-columns:1fr}
 .v25-book-panel .v25-book-options button{
   display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border:0;
-  min-height:42px;background:var(--dir-wash,transparent);color:var(--dir-group-ink,#59412c);
+  min-height:42px;background:transparent;color:#59412c;
   border-radius:2px;font:15px/1.3 var(--ui,sans-serif);cursor:pointer
 }
-.v25-book-panel .v25-book-options button[aria-pressed=true]{
+.v25-book-panel .v25-book-options [data-value][aria-pressed=true]{
   box-shadow:inset 0 0 0 1px var(--index-current-ring);font-weight:600;color:var(--index-current-ink)
 }
 .v25-book-panel .v25-book-options button[aria-pressed=true]::after{content:"✓";font:600 13px system-ui}
+/* A compact, uncoloured index. Each column's heading selects the whole testament. */
+.v25-book-panel[data-kind=groups] .v25-book-options{gap:0}
+.v25-book-options>div+div{border-inline-start:1px solid #a9865d45}
+.v25-book-panel .v25-book-options button[data-group]{
+  position:relative;width:100%;min-height:32px;box-sizing:border-box;
+  padding:0 12px;white-space:nowrap;color:#644e39;font-size:14px;border-radius:0
+}
+.v25-book-panel .v25-book-options button[data-count]{
+  border-bottom:1px solid #a9865d45;font-weight:600;color:#493624
+}
+.v25-book-options [data-count]::before{
+  content:attr(data-count);order:1;font:11px/1.2 var(--ui,sans-serif);color:#806f5e
+}
+.v25-book-panel .v25-book-options button[data-group][aria-pressed=true]{color:var(--index-current-ink);font-weight:650}
+.v25-book-options button[data-group][aria-pressed=true]::after{position:absolute;right:7%}
+
 .v25-book-panel .v25-book-grid button.v25-book-directory__book[aria-current=true]{color:var(--index-current-ink);font-weight:750}
 @media(hover:hover){
-  .v25-book-panel .v25-book-grid button:is(.v25-book-directory__book,[data-group],[data-value]):hover{
+  .v25-book-panel .v25-book-options button[data-group]:hover{color:var(--index-current-ink);text-decoration:underline;text-underline-offset:3px}
+  .v25-book-panel .v25-book-grid button:is(.v25-book-directory__book,[data-value]):hover{
     background:linear-gradient(#fffaf080,#fffaf080),var(--dir-wash,#eadcc7);color:var(--index-current-ink)
   }
 }

@@ -2,10 +2,35 @@
    returns a scope only. The latter must never turn a page or move the camera. */
 (()=>{
   'use strict';
+  // Only the eleven categories form the leaf directory. Both testament
+  // scopes are unions of their own categories, never extra directory cells.
+  const testaments={
+    '旧约':{
+      '摩西五经':'GEN EXO LEV NUM DEU','历史书':'JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST',
+      '诗歌智慧书':'JOB PSA PRO ECC SNG','大先知书':'ISA JER LAM EZK DAN','小先知书':'HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL'
+    },
+    '新约':{
+      '四福音书':'MAT MRK LUK JHN','使徒行传':'ACT','保罗书信':'ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM',
+      '希伯来书':'HEB','普通书信':'JAS 1PE 2PE 1JN 2JN 3JN JUD','启示录':'REV'
+    }
+  };
+  const groups=Object.freeze({...testaments.旧约,...testaments.新约});
+  const scopes=new Map(),booksById=new Set();
+  for(const [name,children] of Object.entries(testaments)){
+    const union=new Set();
+    for(const [group,codes] of Object.entries(children)){
+      const members=new Set(codes.split(' '));
+      scopes.set(group,members);
+      for(const code of members){union.add(code);booksById.add('book:'+code);}
+    }
+    scopes.set(name,union);
+  }
+  const matches=(scope,code)=>scope==='all'||scope==='book:'+code||scopes.get(scope)?.has(code)===true;
+  const valid=scope=>scope==='all'||scopes.has(scope)||booksById.has(scope);
+
   function directory(list,books,choose){
     const byCode=new Map(books.map((b,i)=>[b.code,{book:b,i}])),cells=[];
-    const firstNew=byCode.get('MAT')?.i??39;
-    for(const [groupIndex,[group,codes]] of Object.entries(window.V25BookGroups).entries()){
+    for(const [groupIndex,[group,codes]] of Object.entries(groups).entries()){
       const section=document.createElement('section'),description=list.id+'-category-'+groupIndex;
       section.className='v25-book-directory__group';section.setAttribute('aria-label',group);
       section.dataset.palette=String(groupIndex);
@@ -26,7 +51,7 @@
           name.append(document.createTextNode(bits[0]),suffix);
         }else name.textContent=item.book.short;
         button.append(name);button.onclick=()=>choose(item.i,code);section.append(button);
-        cells.push({button,groupIndex,testament:item.i<firstNew?'old':'new'});
+        cells.push({button,groupIndex,testament:matches('旧约',code)?'old':'new'});
       }
       list.append(section);
     }
@@ -48,11 +73,6 @@
 
   let sequence=0;
   const books=()=>window.V25OriginalData?.books||window.BIBLE_SOURCE.books;
-  const matches=(scope,code)=>scope==='all'||scope==='book:'+code||
-    (Object.hasOwn(window.V25BookGroups,scope)&&window.V25BookGroups[scope].split(' ').includes(code));
-  const valid=scope=>typeof scope==='string'&&(scope==='all'||Object.hasOwn(window.V25BookGroups,scope)||
-    books().some(b=>'book:'+b.code===scope));
-
   // The owning surface positions the second face and keeps its own content
   // anchor. Nested menus and the book grid consume a single Back step.
   function mount({bar,panel,parent,onChange,onToggle}){
@@ -62,7 +82,7 @@
       if(!b.parentNode)bar.append(b);
       return b;
     });
-    const [all,groups,pick]=buttons;
+    const [all,groupButton,pick]=buttons;
     bar.classList.add('v25-book-bar');bar.setAttribute('role','group');
     if(!bar.hasAttribute('aria-label'))bar.setAttribute('aria-label','书卷范围');
     panel.classList.add('v25-book-panel');panel.id||='v25-book-panel-'+(++sequence);
@@ -71,9 +91,9 @@
     function set(scope){
       if(scope===current)return current;
       current=valid(scope)?scope:'all';
-      const book=books().find(b=>'book:'+b.code===current),grouped=Object.hasOwn(window.V25BookGroups,current);
+      const book=books().find(b=>'book:'+b.code===current),grouped=scopes.has(current);
       all.textContent='全书';all.setAttribute('aria-pressed',String(current==='all'));
-      groups.textContent=grouped?current:'书卷分类';groups.toggleAttribute('data-current',grouped);
+      groupButton.textContent=grouped?current:'书卷分类';groupButton.toggleAttribute('data-current',grouped);
       pick.textContent=book?.name||'书卷';pick.toggleAttribute('data-current',!!book);
       pick.setAttribute('aria-label',book?'指定书卷：'+book.name:'指定书卷');
       return current;
@@ -114,29 +134,38 @@
       bind(button,()=>open(button,kind,label,host=>{
         const selected=value(),grouped=kind==='groups',list=document.createElement('div');
         list.className='v25-book-options';
-        for(const [i,[id,text]] of options.entries()){
-          const item=document.createElement('button');
-          item.type='button';item.textContent=text;item.setAttribute('aria-pressed',String(id===selected));
-          if(grouped){
-            item.dataset.group=id;item.dataset.palette=String(i);
-            item.className='v25-book-directory__group';
-          }else item.dataset.value=id;
-          item.onclick=()=>{close(true);if(id!==selected)onChange(id);};
-          list.append(item);
-        }
+        const columns=(grouped?options:[options]).map(entries=>{
+          const column=grouped?document.createElement('div'):list;
+          if(grouped)list.append(column);
+          for(const [id,text] of entries){
+            const item=document.createElement('button');
+            item.type='button';item.textContent=text;item.setAttribute('aria-pressed',String(id===selected));
+            if(grouped){
+              item.dataset.group=id;item.setAttribute('aria-label',text);
+              if(Object.hasOwn(testaments,id))item.dataset.count=scopes.get(id).size+' 卷';
+            }else item.dataset.value=id;
+            item.onclick=()=>{close(true);if(id!==selected)onChange(id);};
+            column.append(item);
+          }
+          return column;
+        });
         list.onkeydown=e=>{
-          const cols=grouped?2:1,step={ArrowRight:1,ArrowLeft:-1,ArrowDown:cols,ArrowUp:-cols}[e.key];
+          const step={ArrowRight:1,ArrowLeft:-1,ArrowDown:1,ArrowUp:-1}[e.key];
           if(!step)return;
           e.preventDefault();e.stopPropagation();
-          const items=[...list.children];
-          items[(items.indexOf(e.target)+step+items.length)%items.length].focus();
+          const column=e.target.parentElement,items=[...column.children],i=items.indexOf(e.target);
+          if(grouped&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){
+            const other=columns[columns.indexOf(column)+step]?.children;
+            if(other)other[Math.min(i,other.length-1)].focus();
+          }else items[(i+step+items.length)%items.length].focus();
         };
         host.append(list);
       }));
     }
     all.onclick=()=>{close();select('all');};
-    menu({button:groups,label:'书卷分类',options:Object.keys(window.V25BookGroups).map(name=>[name,name]),
-      value:()=>current,onChange:select},'groups');
+    const sections=Object.entries(testaments).map(([name,children])=>
+      [name,...Object.keys(children)].map(title=>[title,title]));
+    menu({button:groupButton,label:'书卷分类',options:sections,value:()=>current,onChange:select},'groups');
     bind(pick,()=>open(pick,'books','指定书卷',host=>{
       const list=document.createElement('div');
       list.id=panel.id+'-books';list.className='v25-book-directory__groups';host.append(list);
@@ -154,5 +183,7 @@
     set('all');
     return {set,close,menu,get open(){return !panel.hidden;}};
   }
-  window.V25BookFilter={mount,directory,matches,valid};
+  const api={groups,matches,valid,mount,directory};
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  else window.V25BookFilter=api;
 })();

@@ -20,12 +20,12 @@
     const root=make('section','study-notes__anchors'),head=make('div','study-notes__anchor-head');
     root.setAttribute('aria-label','关联经文');
     const plus=button('','study-notes__link study-notes__search-toggle','添加关联经文');
-    const addIcon='M12 5v14M5 12h14',plusInk=icon(plus,addIcon);
+    icon(plus,'M12 4v16M4 12h16');
     const chips=make('div','study-notes__chips'),chooser=make('div','study-notes__search');
     const nonce='note-ref-'+win.crypto.randomUUID();chooser.id=nonce;
     chooser.hidden=true;plus.setAttribute('aria-controls',nonce);plus.setAttribute('aria-expanded','false');
     const tally=make('span','study-notes__tally');
-    head.append(make('strong','','关联经文'),tally);root.append(head,chips,chooser);
+    head.append(make('strong','','关联经文'),plus,tally);root.append(head,chips,chooser);
 
     const field=make('div','study-notes__lookup'),input=make('textarea','study-notes__ref-input');
     input.rows=1;input.wrap='off';input.maxLength=24000;input.spellcheck=false;input.autocomplete='off';
@@ -129,7 +129,6 @@
         }
         return chip;
       }));
-      chips.append(plus);
       tally.textContent=refs.length+' / '+MAX_PLACES;
       tally.title=limitText;
       plus.toggleAttribute('data-at-limit',refs.length>=MAX_PLACES);
@@ -379,7 +378,7 @@
       clearIdle();closeSearch(root);closePreview(chooser);
       chooser.hidden=true;editing=null;input.value='';pasted=false;composing=false;entered=false;
       resetPicks();clearResults();message();
-      plus.setAttribute('aria-expanded','false');setLabel(plus,'添加关联经文');plusInk.setAttribute('d',addIcon);
+      plus.setAttribute('aria-expanded','false');setLabel(plus,'添加关联经文');
       if(focus)(restore?.isConnected?restore:plus).focus({preventScroll:true});
       restore=null;
     }
@@ -390,7 +389,7 @@
       input.value=ref?title(ref,true):'';pasted=false;composing=false;chooser.hidden=false;
       resetPicks();message();
       input.setAttribute('aria-label',ref?'修改关联经文':'经文关键词或地址');
-      plus.setAttribute('aria-expanded','true');setLabel(plus,'收起关联选择');plusInk.setAttribute('d','m5 15 7-7 7 7');
+      plus.setAttribute('aria-expanded','true');setLabel(plus,'收起关联选择');
       input.placeholder=ref?'输入新的经文地址':'输入经文坐标或搜索关键词';
       input.setAttribute('enterkeyhint',ref?'done':'search');run();
       // Keep focus within the trusted + click. Deferring to a frame, timeout,
