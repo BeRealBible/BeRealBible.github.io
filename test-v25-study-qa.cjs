@@ -10,9 +10,26 @@ const embedded=JSON.parse(fs.readFileSync(path.join(__dirname,'index.html'),'utf
   .match(/id="study-qa-availability" type="application\/json">([^<]*)<\/script>/)[1]);
 assert.deepEqual(embedded,buildAvailability(library),'the lightweight index matches the published question library');
 const availability=createAvailability(embedded);
-assert.equal(library.items.filter(row=>row.id.startsWith('2SA.')).length,176);
+const isSupplement=id=>/[.]s[0-9a-f]{16}$/.test(id);
+const original=library.items.filter(row=>!isSupplement(row.id));
+const additions=library.items.filter(row=>isSupplement(row.id));
+const latest=require('./tools/study-qa-supplements/20261217.json').items;
+assert.equal(original.filter(row=>row.id.startsWith('2SA.')).length,176);
+assert.equal(original.length,2008);
+assert.equal(latest.length,498);
+const supplemental=new Map(additions.map(row=>[row.q,row]));
+assert.equal(supplemental.size,additions.length);
+for(const item of latest){
+  const row=supplemental.get(item.q);
+  assert.ok(row && row.a===item.a && row.id.startsWith(item.source.join('.')+'.s'));
+  assert.deepEqual(row.primary,item.primary);
+  for(const [code,ch,lo,hi] of row.refs){
+    const selected=catalog.query([lo===undefined?{code,ch}:{code,ch,lo,hi}]);
+    assert.equal(selected.filter(hit=>hit.id===row.id).length,1);
+  }
+}
 assert.ok(library.items.length>=2000);
-assert.equal(library.items.filter(row=>row.id.startsWith('1KI.')&&row.primary).length,169);
+assert.equal(original.filter(row=>row.id.startsWith('1KI.')&&row.primary).length,169);
 for(const {id,q,a,refs,primary} of library.items){
   const [b,c]=id.split('.');
   assert.ok(primary?.length||(refs.length===1&&refs[0][0]===b&&refs[0][1]===+c),
@@ -51,7 +68,7 @@ for(let ch=1;ch<=50;ch++){
   assert.equal(query([inChapter('GEN',ch)]).includes('GEN.11.2'),ch===11||ch===12,
     'the 1–11 and 12–50 chapter ranges are context, not the locations of the question');
 }
-assert.deepEqual(query([inChapter('GEN',35)]),['1SA.10.6'],
+assert.deepEqual(query([inChapter('GEN',35)]).filter(id=>!isSupplement(id)),['1SA.10.6'],
   'keep the actual Rachel tomb comparison in Genesis 35, not the Tower of Babel');
 assert.ok(query([one('1CH',21,1)]).includes('2SA.24.6'),'a genuine comparison belongs at both passages');
 assert.ok(query([one('2SA',24,1)]).includes('2SA.24.6'));

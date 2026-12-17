@@ -357,6 +357,41 @@ def pairs(text, file, line0, audit):
         yield q, a, line0 + start
 
 
+def public_supplements(native, index, directory=ROOT / "tools" / "study-qa-supplements"):
+    """Only previously approved reader copy. No workbook or model drafts are input here."""
+    def question_key(value):
+        normalized = unicodedata.normalize("NFKC", value).casefold()
+        return "".join(c for c in normalized if c.isalnum())
+
+    seen = {row["id"] for row in native}
+    questions = {question_key(row["q"]) for row in native}
+    added = []
+    for path in sorted(directory.glob("*.json")):
+        release = json.loads(path.read_text(encoding="utf-8"))
+        if set(release) != {"schema", "items"} or release["schema"] != 1 or not release["items"]:
+            raise ValueError(f"Invalid reader supplement: {path.name}")
+        for entry in release["items"]:
+            if set(entry) != {"source", "primary", "q", "a"}:
+                raise ValueError(f"{path.name}: only reader fields are allowed")
+            book, chapter = entry["source"]
+            if type(chapter) is not int or chapter not in index.verses.get(book, {}):
+                raise ValueError(f"{path.name}: invalid source chapter")
+            q, a = entry["q"], entry["a"]
+            if any(not isinstance(s, str) or not s.strip() or s.strip() != s for s in (q, a)):
+                raise ValueError(f"{path.name}: missing or untrimmed question or answer")
+            key = question_key(q)
+            suffix = sha256(key.encode("utf-8")).hexdigest()[:16]
+            item_id = f"{book}.{chapter}.s{suffix}"
+            if not key or key in questions or item_id in seen:
+                raise ValueError(f"{path.name}: duplicate question or ID: {item_id}")
+            seen.add(item_id)
+            questions.add(key)
+            scope = entry["primary"]
+            refs = primary_display(scope, index, compact=(book == "1KI"))
+            added.append({"id": item_id, "refs": refs, "q": q, "a": a, "primary": scope})
+    return added
+
+
 def build(folder):
     books = source_books()
     index = References(books)
@@ -391,6 +426,14 @@ def build(folder):
     if not library:
         raise ValueError("No questions were found; expected the LLM_QT folder")
     audit["primary_reviewed_items"] = rebuild_bindings(library, index)
+    extra = public_supplements(library, index)
+    library.extend(extra)
+    audit["primary_reviewed_items"] += len(extra)
+    audit["supplements"] = len(extra)
+    for row in extra:
+        book = row["id"].split(".")[0]
+        audit["books"][book] = audit["books"].get(book, 0) + 1
+    source_chapters = len({tuple(r["id"].split(".")[:2]) for r in library})
     audit.update(binding_profile(library), source_chapters=source_chapters,
                  invalid_reference_candidates=[[*r, n, index.review[r]] for r, n in index.invalid.most_common()])
     return library, audit
@@ -412,7 +455,18 @@ def main():
             p.error("invalid generated catalogue schema")
         rows = library["items"]
         before = binding_profile(rows)
-        reviewed = rebuild_bindings(rows, References(source_books()))
+        index = References(source_books())
+        original = [r for r in rows if not re.fullmatch(r".+[.]s[0-9a-f]{16}", r["id"])]
+        reviewed = rebuild_bindings(original, index)
+        extra = public_supplements(original, index)
+        merged = original + extra
+        # This mode may reproject coordinates, never add, replace or remove text.
+        def text(items):
+            return [(r["id"], r["q"], r["a"]) for r in items]
+        if text(rows) != text(merged):
+            p.error("Supplement text differs; rebuild from the full source instead")
+        rows = merged
+        reviewed += len(extra)
         audit = {**binding_profile(rows), "primary_reviewed_items": reviewed, "before": before}
     else:
         rows, audit = build(args.source)

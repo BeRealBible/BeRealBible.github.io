@@ -2,6 +2,12 @@
 const assert=require('node:assert/strict'),{pathToFileURL}=require('node:url'),path=require('node:path');
 const fs=require('node:fs/promises');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const published=require('./data/study-qa.json').items;
+const chapterIds=(book,chapter)=>published.filter(row=>row.refs.some(([b,c])=>b===book&&c===chapter)).map(r=>r.id).sort();
+const previous=ids=>ids.filter(id=>!/[.]s[0-9a-f]{16}$/.test(id));
+const expectedFourth=chapterIds('2SA',4);
+assert.equal(previous(expectedFourth).length,6);
+assert.equal(expectedFourth.length,9,'two local and one comparison supplement in 2 Samuel 4');
 const file=process.env.PREVIEW_FILE,base=process.argv[2],localOrigin='http://127.0.0.1:37129';
 const url=new URL(file?pathToFileURL(path.resolve(file)):base||localOrigin);
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png','.webp':'image/webp'};
@@ -102,7 +108,7 @@ async function run(browser,width){
     }
 
     async function bindingSmoke(){
-      for(const [chapter,want] of [[35,false],[11,true],[12,true]]){
+      for(const [chapter,want] of [[35,false],[38,false],[11,true],[12,true]]){
         const url=new URL(takeURL);url.searchParams.set('ref','GEN.'+chapter+':1');
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});await ready();
         await page.evaluate(()=>document.getElementById('fit-book').click());
@@ -111,7 +117,18 @@ async function run(browser,width){
         assert.match(await title.textContent(),new RegExp('创 '+chapter+'章'));
         assert.equal((await ids()).includes('GEN.11.2'),want,
           'the narrative summary at Genesis 11 never mounts in a growth range such as chapter 35');
-        if(!want)assert.deepEqual(await ids(),['1SA.10.6'],'only the actual Rachel tomb comparison belongs here');
+        assert.deepEqual((await ids()).sort(),chapterIds('GEN',chapter),'every matching entry appears exactly once');
+        if(chapter===35)assert.deepEqual(previous(await ids()),['1SA.10.6'],'Rachel remains the only previous comparison');
+        if(chapter===38){
+          const sample=published.find(r=>r.id==='GEN.38.sd5a651ff1d42ebcd');
+          assert.match(sample.q,/请认一认/);
+          const row=bodyOf(sample.id);
+          await row.locator('summary').press('Enter');
+          const paragraphs=row.locator('.study-qa__answer p');
+          await paragraphs.first().waitFor();
+          const clean=s=>s.replace(/\s+/gu,'');
+          assert.equal(clean((await paragraphs.allTextContents()).join('')),clean(sample.a),'reader gets the complete answer');
+        }
         if(chapter===11){
           const row=bodyOf('GEN.11.2');
           await row.getByRole('button',{name:/查看经文.*12:2/}).click();
@@ -160,7 +177,7 @@ async function run(browser,width){
     const badge=$('#stage [data-chapter-total="2SA.4"]');
     await badge.waitFor();
     assert.equal(await $('#stage').getByRole('button',{name:/查看撒母耳记下第 4 章资料/}).count(),1);
-    assert.deepEqual(await badge.locator('[data-chapter-count]').allTextContents(),['6'],'guest sees only the positive public count');
+    assert.deepEqual(await badge.locator('[data-chapter-count]').allTextContents(),[String(expectedFourth.length)],'guest sees only the positive public count');
     assert.ok(await badge.evaluate(el=>{
       const icon=el.querySelector('path'),number=el.querySelector('text');
       return getComputedStyle(icon).stroke===getComputedStyle(number).fill&&getComputedStyle(number).fill===getComputedStyle(el).color;
@@ -175,7 +192,7 @@ async function run(browser,width){
     await press(badge,true);assert.equal(await dialog.count(),0,'only a light tap opens the badge');
     await press(badge);await rendered();
     assert.match(await title.textContent(),/撒下 4章/);
-    assert.equal((await ids()).length,6,'badge shows the complete chapter, not only its first verse');
+    assert.deepEqual((await ids()).sort(),expectedFourth,'badge shows the complete chapter, not only its first verse');
     if(await dialog.getByRole('tab').count()){
       assert.deepEqual(await dialog.getByRole('tab').allTextContents(),['笔记','问答']);
       assert.equal(await dialog.getByRole('tab',{name:'问答'}).getAttribute('aria-selected'),'true');
@@ -186,7 +203,7 @@ async function run(browser,width){
     assert.deepEqual(await page.evaluate(()=>window.chapterBadgeFocuses),[],'pointer opening and closing must not focus a tiny badge and trigger the browser’s focus ring');
     assert.ok(!await badge.evaluate(el=>el===document.activeElement),'pointer return does not leave the badge focused');
     if(!mobile){
-      await badge.press('Enter');await rendered();assert.equal((await ids()).length,6);await page.keyboard.press('Escape');
+      await badge.press('Enter');await rendered();assert.deepEqual((await ids()).sort(),expectedFourth);await page.keyboard.press('Escape');
       await dialog.waitFor({state:'hidden'});
       assert.ok(await badge.evaluate(el=>el===document.activeElement),'keyboard return keeps the accessible badge focused');
       assert.ok(await badge.evaluate(el=>{
