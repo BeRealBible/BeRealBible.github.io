@@ -7,7 +7,8 @@
   'use strict';
   const LIMIT=3,MAX_PINNED=5,MAX_EXPANDED=3,clamp=(n,a,b)=>Math.max(a,Math.min(n,Math.max(a,b)));
   const slipScale=(scale,wide)=>wide&&Number.isFinite(scale)&&scale>0?Math.max(.88,scale):1;
-  function slipSize(kind,w,h,compact,material){
+  function slipSize(kind,w,h,compact,material,readingPreview){
+    if(readingPreview&&!compact)return {width:clamp(w*.48,340,420),height:Math.min(440,h*.56)};
     if(kind==='study')return {width:compact?Math.min(330,w*.84):clamp(w*.39,360,520),
       height:material?(compact?Math.min(465,h*.64):Math.min(490,h*.67)):(compact?Math.min(360,h*.44):Math.min(460,h*.59))};
     if(kind==='note-pick')return {width:compact?Math.min(420,w-24):clamp(w*.40,330,480),
@@ -68,9 +69,6 @@
     const resize=btn('compare-slip__resize','','拖动调整浮窗大小；也可使用方向键');
     const back=action('back','返回搜索结果','M20 12H4m7-7-7 7 7 7',()=>close('back',true));
     const jump=action('jump','在主书查看','M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',()=>{if(activeRow)config?.onJump?.(activeRow);});
-    const note=action('notes','转到笔记','M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 19c0-1 .9-2 2-2h14M8 8h7m-7 4h4',()=>{
-      if(activeRow)config?.onNotes?.(activeRow,scroll);
-    });
     const pin=action('pin','固定经文浮窗','m15 4 5 5-3 1-3 4 .5 2.5L13 18l-7-7 1.5-1.5 2.5.5 4-3 1-3ZM9.5 14.5 4 20',()=>config?.onPin?.(config.rows,activeRow));
     let notePicked=[];
     const noteOptions=new WeakMap();
@@ -85,7 +83,7 @@
     name.onclick=()=>{if(collapsed)onExpand?.();};
     scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','浮窗经文');
     tools.setAttribute('role','group');tools.setAttribute('aria-label','浮窗操作');
-    tools.append(back,note,jump,pin,minimize,exit);head.append(name,tools);
+    tools.append(back,jump,pin,minimize,exit);head.append(name,tools);
     panel.append(head,scroll,resize);home.append(panel);
     const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,active:()=>!config?.picker&&!config?.readOnly,...select});
     const pickingHints=['data-verse-picking','aria-keyshortcuts','aria-description'].map(attr=>[attr,scroll.getAttribute(attr)]);
@@ -97,24 +95,28 @@
       return {left:x+8,top:y+8,right:x+width-8,bottom:y+height-Math.min(height*.35,Math.max(10,foot)+10),
         width,height,scale:vv?.scale||1,visibleBottom:y+height-8};
     }
-    function readingMark(){
+    function readingMark(readingPreview=false){
       if(config?.kind==='study'){
         const top=scroll.scrollTop,el=[...scroll.querySelectorAll('[data-qap],.study-notes__item')].find(n=>n.getClientRects().length&&n.offsetTop+n.offsetHeight>top);
         return {el,offset:el?el.offsetTop-top:0,top};
       }
-      const el=firstVisible()?.el;
+      // Two verses can share a line. Reflow around the verse in the title,
+      // not the trailing character of the one before it.
+      const active=readingPreview&&rows.find(p=>p.row.id===activeRow?.id);
+      const el=active?.el||firstVisible()?.el;
       return el?{el,offset:el.offsetTop-scroll.scrollTop}:null;
     }
     function reflow(restore=null){
       if(!config||panel.hidden||collapsed)return;
-      const view=limits(),z=config.picker||config.kind==='note-citation'?1:getZoom(),compact=win.innerWidth<640,slot=panel.dataset.slot;
+      const readingPreview=panel.hasAttribute('data-reading-preview');
+      const view=limits(),z=config.picker||readingPreview?1:getZoom(),compact=win.innerWidth<640,slot=panel.dataset.slot;
       const editing=editor&&doc.activeElement===editor;
       if(!editing||!resting||Math.abs(view.width-resting.width)>24||Math.abs(view.scale-resting.scale)>.02||view.height>resting.height)resting=view;
       const keyboard=editing&&(compact||win.matchMedia('(pointer:coarse)').matches)&&resting.height-view.height>=90;
       // Keep the user's full window size. The keyboard can cover its bottom;
       // only the editor and caret need to be reachable in the visual viewport.
       const lim=keyboard?resting:view;
-      const base=slipSize(config.kind,win.innerWidth,lim.height,compact,config.material);
+      const base=slipSize(config.kind,win.innerWidth,lim.height,compact,config.material,readingPreview);
       const roomW=Math.max(1,lim.right-lim.left),roomH=Math.max(1,lim.bottom-lim.top);
       const width=clamp((manual?.width??base.width)*z,Math.min(214*z,roomW),roomW);
       const height=clamp((manual?.height??base.height)*z,Math.min(152*z,roomH),roomH);
@@ -137,7 +139,7 @@
       }
       const next={left,top,width,height,z};
       if(restore||!placed||Object.keys(next).some(k=>Math.abs(placed[k]-next[k])>=.02)){
-        const mark=restore||(placed&&(placed.width!==width||placed.height!==height||placed.z!==z)?readingMark():null);
+        const mark=restore||(placed&&(placed.width!==width||placed.height!==height||placed.z!==z)?readingMark(readingPreview):null);
         placed=next;
         // CSS zoom re-typesets the live text, unlike stretching a compositor
         // layer. Coordinates remain in screen pixels and are converted once.
@@ -148,7 +150,10 @@
         // regardless of paper zoom. The handle starts inside a 1px border.
         panel.style.setProperty('--slip-grip-outset',(1+22/z)+'px');
         panel.dataset.slipScale=String(z);
-        if(mark?.el?.isConnected)scroll.scrollTop=mark.el.offsetTop-mark.offset;
+        if(mark?.el?.isConnected){
+          const offset=readingPreview?Math.max(mark.offset,8-mark.el.offsetHeight):mark.offset;
+          scroll.scrollTop=mark.el.offsetTop-offset;
+        }
         else if(mark?.top!=null)scroll.scrollTop=mark.top;
         lastTop=scroll.scrollTop;
       }
@@ -168,9 +173,13 @@
       const area=scroll.getBoundingClientRect(),bottom=Math.min(view.visibleBottom,area.bottom),
         header=scroll.querySelector('.study-material__header'),top=Math.max(view.top,area.top,header?.getBoundingClientRect().bottom||0);
       let rect=editor.getBoundingClientRect();
-      const room=Math.min(78,Math.max(0,bottom-top-5)),lift=rect.top+room-bottom;
+      // A blank draft needs only the first line. Reserving a second line
+      // can scroll the + under the sticky toolbar above a tall keyboard.
+      const body=editor.matches('.study-notes__field');
+      const needed=body?(editor.value?78:48):rect.height+5;
+      const room=Math.min(needed,Math.max(0,bottom-top-5)),lift=rect.top+room-bottom;
       if(lift>0&&rect.top>top){scroll.scrollTop+=Math.min(lift,rect.top-top)/z;rect=editor.getBoundingClientRect();}
-      if(!editor.matches('.study-notes__field'))return; // Single-row association/search controls only need to be visible.
+      if(!body)return; // Single-row association/search controls only need to be visible.
       const cover=clamp(Math.ceil((rect.bottom-bottom+6)/z),0,editor.clientHeight-33);
       const padding=cover+'px';
       if(editor.style.getPropertyValue('--note-keyboard-inset')!==padding){
@@ -187,14 +196,24 @@
       else if(line.top-editor.scrollTop<upper)editor.scrollTop=Math.max(0,Math.floor(line.top-upper));
     }
     function scheduleKeyboard(){
-      if(keyboardFrame||!editor)return;
+      if(keyboardFrame)return;
       keyboardFrame=win.requestAnimationFrame(()=>{keyboardFrame=0;reflow();});
     }
     panel.addEventListener('focusin',e=>{
       if(e.target.matches?.('.study-notes__field,.study-notes__ref-input')){editor=e.target;scheduleKeyboard();}
     });
+    panel.addEventListener('mousedown',e=>{
+      // Keep the IME open until the + click can focus the address field.
+      if(e.button===0&&editor&&panel.hasAttribute('data-note-keyboard')&&
+        e.target.closest('.study-notes__search-toggle'))e.preventDefault();
+    });
     panel.addEventListener('focusout',e=>{
-      if(editor&&e.target===editor){releaseEditor();if(!panel.hidden&&!collapsed)reflow();}
+      if(!editor||e.target!==editor)return;
+      const lifted=panel.hasAttribute('data-note-keyboard');
+      releaseEditor();
+      // Do not move a lifted slip between press and click. The next frame
+      // uses the new editor, if any, with the original pre-keyboard bounds.
+      if(lifted)scheduleKeyboard();else reflow();
     });
     for(const type of ['input','click','keyup','select','selectionchange','compositionupdate','compositionend'])
       panel.addEventListener(type,e=>{if(editor&&e.target===editor)scheduleKeyboard();},true);
@@ -423,6 +442,10 @@
       if(study?typeof settings.render!=='function':!settings.rows?.length)return false;
       close('replace');
       config=settings;lastChapter=null;lastTop=0;activeRow=null;
+      // The full-screen mobile library and deck hide the paper camera.
+      // Keep these previews legible regardless of its zoom or fold state.
+      panel.toggleAttribute('data-reading-preview',config.kind==='note-citation'||
+        (config.kind==='memory'&&doc.documentElement.hasAttribute('data-phone-finder')));
       panel.dataset.kind=config.kind;panel.hidden=false;
       panel.toggleAttribute('data-material',!!config.material);
       panel.setAttribute('aria-label',config.ariaLabel||'经文对照浮窗');
@@ -433,7 +456,7 @@
       }
       exit.title=study?(config.material?'关闭资料浮窗':'关闭问答浮窗'):'关闭经文浮窗';exit.setAttribute('aria-label',exit.title);
       if(study){bookTitle.textContent=config.material?'经文资料':'思考问答';refTitle.textContent=config.title;}
-      note.hidden=!config.onNotes;back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=role==='preview';
+      back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=role==='preview';
       if(config.picker)panel.insertBefore(noteFooter,resize);
       manual=null;foldedMark=null;panel.removeAttribute('style');
       collapse(false);
@@ -578,8 +601,6 @@
       const keepOpen=sourcePin(anchor);
       const ok=openPreview(reference.locations,{kind:leaveLibrary?'note-citation':'footnote',label:'引用经文',ariaLabel:'引用经文浮窗',
         focus:true,anchor,portal,keepOpen,highlightRows,
-        onNotes:leaveLibrary&&onWriteNote&&((row,restore)=>
-          onStudy([row],[],restore,'chapter-notes')||onWriteNote([row],[],restore)),
         onJump:leaveLibrary&&(row=>{
           preview.close('jump');
           onJump(row,leaveLibrary());

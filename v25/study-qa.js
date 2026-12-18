@@ -965,7 +965,7 @@
     }
     function mountLibrary(){
       if(!notesEnabled||!root.hasAttribute('data-phone-finder'))return;
-      return win.V25NoteLibrary?.mount({stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,
+      return win.V25NoteLibrary?.mount({stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,passages:anchor=>passageRows(anchor,scripture,parser),
         render(scroll,model,library){
           const item=model.get(library.id);
           return renderMaterial(scroll,fromNote(item),model,scope(),null,library);

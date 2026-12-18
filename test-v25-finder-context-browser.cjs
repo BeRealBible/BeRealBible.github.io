@@ -230,10 +230,12 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.equal(await finder.locator('#vf-list button').count(),0);
         await enter();
         await scopes.waitFor();
-        assert.deepEqual(await scopes.getByRole('button').allTextContents(),['全书','书卷分类','书卷']);
+        assert.deepEqual(await scopes.getByRole('button').allTextContents(),['全部书卷']);
         await finder.locator('#vf-list button').first().waitFor();
-        await activate(scopes.getByRole('button',{name:'指定书卷',exact:true}));
-        await activate(finder.getByRole('group',{name:'指定书卷'}).getByRole('button',{name:'创世记',exact:true}));
+        await activate(scopes.getByRole('button',{name:'全部书卷',exact:true}));
+        await activate(finder.locator('#vf-groups').getByRole('button',{name:'创世记',exact:true}));
+        assert.ok(await scopes.getByRole('button',{name:'创世记',exact:true}).isVisible());
+        assert.ok(await scopes.getByRole('button',{name:'清除书卷筛选'}).isVisible());
         const hits=finder.locator('#vf-list button strong');
         assert.ok((await hits.count())>0&&(await hits.allTextContents()).every(s=>s.startsWith('创世记 ')));
         await activate(finder.locator('#vf-list button').first());await preview.waitFor();

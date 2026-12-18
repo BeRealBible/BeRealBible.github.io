@@ -109,6 +109,14 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 /* Match the released paper body's font order and ink. The shared window
    sets a layout zoom, not a transform on the text or a rendered snapshot. */
 .compare-slip__paragraph{margin:0 4px;line-height:1.6;font-family:"SimSun","Songti SC","Noto Serif CJK SC","PaperSerif","PaperRares",serif}
+/* These two mobile previews live inside <dialog>. Do not inherit the
+   settings dialog's 12px grey paragraph rule on wider screens. */
+/* Keep the same text insets when the compact breakpoint flips, so the
+   first line does not wrap a second time after restoring the verse. */
+.compare-slip[data-reading-preview] .compare-slip__scroll{font-size:15px;padding:8px 10px 16px 12px}
+.compare-slip[data-reading-preview] .compare-slip__paragraph{
+  font-size:18px;line-height:1.65;color:var(--slip-ink)
+}
 .compare-slip__paragraph+.compare-slip__paragraph{margin-top:.5em}
 .compare-slip__chapter-title{margin:7px 4px 5px;font:600 1em/1.3 var(--serif,serif);color:#694b2f}
 .compare-slip__chunk+.compare-slip__chunk{margin-top:12px;padding-top:4px;border-top:1px solid #bfa78580}

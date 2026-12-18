@@ -89,20 +89,22 @@
 
   // All three anchors share one draft. The active deck and persisted view
   // only change on completion, so choosing order and size costs one deal.
-  function menu(shell,deal,again,wake){
-    const popup=document.createElement('div'),trigger=shell.querySelector('[data-order]');
-    const anchors=[trigger,shell.querySelector('[data-total]'),shell.querySelector('[data-mw-counter]')];
-    popup.className='mw-menu';popup.id='mw-options';popup.hidden=true;
-    popup.setAttribute('role','menu');popup.setAttribute('aria-label','背经顺序与数量');
+  function menu(shell,deal,again,wake,notes=null){
+    const popup=document.createElement('div'),trigger=notes?.trigger||shell.querySelector('[data-order]');
+    const anchors=notes?[trigger,notes.count]:[trigger,shell.querySelector('[data-total]'),shell.querySelector('[data-mw-counter]')];
+    popup.className=notes?'nl-menu':'mw-menu';popup.id=notes?'nl-options':'mw-options';popup.hidden=true;
+    popup.setAttribute('role','menu');popup.setAttribute('aria-label',notes?'笔记顺序与数量':'背经顺序与数量');
     shell.append(popup);
     let limit=0,draft,anchor;
-    const label=value=>value==='walk'?'随机':'最新';
+    const orders=notes?.orders||[['recent','最新'],['walk','随机']];
+    const label=value=>orders.find(([id])=>id===value)[1];
     function set(value,n){
       limit=n;trigger.value=value;
       trigger.querySelector('span').textContent=label(value)+(n?'·'+n:'');
-      trigger.setAttribute('aria-label',label(value)+'，'+(n?n+' 张':'不限'));
+      trigger.setAttribute('aria-label',label(value)+'，'+(n?n+(notes?' 篇':' 张'):'不限'));
     }
     function mark(){
+      if(notes)refresh.disabled=!notes.canDeal(draft);
       for(const item of choices){
         const selected=item.hasAttribute('data-limit')?+item.dataset.limit===draft.limit:item.dataset.value===draft.order;
         item.setAttribute('aria-checked',String(selected));
@@ -118,14 +120,14 @@
       close(true);
       if(changed){
         set(order,n);
-        try{localStorage.setItem(viewKey(),JSON.stringify(draft));}catch{}
+        if(!notes)try{localStorage.setItem(viewKey(),JSON.stringify(draft));}catch{}
         deal();
       }else if(redraw)again();
       wake();
     }
     const sizes=document.createElement('div');sizes.className='mw-sizes';
     sizes.setAttribute('role','group');sizes.setAttribute('aria-label','显示数量');
-    for(const value of ['recent','walk']){
+    for(const [value] of orders){
       const item=document.createElement('button');item.dataset.value=value;
       item.textContent=label(value);popup.append(item);
     }
@@ -188,7 +190,7 @@
       set(view?.order==='walk'?'walk':'recent',limits.includes(view?.limit)?view.limit:0);
       draft={order:trigger.value,limit};mark();
     }
-    return {close,restore,get limit(){return limit;},get open(){return !popup.hidden;}};
+    return {close,restore,set,get limit(){return limit;},get open(){return !popup.hidden;}};
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings}){
@@ -206,8 +208,7 @@
     dialog.id='memory-deck';dialog.className='mw';dialog.setAttribute('aria-label','背经卡片');
     dialog.innerHTML=[
       '<div class="mc-shell">',
-        '<div class="mc-top"><h2>背经卡片</h2><button data-total title="选择顺序和数量"></button></div>',
-        '<div class="mw-scope"></div>',
+        '<div class="mc-top"><h2>背经卡片</h2><div class="mw-scope"></div><button data-total title="选择顺序和数量"></button></div>',
         '<div class="mw-browse">',
           '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
           '<div class="mw-choices" hidden></div>',
@@ -434,7 +435,7 @@
         list.innerHTML=total?
           '<div class="mc-empty"><strong>本轮已没有卡片</strong><p>点「换一组」重新抽取，或选「不限」查看全部。</p></div>':
           bookScope!=='all'?
-          '<div class="mc-empty"><strong>这个范围还没有卡片</strong><p>选「全书」查看所有背经卡片。</p></div>':
+          '<div class="mc-empty"><strong>这个范围还没有卡片</strong><p>清除书卷筛选即可查看所有背经卡片。</p></div>':
           '<div class="mc-empty"><strong>还没有背经卡片</strong><p>在书页或浮窗长按经文，点「背经」加入。<br>每张可选同一章内连续的 1 至 5 节。</p></div>';
         return;
       }
@@ -1123,5 +1124,5 @@
     return {restore:handoff?.restore,accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
       moved(loc){if(anchor&&position(loc)!==anchor)forget();}};
   }
-  window.V25MemoryWeb={mount};
+  window.V25MemoryWeb={mount,menu};
 })();

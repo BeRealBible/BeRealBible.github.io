@@ -11,6 +11,17 @@ const cors={'access-control-allow-origin':origin,'access-control-allow-headers':
 const accounts={a:{id:'27426463-0000-0000-0000-000000000001',email:'a@example.test'},b:{id:'27426463-0000-0000-0000-000000000002',email:'b@example.test'}};
 const cloud=new Map(),writes=[],noteKinds={a:{},b:{}};
 const shots=process.env.V25_NOTES_SCREENSHOTS;
+// The web and Android editions can ship different QAP snapshots. Check both
+// chapter badges and the eventual rows against the actual source, not the
+// embedded availability index. A question can reference several chapters.
+async function chapterQuestions(reader,code,ch){
+  const revision=await reader.page.locator('#study-qa').getAttribute('data-revision');
+  const data=liveAssets?await (await reader.ctx.request.get(new URL('data/study-qa.json?v='+revision,target).href,
+    {failOnStatusCode:true})).json():JSON.parse(await fs.readFile(path.join(__dirname,'data/study-qa.json'),'utf8'));
+  const ids=data.items.filter(item=>item.refs.some(([b,n])=>b===code&&n===ch)).map(item=>item.id);
+  assert.ok(ids.length>0&&new Set(ids).size===ids.length,'the Q&A fixture needs distinct, non-empty references');
+  return ids.sort();
+}
 async function snapshot(reader,name){
   if(!shots)return;
   await fs.mkdir(shots,{recursive:true});
@@ -139,7 +150,8 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
   try{
     const desk=await visit(browser,1280),bar=await desk.select('4:1');
     const count=(reader,ch,kind)=>reader.page.locator(`#stage [data-chapter-total="2SA.${ch}"] [data-chapter-count="${kind}"]`).first();
-    await count(desk,4,'qa').waitFor();assert.equal(await count(desk,4,'qa').textContent(),'6');
+    const questions=await chapterQuestions(desk,'2SA',4);
+    await count(desk,4,'qa').waitFor();assert.equal(await count(desk,4,'qa').textContent(),String(questions.length));
     assert.equal(await count(desk,4,'notes').count(),0,'guests get no placeholder');
     assert.ok(await bar.locator('[data-study]').isDisabled());
     await bar.getByRole('button',{name:'写笔记'}).click();await desk.login('a');
@@ -260,8 +272,21 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       await phone.page.evaluate(()=>document.addEventListener('focusin',e=>{
         if(e.target.matches('.study-notes__ref-input'))window.noteRefFocusedInGesture=navigator.userActivation.isActive;
       }));
+      // A new draft already has focus and the keyboard may be up before
+      // the first tap. A synchronous blur reflow used to move + mid-click.
+      await field.evaluate(el=>{el.focus({preventScroll:true});window.testKeyboard({height:440,offsetTop:0});});
+      const liftedEditor=phone.dialog.locator('xpath=self::*[@data-note-keyboard]');
+      await liftedEditor.waitFor();
       await phonePlus.tap();
-      assert.ok(await query.isVisible(),'one visible input');
+      await phone.page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.ok(await query.isVisible(),'first tap opens the reference input with the keyboard up');
+      assert.ok(await liftedEditor.isVisible()&&Math.abs((await phone.dialog.boundingBox()).height-before.height)<1);
+      assert.ok(await query.evaluate(el=>{
+        const header=el.closest('.compare-slip').querySelector('.study-material__header').getBoundingClientRect();
+        const box=el.getBoundingClientRect();
+        return box.top>=header.bottom-1&&box.bottom<=visualViewport.height;
+      }),'active reference input is between the toolbar and keyboard');
+      await phone.page.evaluate(()=>window.testKeyboard(null));
       assert.ok(await query.evaluate(el=>el===document.activeElement&&window.noteRefFocusedInGesture),'one tap synchronously focuses the writable phone input in the user gesture');
       assert.equal(await query.getAttribute('placeholder'),'输入经文坐标或搜索关键词');
       assert.equal(await query.getAttribute('enterkeyhint'),'search');
@@ -359,11 +384,22 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       assert.equal(writes.length,5,'scrolling without picking does not save');
       await query.fill('拔示巴进入内室见王');
       assert.equal(await phone.dialog.locator('.study-notes__result').count(),0,'typing words does not search by default');
-      const finder=phone.page.getByRole('complementary',{name:'笔记经文检索笺'}),chooseBook=finder.getByRole('group',{name:'指定书卷'});
+      const finder=phone.page.getByRole('complementary',{name:'笔记经文检索笺'}),chooseBook=finder.locator('#vf-groups');
       assert.ok(!await finder.isVisible());
       await query.evaluate(el=>el.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true})));
       assert.equal(await finder.getByRole('searchbox').inputValue(),'拔示巴进入内室见王');
-      await finder.getByRole('button',{name:'指定书卷',exact:true}).tap();
+      const scopeBar=finder.locator('#vf-scopes'),scopeTrigger=scopeBar.locator('[data-scope=books]');
+      assert.equal(await scopeTrigger.innerText(),'全部书卷');
+      await scopeTrigger.tap();
+      assert.equal(await chooseBook.locator('[data-book]').count(),66);
+      await chooseBook.locator('[data-group=新约]').tap();
+      assert.equal(await finder.locator('#vf-list button').count(),0);
+      await scopeBar.getByRole('button',{name:'清除书卷筛选'}).tap();
+      assert.equal(await finder.getByRole('searchbox').inputValue(),'拔示巴进入内室见王');
+      await scopeTrigger.tap();
+      await chooseBook.locator('[data-group=历史书]').tap();
+      assert.equal(await scopeTrigger.innerText(),'历史书');
+      await scopeTrigger.tap();
       await chooseBook.getByRole('button',{name:'列王纪上',exact:true}).tap();
       assert.ok(!await chooseBook.isVisible(),'selecting a book closes only the scope picker');
       await finder.getByRole('button',{name:/列王纪上 1:15/}).tap();
@@ -379,6 +415,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
       await snapshot(phone,'phone-keyword-verse');
       await reader.getByRole('button',{name:'返回搜索结果'}).tap();
       assert.ok(await finder.isVisible(),'return from the reader reveals the same search');
+      assert.equal(await scopeTrigger.innerText(),'列王纪上','return preserves the association scope');
       await finder.getByRole('button',{name:'关闭检索笺'}).tap();
       assert.equal(await query.inputValue(),'拔示巴进入内室见王');
       await query.fill('王上1：15到20节');
@@ -619,7 +656,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await desk.page.keyboard.press('Escape');await ordinaryFinder.waitFor({state:'hidden'});
     await plus.click();
     const finder=desk.page.getByRole('complementary',{name:'笔记经文检索笺'}),
-      searchQuery=finder.getByRole('searchbox'),cats=finder.getByRole('group',{name:'书卷分类'}),
+      searchQuery=finder.getByRole('searchbox'),cats=finder.locator('#vf-groups'),
       reader=desk.page.getByRole('complementary',{name:'选取关联经文浮窗'}),
       readerConfirm=reader.getByRole('button',{name:'确定插入',exact:true});
     const forceFromNote=desk.dialog.getByRole('button',{name:'按关键词搜索',exact:true}),beforeForce=writes.length;
@@ -635,11 +672,11 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await refInput.fill('爱是恒久忍耐');
     assert.equal(await desk.dialog.locator('.study-notes__result').count(),0);
     await refInput.press('Enter');
-    await finder.getByRole('button',{name:'书卷分类',exact:true}).click();
-    await cats.getByRole('button',{name:'四福音书',exact:true}).click();
+    await finder.locator('#vf-scopes [data-scope=books]').click();
+    await cats.locator('[data-group=四福音书]').click();
     await finder.getByText('未找到经文',{exact:true}).waitFor();
-    await finder.getByRole('button',{name:'四福音书',exact:true}).click();
-    await cats.getByRole('button',{name:'保罗书信',exact:true}).click();
+    await finder.locator('#vf-scopes').getByRole('button',{name:'四福音书',exact:true}).click();
+    await cats.locator('[data-group=保罗书信]').click();
     const beforeSearch=writes.length;
     assert.equal(await searchQuery.inputValue(),'爱是恒久忍耐','scope changes preserve the query');
     await finder.getByRole('button',{name:/哥林多前书 13:4/}).click();
@@ -651,7 +688,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     assert.equal(writes.length,beforeSearch+1);assert.equal(await chip('哥林多前书 13:4').count(),1);
     assert.ok(await finder.isVisible());
     assert.equal(await searchQuery.inputValue(),'爱是恒久忍耐','confirmation leaves the same finder in place');
-    await finder.getByRole('button',{name:'全书',exact:true}).click();
+    await finder.getByRole('button',{name:'清除书卷筛选',exact:true}).click();
     await searchQuery.fill('耶和华是我的牧者');
     assert.equal(await finder.locator('#vf-list button').count(),0);
     await searchQuery.press('Enter');
@@ -860,7 +897,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await chapterBadge.waitFor();
     await phone.page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await phone.page.waitForFunction(()=>document.querySelector('#stage [data-chapter-total="2SA.4"] [data-chapter-count="notes"]')?.textContent==='1');
-    assert.deepEqual(await chapterBadge.locator('[data-chapter-count]').allTextContents(),['6','1']);
+    assert.deepEqual(await chapterBadge.locator('[data-chapter-count]').allTextContents(),[String(questions.length),'1']);
     const badgeNotes=await chapterBadge.locator('[data-chapter-count="notes"]').boundingBox();
     await phone.page.touchscreen.tap(badgeNotes.x+badgeNotes.width/2,badgeNotes.y+badgeNotes.height/2);
     const noteTab=phone.dialog.getByRole('tab',{name:'笔记',exact:true}),qaTab=phone.dialog.getByRole('tab',{name:'问答',exact:true});
@@ -870,7 +907,7 @@ async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Pro
     await phone.swipe(noteButton(phone,'ab笔'),-65,1);
     assert.equal(await qaTab.getAttribute('aria-selected'),'true','swipe from a note row to Q&A');
     await phone.dialog.locator('.study-qa__list details').first().waitFor();
-    assert.equal(await phone.dialog.locator('.study-qa__list details').count(),6);
+    assert.deepEqual(await phone.dialog.locator('.study-qa__list details').evaluateAll(rows=>rows.map(el=>el.dataset.qap).sort()),questions);
     assert.equal(await addNote(phone).count(),0,'the plus is not a Q&A action');
     await phone.swipe(phone.dialog.locator('.study-qa__list summary').first(),65,0);
     assert.equal(await noteTab.getAttribute('aria-selected'),'true','swipe from a question row back to Notes');

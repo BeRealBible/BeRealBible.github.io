@@ -57,7 +57,7 @@
     if(result.length>1&&result[0]===last)result.push(result.shift());
     return result;
   }
-  function mount({stage,notes,scope,books,parser,openCitation,closeCitation,render}){
+  function mount({stage,notes,scope,books,parser,openCitation,closeCitation,passages,render}){
     const more=document.getElementById('memory-more');
     if(!more)return;
     const entry=document.createElement('button'),dialog=document.createElement('dialog');
@@ -67,19 +67,22 @@
     dialog.innerHTML=[
       '<div class="nl-frame"><section class="nl-index">',
       '<header><button class="nl-exit" autofocus aria-label="返回读经">'+icon('M15 5l-7 7 7 7')+'</button>',
-      '<h1>我的笔记</h1><span class="nl-count" role="status"></span></header>',
-      '<div class="nl-tools"><label class="nl-find">'+icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6'),
+      '<h1>我的笔记</h1><button class="nl-count" title="选择顺序和数量"></button>',
+      '<button class="nl-search" aria-label="搜索笔记" aria-expanded="false">'+icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6')+'</button>',
+      '<label class="nl-find" hidden>',
       '<input class="nl-query" type="search" aria-label="搜索笔记或经文出处" placeholder="搜索笔记或出处，空格分词" enterkeyhint="search" autocomplete="off" maxlength="256">',
       '<button type="button" class="nl-clear" aria-label="清空搜索" hidden>'+icon('M7 7l10 10M17 7 7 17')+'</button></label>',
-      '<div class="nl-scope"></div></div><div class="nl-results"><div class="nl-choices" hidden></div>',
+      '<button class="nl-cancel" hidden>取消</button></header>',
+      '<div class="nl-tools"><div class="nl-scope"></div>',
+      '<button class="nl-kind" aria-label="笔记类型"><span>笔记类型</span></button>',
+      '<button class="nl-stars" aria-pressed="false" aria-label="仅看本机收藏">'+starIcon+'收藏</button></div>',
+      '<div class="nl-results"><div class="nl-choices" hidden></div>',
       '<div class="nl-list" aria-label="笔记列表"></div>',
       '<div class="nl-empty" hidden>'+bookIcon+'<h2></h2><p></p><button class="nl-login">登录</button>',
       '<button class="nl-reset">清除筛选</button><button class="nl-retry">重新读取</button></div></div>',
       '<footer class="nl-actions" aria-label="笔记工具栏">',
-      '<button class="nl-sort" aria-label="笔记排序">'+icon('M3 5h11M3 10h8M3 15h5M17 8v12m-4-4 4 4 4-4')+'<span>最近编辑</span></button>',
-      '<button class="nl-kind" aria-label="笔记类型">'+icon('M3 3h9l9 9-9 9-9-9ZM8 7a1 1 0 1 0 .1 0')+'<span>笔记类型</span></button>',
-      '<button class="nl-stars" aria-pressed="false" aria-label="仅看本机收藏">'+starIcon+'收藏</button>',
-      '<button class="nl-walk">'+walkIcon+'<span>随机漫步</span></button></footer></section>',
+      '<button class="nl-expand" aria-pressed="false"></button>',
+      '<button class="nl-sort" title="选择顺序和数量">'+icon('M3 5h11M3 10h8M3 15h5M17 8v12m-4-4 4 4 4-4')+'<span>最近编辑</span></button></footer></section>',
       '<section class="nl-read" hidden><nav aria-label="随机漫步" hidden>',
       '<button class="nl-prev">'+icon('M15 5l-7 7 7 7')+'上一篇</button><output></output>',
       '<button class="nl-next"></button></nav></section><div class="nl-toast" role="status"></div></div>'
@@ -88,10 +91,10 @@
     window.PaperImmersion?.bindNotes?.(dialog);
     const $=sel=>dialog.querySelector(sel);
     const starred=$('.nl-stars'),index=$('.nl-index'),list=$('.nl-list'),query=$('.nl-query'),kind=$('.nl-kind'),sort=$('.nl-sort'),
-      walk=$('.nl-walk'),empty=$('.nl-empty'),clear=$('.nl-clear'),toast=$('.nl-toast'),read=$('.nl-read'),
+      expand=$('.nl-expand'),count=$('.nl-count'),find=$('.nl-find'),magnifier=$('.nl-search'),empty=$('.nl-empty'),clear=$('.nl-clear'),toast=$('.nl-toast'),read=$('.nl-read'),
       nav=$('nav'),prev=$('.nl-prev'),next=$('.nl-next'),counter=$('output');
     const rank=new Map(books.map((b,i)=>[b.code,i])),picker=window.V25BookFilter;
-    const sorts=[['recent','最近编辑'],['old','最早写下'],['bible','经文顺序']];
+    const sorts=[['recent','最近编辑'],['old','最早写下'],['bible','经文顺序'],['walk','随机']];
     const kinds=[['','全部类型'],...window.V25Notes.KINDS.map(k=>[k,k])];
     const scrolls=new Map(),matchedPlace=new Map();
     let range='all',listAnchor=null;
@@ -100,22 +103,42 @@
       onChange(value){range=value;filter();},
       onToggle(open){list.inert=empty.inert=open;}
     });
-    function menu(button,options,label){
-      filters.menu({button,label,options,value:()=>button.value,
-        onChange(value){button.value=value;filter();}});
+    filters.menu({button:kind,label:'笔记类型',options:kinds,value:()=>kind.value,
+      onChange(value){kind.value=value;filter();}});
+    const orderMenu=window.V25MemoryWeb.menu(index,()=>filter(),()=>filter(true,true),()=>filters.close(),{
+      trigger:sort,count,orders:sorts,canDeal:d=>total>1&&(d.order==='walk'||d.limit>0&&d.limit<total)
+    });
+    function searching(on){
+      filters.close();
+      find.hidden=$('.nl-cancel').hidden=!on;
+      index.toggleAttribute('data-search',on);
+      magnifier.setAttribute('aria-expanded',String(on));
+      if(on)query.focus();
+      else if(query.value){query.value='';filter();}
     }
-    menu(sort,sorts,'笔记排序');menu(kind,kinds,'笔记类型');
+    magnifier.onclick=()=>searching(true);
+    $('.nl-cancel').onclick=()=>searching(false);
     query.addEventListener('focus',()=>filters.close());
     $('.nl-results').addEventListener('click',e=>{
       if(filters.open&&!choices.contains(e.target))filters.close(true);
     });
     function updateTools(){
-      sort.querySelector('span').textContent=sorts.find(([key])=>key===sort.value)[1];
+      const short=matches.length<total;
+      count.textContent=short?(sort.value==='walk'?total+' 篇 · 随机 '+matches.length:
+        (offset+1)+'–'+(offset+matches.length)+' / '+total):total+' 篇';
+      count.disabled=expand.disabled=!total;
+      count.hidden=magnifier.hidden=!model||!items.length&&!query.value;
+      count.title=sort.title='选择顺序和数量';
+      expand.setAttribute('aria-pressed',String(full));
+      expand.innerHTML=full?icon('M5 12h14M8 5l4 4 4-4m-4 4V2M8 19l4-4 4 4m-4-4v7')+'收起全文':
+        icon('M5 12h14M8 6l4-4 4 4M12 2v6M8 18l4 4 4-4m-4 4v-6')+'展开全文';
+      list.toggleAttribute('data-full',full);
       kind.querySelector('span').textContent=kind.value||'笔记类型';
       kind.toggleAttribute('data-filtered',!!kind.value);
-      for(const b of [sort,kind])b.title=b.querySelector('span').textContent;
+      kind.title=kind.querySelector('span').textContent;
     }
     let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false;
+    let full=false,total=0,offset=0,sequence=[];
     let refreshFrame,toastTimer,failed=false,listTop=0,returnId=null,swipe,login=false;
     // This marker is a device preference, never a synthetic edit or a cloud field.
     const keyFor=id=>'paper:v25:favorite-note:1:'+encodeURIComponent(profile||'guest')+':'+encodeURIComponent(id);
@@ -123,9 +146,9 @@
     function favorite(id){
       try{return localStorage.getItem(keyFor(id))==='1';}catch{return false;}
     }
-    function favoriteButton(id){
+    function favoriteButton(id,inline=false){
       const star=document.createElement('button');
-      star.className='study-notes__icon nl-star';star.innerHTML=starIcon;
+      star.className=inline?'nl-fav':'study-notes__icon nl-star';star.innerHTML=starIcon;
       function update(){
         const saved=favorite(id);
         star.setAttribute('aria-pressed',String(saved));
@@ -136,7 +159,9 @@
         if(profile!==scope()||!model.get(id))return;
         try{
           if(favorite(id))localStorage.removeItem(keyFor(id));else localStorage.setItem(keyFor(id),'1');
-          update();notice(favorite(id)?'已收藏到本机':'已取消收藏');
+          update();
+          if(inline&&onlyStars())filter(false);
+          if(!inline)notice(favorite(id)?'已收藏到本机':'已取消收藏');
         }catch{notice('无法保存收藏，请检查本机存储。');}
       };
       return star;
@@ -222,21 +247,52 @@
       return cached;
     }
     function row(item){
-      const el=document.createElement('button');
-      el.className='nl-row';el.dataset.noteId=item.id;
-      const saved=favorite(item.id);
-      if(saved)el.dataset.saved='';
-      el.innerHTML='<span class="nl-meta">'+(saved?starIcon:bookIcon)+'<strong></strong><span></span></span><span class="nl-text"></span>';
-      const refs=(item.anchorObjects||item.refs);
-      const first=window.V25NoteRefs.decode(refs[matchedPlace.get(item.id)??0]);
-      el.querySelector('strong').textContent=refs.length===1?item.label:
-        window.V25NoteRefs.label(books[rank.get(first.code)].name,first)+'  +'+(refs.length-1);
-      el.title=item.label;
-      const type=document.createElement('small');
-      type.textContent=item.kind||kinds[1][0];
-      el.querySelector('strong').after(type);
-      el.querySelector('.nl-meta span').textContent=stamp(item,sort.value);
-      const preview=el.querySelector('.nl-text'),text=item.text.trim();
+      const el=document.createElement('article');
+      el.className='nl-entry';el.dataset.noteId=item.id;
+      el.innerHTML='<div class="nl-meta"><button class="nl-ref"><strong></strong></button><small></small><span></span></div>'+
+        '<button class="nl-row"><span class="nl-text"></span></button>';
+      const meta=el.firstChild,content=el.lastChild,preview=content.firstChild;
+      content.dataset.noteId=item.id;content.title='打开笔记详情';
+      const refs=(item.anchorObjects||item.refs),first=matchedPlace.get(item.id)??0;
+      function link(button,i){
+        const ref=window.V25NoteRefs.decode(refs[i]);
+        const title=window.V25NoteRefs.label(books[rank.get(ref.code)].name,ref);
+        button.firstChild.textContent=title+(!full&&refs.length>1?'  +'+(refs.length-1):'');
+        button.setAttribute('aria-label','查看上下文：'+title);
+        button.onclick=()=>openCitation({locations:parser.locations(ref)},{anchor:button,portal:dialog,leaveLibrary});
+        return ref;
+      }
+      const primary=link(meta.firstChild,first);
+      meta.querySelector('small').textContent=item.kind||kinds[1][0];
+      meta.querySelector('span').textContent=stamp(item,sort.value);
+      meta.append(favoriteButton(item.id,true));
+      const text=item.text.trim();
+      if(full){
+        const passagesBox=document.createElement('div');
+        passagesBox.className='nl-passages';
+        function quote(anchor){
+          for(const {ch,rows} of passages(anchor)){
+            const p=document.createElement('p');
+            if(anchor.endCh&&anchor.endCh!==anchor.ch)p.append('第 '+ch+' 章 ');
+            for(const r of rows){
+              if(rows.length>1){
+                const n=document.createElement('sup');n.textContent=r.lo===r.hi?r.lo:r.lo+'–'+r.hi;p.append(n);
+              }
+              p.append(r.text+' ');
+            }
+            passagesBox.append(p);
+          }
+        }
+        quote(primary);
+        refs.forEach((_,i)=>{
+          if(i===first)return;
+          const b=document.createElement('button');b.className='nl-ref';b.innerHTML='<strong></strong>';
+          passagesBox.append(b);quote(link(b,i));
+        });
+        content.before(passagesBox);
+        if(terms.length)window.V25Words.paint(preview,text,terms);else preview.textContent=text;
+        return el;
+      }
       const body=terms.length&&searchKey(item).body;
       if(!body||!terms.some(term=>body.includes(term)))preview.textContent=text.slice(0,320);
       else{
@@ -264,6 +320,10 @@
       const fragment=document.createDocumentFragment();
       for(let i=list.childElementCount;i<end&&i<matches.length;i++)fragment.append(row(matches[i]));
       list.append(fragment);
+      if(list.childElementCount===matches.length&&matches.length&&(total>matches.length||sort.value==='walk'&&total>1)){
+        const another=document.createElement('button');another.className='nl-again';
+        another.textContent='换一组';another.onclick=()=>filter(true,true);list.append(another);
+      }
     }
     function extend(){
       if(list.childElementCount>=matches.length||!dialog.open||index.hidden)return;
@@ -273,7 +333,7 @@
     list.addEventListener('scroll',extend,{passive:true});
     list.addEventListener('focusin',extend);
     new ResizeObserver(extend).observe(list);
-    function filter(reset=true){
+    function filter(reset=true,nextGroup=false){
       if(reset)list.scrollTop=0;
       const end=reset?batch:Math.max(batch,list.childElementCount);
       const savedOnly=onlyStars(),type=kind.value,order=sort.value;
@@ -306,16 +366,39 @@
       const earlier=n=>n.times?.created||Infinity;
       matches.sort((a,b)=>(order==='bible'?bible(a,b):order==='old'?earlier(a)-earlier(b):updated(b)-updated(a))||
         bible(a,b)||a.id.localeCompare(b.id));
+      total=matches.length;
+      const limit=orderMenu.limit;
+      // Keep the live draw through expansion, editing, syncing and folding.
+      // Scope changes start a fresh draw; a plain repaint must not shuffle.
+      if(order==='walk'){
+        const byId=new Map(matches.map(item=>[item.id,item]));
+        if(reset){
+          const ids=shuffle([...byId.keys()],sequence[0]);
+          if(nextGroup&&limit&&limit<total){
+            const last=new Set(sequence.slice(0,limit));
+            ids.sort((a,b)=>Number(last.has(a))-Number(last.has(b)));
+          }
+          sequence=ids;
+        }else{
+          const kept=sequence.filter(id=>byId.has(id));
+          const known=new Set(kept);
+          sequence=kept.concat(shuffle([...byId.keys()].filter(id=>!known.has(id))));
+        }
+        matches=sequence.map(id=>byId.get(id));offset=0;
+      }else{
+        sequence=[];
+        if(reset)offset=nextGroup?offset+limit:0;
+        if(!limit||offset>=total)offset=0;
+      }
+      if(limit)matches=matches.slice(offset,offset+limit);
       clear.hidden=!query.value;
-      const total=matches.length;
       const filtered=!!(parts.length||range!=='all'||type||savedOnly);
       $('.nl-tools').hidden=$('.nl-actions').hidden=!model||(!items.length&&!filtered);
-      $('.nl-count').textContent=model&&items.length?total+' 篇':'';
       updateTools();
-      walk.querySelector('span').textContent=total===1?'读这一篇':'随机漫步';
-      walk.disabled=!total;list.hidden=!total;empty.hidden=!!total;
-      list.replaceChildren();
-      if(total){appendRows(end);return;}
+      list.hidden=!total;empty.hidden=!!total;
+      list.replaceChildren();visibleRow=null;
+      handoff?.changed();
+      if(total){appendRows(end);rememberRow();return;}
       if(!model){
         if(window.V25Account?.openDialog)message('登录后查看笔记','在这里查找和回顾你写过的读经笔记。','nl-login');
         else message('当前预览不支持账号笔记','请在正式站登录后查看。');
@@ -331,7 +414,7 @@
       else message('还没有笔记','读经时长按经文，点「写笔记」。'+(model.local?'当前笔记只保存在本机。':''));
     }
     function reset(){
-      starred.setAttribute('aria-pressed','false');kind.value='';filters.set(range='all');query.value='';filter();
+      starred.setAttribute('aria-pressed','false');kind.value='';filters.set(range='all');query.value='';searching(false);filter();
     }
     $('.nl-reset').onclick=reset;$('.nl-retry').onclick=load;
     // Android IMEs may report the last replacement only as composing
@@ -355,7 +438,7 @@
       const area=list.getBoundingClientRect();
       const row=id?[...list.children].find(el=>el.dataset.noteId===id):
         [...list.children].find(el=>el.getBoundingClientRect().bottom>area.top);
-      return row?{id:row.dataset.noteId,y:row.getBoundingClientRect().top-area.top}:null;
+      return row?.dataset.noteId?{id:row.dataset.noteId,y:row.getBoundingClientRect().top-area.top}:null;
     }
     function restoreList(){
       if(listAnchor){
@@ -365,12 +448,42 @@
       list.scrollTop=listTop;
       if(!listAnchor)return;
       const row=locateList(listAnchor.id);
-      if(row)list.scrollTop+=row.y-Math.min(Math.max(-24,listAnchor.y),Math.max(0,list.clientHeight-80));
+      if(row)list.scrollTop+=row.y-Math.min(Math.max(full?-list.scrollHeight:-24,listAnchor.y),Math.max(0,list.clientHeight-80));
     }
+    expand.onclick=()=>{
+      filters.close();query.blur();
+      listAnchor=locateList();listTop=list.scrollTop;
+      if(listAnchor)listAnchor.y=0;
+      full=!full;filter(false);restoreList();handoff?.changed();
+    };
+    // Scroll anchors are local to this live view. On a fold the first
+    // visible note is a better reference than an absolute pixel position.
+    let listWidth=0,visibleRow=null;
+    function rememberRow(){
+      if(!dialog.open||index.hidden||!list.clientWidth||list.clientWidth!==listWidth)return;
+      const y=list.getBoundingClientRect().top;
+      let lo=0,hi=list.childElementCount;
+      while(lo<hi){
+        const mid=(lo+hi)>>1;
+        if(list.children[mid].getBoundingClientRect().bottom<=y)lo=mid+1;
+        else hi=mid;
+      }
+      const r=list.children[lo],box=r?.getBoundingClientRect();
+      visibleRow=r?.dataset.noteId?{el:r,ratio:(y-box.top)/box.height}:null;
+    }
+    list.addEventListener('scroll',rememberRow,{passive:true});
+    new ResizeObserver(()=>{
+      if(!list.clientWidth||index.hidden)return;
+      if(listWidth!==list.clientWidth&&list.contains(visibleRow?.el||null)){
+        const r=visibleRow.el.getBoundingClientRect();
+        list.scrollTop+=r.top-list.getBoundingClientRect().top+Math.max(0,visibleRow.ratio)*r.height;
+      }
+      listWidth=list.clientWidth;rememberRow();
+    }).observe(list);
     function back(){
       disposePage();editing=false;current=round=null;read.hidden=true;index.hidden=false;
       reload();restoreList();scrolls.clear();
-      const trigger=returnId?[...list.children].find(n=>n.dataset.noteId===returnId):walk;
+      const trigger=returnId?[...list.children].find(n=>n.dataset.noteId===returnId)?.querySelector('.nl-row'):expand;
       (trigger||$('.nl-exit')).focus({preventScroll:true});
       handoff?.changed();
     }
@@ -425,13 +538,14 @@
     }
     function begin(id){
       filters.close();query.blur();listTop=list.scrollTop;returnId=id;listAnchor=locateList(id);scrolls.clear();
-      round=id?null:shuffle(matches.map(n=>n.id));at=0;
-      open(id||round[0]);
+      round=sort.value==='walk'&&matches.length>1?matches.map(n=>n.id):null;
+      at=round?round.indexOf(id):0;
+      open(id);
     }
     list.onclick=e=>{
-      const button=e.target.closest('.nl-row');if(button)begin(button.dataset.noteId);
+      const button=e.target.closest('.nl-row');
+      if(button&&(!full||window.getSelection()?.isCollapsed!==false))begin(button.dataset.noteId);
     };
-    walk.onclick=()=>begin(matches.length===1?matches[0].id:null);
     function step(direction,explicit=false){
       if(!round||editing||dialog.querySelector('.compare-slip,dialog[open]'))return;
       const remaining=round.filter(id=>model.get(id));
@@ -443,6 +557,7 @@
         if(!explicit)return progress();
         if(round.length===1)return back();
         scrolls.clear();round=shuffle(round,current);at=0;
+        const ids=new Set(round);sequence=round.concat(sequence.filter(id=>!ids.has(id)));
       }else at+=direction;
       open(round[at]);
     }
@@ -473,7 +588,8 @@
     });
     function enter(){
       profile=scope();model=notes();unlisten=model?.listen(schedule);
-      starred.setAttribute('aria-pressed','false');sort.value='recent';query.value='';kind.value='';
+      starred.setAttribute('aria-pressed','false');query.value='';kind.value='';
+      full=false;sequence=[];offset=0;orderMenu.set('recent',0);searching(false);
       filters.set(range='all');listTop=0;returnId=listAnchor=null;scrolls.clear();
       read.hidden=true;index.hidden=false;
       window.PaperImmersion?.hideChrome();dialog.showModal();
@@ -484,7 +600,7 @@
     function clearSession(){
       unlisten?.();unlisten=null;disposePage();editing=false;model=current=returnId=round=null;
       items=matches=[];terms=[];keys=new WeakMap();lastQuery=query.value='';
-      filters.close();list.replaceChildren();
+      filters.close();orderMenu.close();sequence=[];visibleRow=null;list.replaceChildren();
       listAnchor=null;scrolls.clear();matchedPlace.clear();
       clearTimeout(toastTimer);toast.textContent='';
     }
@@ -497,7 +613,7 @@
       if(dialog.open){dialog.close();clearSession();}
     });
     function snapshot(){
-      return model&&{current,round,onlyStars:onlyStars(),range,kind:kind.value,sort:sort.value,
+      return model&&{current,round,onlyStars:onlyStars(),range,kind:kind.value,sort:sort.value,full,offset,limit:orderMenu.limit,sequence,
         listTop:page?listTop:list.scrollTop,listAnchor:page?listAnchor:locateList(),
         fraction:page&&!editing?page.scrollTop/(extent()||1):0};
     }
@@ -506,13 +622,16 @@
       enter();
       starred.setAttribute('aria-pressed',String(!!state.onlyStars));
       if(picker.valid(state.range))filters.set(range=state.range);
-      if(sorts.some(([v])=>v===state.sort))sort.value=state.sort;
+      if(sorts.some(([v])=>v===state.sort))orderMenu.set(state.sort,[3,5,10].includes(state.limit)?state.limit:0);
+      full=!!state.full;offset=Number.isSafeInteger(state.offset)&&state.offset>0?state.offset:0;
+      if(Array.isArray(state.sequence))sequence=[...new Set(state.sequence)];
       if(kinds.some(([v])=>v===state.kind))kind.value=state.kind;
       if(session){
         query.value=session.query;
+        if(query.value){find.hidden=$('.nl-cancel').hidden=false;index.toggleAttribute('data-search',true);magnifier.setAttribute('aria-expanded','true');}
         for(const [id,pos] of session.scrolls)scrolls.set(id,pos);
       }
-      filter();listTop=Number(state.listTop)||0;listAnchor=state.listAnchor;restoreList();
+      filter(false);listTop=Number(state.listTop)||0;listAnchor=state.listAnchor;restoreList();
       if(state.current&&model.get(state.current)){
         round=Array.isArray(state.round)?[...new Set(state.round.filter(id=>model.get(id)))]:null;
         at=round?.indexOf(state.current)??0;

@@ -134,13 +134,19 @@ const data=examples.map(([text,...refs],i)=>{
     },data);
     complete();
   }
+  const searchMode=async()=>{if(await $('.nl-query').isHidden())await tap('.nl-search');};
+  async function order(mode,n=0,opener='.nl-sort'){
+    await tap(opener);await tap('#nl-options [data-value="'+mode+'"]');
+    await tap('#nl-options [data-limit="'+n+'"]');await tap('#nl-options [data-done]');
+  }
+  async function walk(){await order('walk');await $('.nl-row').first().tap();}
   if(many){
     const input=$('.nl-query'),rows=$('.nl-row');
     await page.getByText('1200 篇',{exact:true}).waitFor();
     assert.ok(await rows.count()>0&&await rows.count()<=64,'only render a screen and buffer');
-    await input.fill('盼望 祷告');
+    await searchMode();await input.fill('盼望 祷告');
     assert.equal(await $('.nl-count').innerText(),'120 篇');
-    await tap('.nl-walk');assert.ok((await $('.nl-read output').innerText()).includes('1 / 120'));
+    await walk();assert.ok((await $('.nl-read output').innerText()).includes('1 / 120'));
     await back();
     for(let i=0;i<5&&await rows.count()<120;i++){
       await $('.nl-list').evaluate(el=>el.scrollTop=el.scrollHeight);
@@ -154,7 +160,7 @@ const data=examples.map(([text,...refs],i)=>{
     await input.fill('回顾');assert.equal(await $('.nl-count').innerText(),'1200 篇');
     assert.ok(await rows.count()<=64);
     await input.fill('第1199份');assert.equal(await rows.count(),1);
-    await tap('.nl-walk');assert.ok((await body()).startsWith('第1199份'));
+    await walk();assert.ok((await body()).startsWith('第1199份'));
     assert.deepEqual(errors,[]);console.log('PASS 1200 notes, bounded rows, scroll, return, walk, clear and last hit');
     return;
   }
@@ -167,29 +173,46 @@ const data=examples.map(([text,...refs],i)=>{
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.readerChrome),'visible');
   }
   await shot('list');
+  assert.equal(await $('.nl-index .nl-actions button').count(),2);
+  assert.equal(await $('.nl-tools .nl-kind,.nl-tools .nl-stars').count(),2);
+  assert.equal(await $('.nl-passages').count(),0);
+  await order('walk',5,'.nl-count');
+  const ids=()=>$('.nl-row').evaluateAll(rows=>rows.map(n=>n.dataset.noteId));
+  const draw=await ids();assert.equal(draw.length,5);assert.equal(new Set(draw).size,5);
+  await tap('.nl-expand');assert.equal(await $('.nl-passages').count(),5);
+  assert.deepEqual(await ids(),draw);
+  await page.setViewportSize({width:812,height:844});await page.waitForTimeout(160);
+  assert.equal(await $('.nl-list').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+  assert.ok(await $('.nl-entry').evaluateAll(es=>es.every(e=>e.querySelector('.nl-passages').getBoundingClientRect().bottom<=e.querySelector('.nl-text').getBoundingClientRect().top)));
+  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(160);
+  await shot('expanded');await tap('.nl-expand');assert.deepEqual(await ids(),draw);
+  await tap('.nl-sort');await tap('#nl-options [data-again]');assert.ok((await ids()).every(id=>!draw.includes(id)));
+  await order('recent');await $('.nl-meta .nl-fav').first().tap();await tap('.nl-stars');assert.equal(await $('.nl-row').count(),1);
+  await $('.nl-fav').first().tap();assert.equal(await $('.nl-row').count(),0);await tap('.nl-stars');
+  await tap('.nl-expand');await shot('full');await tap('.nl-expand');
   await tap('.nl-kind');
   assert.deepEqual(await $('.nl-choices button').allInnerTexts(),['全部类型','感动','备注','摘抄','其他']);
   await tap('.nl-choices [data-value="感动"]');assert.equal(await $('.nl-row').count(),data.length);
   for(const kind of ['备注','摘抄','其他']){
     await tap('.nl-kind');await tap('.nl-choices [data-value="'+kind+'"]');
-    assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-walk').isDisabled());
+    assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-expand').isDisabled());
   }
   await tap('.nl-reset');
   assert.equal(await lib().locator('select').count(),0);
   const books=async code=>{await tap('.nl-scope [data-scope=books]');await tap('.nl-choices [data-book="'+code+'"]');};
-  const all=()=>tap('.nl-scope [data-scope=all]');
+  const all=()=>tap('.nl-scope [data-scope=clear]');
   // A note spanning both testaments belongs to each exactly once.
   for(const [name,n] of [['旧约',5],['新约',6]]){
-    await tap('.nl-scope [data-scope=groups]');await shot('groups');
+    await tap('.nl-scope [data-scope=books]');await shot('groups');
     await tap('.nl-choices [data-group="'+name+'"]');assert.equal(await $('.nl-row').count(),n);
-    await tap('.nl-walk');assert.ok((await $('.nl-read output').innerText()).includes(name+' · 1 / '+n));
+    await walk();assert.ok((await $('.nl-read output').innerText()).includes(name+' · 1 / '+n));
     await back();assert.equal(await $('.nl-row').count(),n);
   }
-  await tap('.nl-scope [data-scope=groups]');await tap('.nl-choices [data-group="摩西五经"]');
+  await tap('.nl-scope [data-scope=books]');await tap('.nl-choices [data-group="摩西五经"]');
   assert.equal(await $('.nl-row').count(),2);
   await tap('.nl-scope [data-scope=books]');assert.equal(await $('.nl-choices [data-book]').count(),66);await shot('books');
   await back();assert.equal(await $('.nl-row').count(),2);await all();
-  const search=$('.nl-query');
+  await order('recent');await searchMode();const search=$('.nl-query');
   await search.fill('  认真　 道理  ');
   assert.equal(await $('.nl-row').count(),1);
   assert.deepEqual(await $('.nl-text mark').allTextContents(),['道理','认真']);
@@ -206,7 +229,7 @@ const data=examples.map(([text,...refs],i)=>{
     q.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
   });
   assert.equal(await $('.nl-row').count(),0);assert.equal(await $('.nl-count').innerText(),'0 篇');
-  assert.ok(await $('.nl-list').isHidden()&&await $('.nl-walk').isDisabled());
+  assert.ok(await $('.nl-list').isHidden()&&await $('.nl-expand').isDisabled());
   assert.equal(await $('.nl-empty h2').innerText(),'没有匹配的笔记');await shot('zero');
   await search.evaluate(q=>{
     q.value='散步';q.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
@@ -218,7 +241,7 @@ const data=examples.map(([text,...refs],i)=>{
   await $('.nl-query').fill('');
   await $('.nl-row').first().tap();await tap('.nl-star');await back();await tap('.nl-stars');
   assert.equal(await $('.nl-row').count(),1);
-  await tap('.nl-walk');assert.equal(await body(),data[0].text);assert.ok(await $('.nl-next').isHidden());await back();
+  await walk();assert.equal(await body(),data[0].text);assert.ok(await $('.nl-next').isHidden());await back();
   await tap('.nl-stars');assert.equal(await $('.nl-row').count(),data.length);
   await $('.nl-query').fill('等候清晨');assert.equal(await $('.nl-text mark').innerText(),'等候清晨');
   await $('.nl-row').first().tap();
@@ -232,28 +255,44 @@ const data=examples.map(([text,...refs],i)=>{
   assert.ok(Math.abs(await portion()-.4)<.03);
   await back();
   await $('.nl-query').fill('约3:16');assert.equal(await $('.nl-row').count(),2);
-  await $('.nl-query').fill('绝无此词');assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-walk').isDisabled());
+  await $('.nl-query').fill('绝无此词');assert.equal(await $('.nl-row').count(),0);assert.ok(await $('.nl-expand').isDisabled());
   await tap('.nl-reset');
   await books('GEN');assert.equal(await $('.nl-row').count(),2);
-  await tap('.nl-sort');await shot('sort');await tap('.nl-choices [data-value=bible]');await $('.nl-row').first().tap();
+  await tap('.nl-sort');await shot('sort');await tap('#nl-options [data-value=bible]');await tap('#nl-options [data-done]');await $('.nl-row').first().tap();
   assert.equal(await body(),data[7].text);assert.ok(await $('.nl-page [data-note-verse]').count()>=4);
   await back();assert.equal(await $('.nl-scope [data-scope=books]').innerText(),'创世记');
-  await all();await $('.nl-query').fill('爱不是');
+  await all();await searchMode();await $('.nl-query').fill('爱不是');
   await $('.nl-row').first().tap();assert.equal(await body(),data[1].text);await shot('detail');
   await page.setViewportSize({width:812,height:844});await page.waitForTimeout(150);await shot('wide');
   assert.ok(await $('.nl-page .study-notes__view').evaluate(el=>el.querySelector('.study-notes__references').getBoundingClientRect().bottom<=el.querySelector('.study-notes__view-text').getBoundingClientRect().top+1));
   await $('.nl-page .study-notes__passage-title').first().tap();await $('#note-library .compare-slip:not([hidden])').waitFor();
   const preview='#note-library #v25-scripture-preview ';
+  await require('./tools/check-v25-reading-preview.cjs')(page,$(preview),[812,390,640,1024,390,812],844);
+  assert.equal(await $(preview+'.compare-slip__address').innerText(),'3:16');
+  assert.deepEqual(await $(preview+'.compare-slip__tools button:visible').evaluateAll(nodes=>
+    nodes.map(b=>b.dataset.action||b.getAttribute('aria-label'))),['jump','pin','关闭经文浮窗']);
+  await shot('fold-citation');
   await $(preview+'.compare-slip__scroll').press('Shift+Space');
   await $(preview+'[data-note]').waitFor();await shot('selection');
-  await back();assert.ok(await $(preview+'[data-action=notes]').isVisible());
+  await back();assert.ok(await $(preview+'[data-note]').isHidden());
   await tap(preview+'[data-action=jump]');
   await $('#memory-return').waitFor();assert.match(await $('#memory-return').innerText(),/返回笔记/);
   await shot('return');await tap('#memory-return');await lib().waitFor();assert.equal(await body(),data[1].text);
   await $('.nl-page .study-notes__passage-title').first().tap();
-  await tap(preview+'[data-action=notes]');
-  await $('.compare-slip[data-material]:visible').first().waitFor();
-  await $('#memory-return').waitFor();await tap('#memory-return');
+  await tap(preview+'[data-action=pin]');
+  await $('#memory-return').waitFor();
+  const pinned=$('.compare-slip[data-kind=compare]:visible').first();
+  await pinned.waitFor();
+  assert.equal(await pinned.getAttribute('data-reading-preview'),null);
+  await pinned.locator('.compare-slip__minimize').tap();
+  const tab=$('#v25-compare-tabs .compare-slip[data-kind=compare][data-collapsed]').first();
+  await tab.waitFor();
+  const link=await $('#memory-return').boundingBox();
+  assert.ok((await tab.boundingBox()).y>=link.y+link.height,'返回笔记不遮住纸签');
+  await shot('fold-tab');
+  await tab.locator('.compare-slip__title').tap();
+  await pinned.getByRole('button',{name:'关闭经文浮窗'}).tap();
+  await tap('#memory-return');
   await lib().waitFor();assert.equal(await body(),data[1].text);
   await $('.nl-page .study-notes__passage-title').first().tap();
   await back();assert.equal(await body(),data[1].text);
@@ -294,7 +333,7 @@ const data=examples.map(([text,...refs],i)=>{
   await tap('.nl-stars');await all();
   await tap('.nl-kind');await shot('kind-menu');await tap('.nl-choices [data-value=""]');
   await $('.nl-query').fill('');await books('JHN');
-  await tap('.nl-walk');const first=await body();await shot('walk');
+  await walk();const first=await body();await shot('walk');
   const progress=await $('.nl-read output').innerText();
   await $('.nl-page .study-notes__passage-title').first().tap();
   await tap(preview+'[data-action=jump]');await $('#memory-return').waitFor();await tap('#memory-return');

@@ -67,6 +67,12 @@ html:not([data-phone-finder]) .study-notes__toolbar .study-notes__copy:active:no
 .study-notes__passage-chapter{margin:.55em 0 .27em;font-size:.75em;color:#71583e}
 .study-notes__passage .compare-slip__paragraph{margin-inline:0;color:#49392b;font-size:.96em;line-height:var(--note-passage-leading);overflow-wrap:anywhere}
 .study-notes__box{margin-top:.55em;border:1px solid #af997a;border-radius:9px;background:#fffdf6}
+/* On an unfolded phone, scale the editor controls as a unit, rather than
+   magnifying the sticky bars until the + is behind them. Keep body zoom. */
+html[data-phone-finder] .compare-slip[data-material] :is(.study-material__header:has(.study-notes__kinds:not([hidden])),.study-notes__anchors){
+  zoom:var(--note-ui-scale,1)
+}
+html[data-phone-finder] .compare-slip[data-material] :is(.study-notes__toolbar,.study-notes__anchors > *){--note-ui-scale:1}
 .study-notes__anchors{padding:4px 6px 5px;background:#f6f0e3;border-radius:8px 8px 0 0;border-bottom:1px solid #d3c5ab}
 /* Keep the four choices beside Back even when a floating sheet is resized.
    The thin selection line is shorter than the actual hit area. */

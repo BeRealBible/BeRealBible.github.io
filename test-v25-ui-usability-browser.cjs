@@ -248,13 +248,14 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           assert.ok(r.width<=390&&Math.abs(r.x+r.width/2-width/2)<1,'mobile results stay narrow and centered');
           if(width===822)await shot('unfolded-results');
         }
-        await activate(scopes.getByRole('button',{name:'指定书卷',exact:true}));
-        await activate(finder.getByRole('group',{name:'指定书卷'}).getByRole('button',{name:'犹大书',exact:true}));
+        await activate(scopes.getByRole('button',{name:'全部书卷',exact:true}));
+        await activate(finder.locator('#vf-groups').getByRole('button',{name:'犹大书',exact:true}));
         assert.equal(await status.textContent(),'未找到经文');await widen.waitFor();
         assert.equal(await input.inputValue(),'创造');
         await shot('finder-empty');
         await activate(widen);await hit.waitFor();
-        assert.equal(await scopes.getByRole('button',{name:'全书',exact:true}).getAttribute('aria-pressed'),'true');
+        assert.ok(await scopes.getByRole('button',{name:'全部书卷',exact:true}).isVisible());
+        assert.ok(!await scopes.getByRole('button',{name:'清除书卷筛选'}).isVisible());
         assert.equal(await input.inputValue(),'创造');
         await input.fill('一二三四五六七八九十从未命中的词');await input.press('Enter');
         await assist.waitFor();assert.match(await assist.textContent(),/换个短词/);assert.ok(!await widen.isVisible());

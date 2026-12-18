@@ -1,38 +1,30 @@
-/* Top-level directory, keyword search, cards and notes use the same
-   six-column matrix, paper colours, suffixes and current-book mark. */
-.v25-book-bar{display:flex;align-items:center;gap:4px;min-width:0}
+/* A single scope control for notes, memory and keyword results. The main
+   directory keeps its own matrix; only its paper palette is shared here. */
+.v25-book-bar{display:flex;align-items:center;min-width:0}
 .v25-book-bar button[data-scope]{
-  display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 8px;
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 3px;gap:0;
   min-width:0;white-space:nowrap;background:transparent;border:0;border-radius:0;
-  color:#785d42;font:14px/1.2 var(--ui,sans-serif);cursor:pointer
+  color:#674f37;font:14px/1.2 var(--ui,sans-serif);cursor:pointer;touch-action:manipulation
 }
-.v25-book-bar button[data-scope][aria-expanded]::after{
+.v25-book-bar button[data-scope=books] span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v25-book-bar button[data-scope=books]::after{
   content:"";flex:none;display:inline-block;width:.4em;height:.4em;margin:0 1px .2em .55em;
   border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)
 }
-.v25-book-bar button[data-scope][aria-expanded=true]::after{transform:rotate(225deg);translate:0 .18em}
-.v25-book-bar button[data-scope][aria-expanded=true],#vf-scopes button[aria-expanded=true]{color:#85473e}
-.v25-book-bar button[data-scope]:is([aria-pressed=true],[data-current]),
-#vf-scopes button:is([aria-pressed=true],[data-current]){
-  color:#85473e;box-shadow:inset 0 -1px #99754f
+.v25-book-bar button[data-scope=books][aria-expanded=true]::after{transform:rotate(225deg);translate:0 .18em}
+.v25-book-bar button[data-scope=books]:is([aria-expanded=true],[data-current]){
+  color:#8b3b24;box-shadow:inset 0 -2px #ac5940
 }
+.v25-book-bar button[data-scope=clear]{flex:none;width:34px;font:18px/1 var(--ui,sans-serif);color:#875447}
 .v25-book-panel{
   min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
   scrollbar-color:#baaa8e transparent;touch-action:pan-y
 }
-.v25-book-panel[hidden],.v25-book-bar[hidden]{display:none}
+.v25-book-panel[hidden],.v25-book-bar[hidden],.v25-book-bar button[data-scope][hidden]{display:none}
 .v25-book-panel .v25-book-grid{
   width:auto;max-height:none;background:none;box-shadow:none;border:0;border-radius:0;overflow:visible
 }
-.v25-book-panel .v25-book-directory__groups{--dir-columns:6;--dir-row:clamp(32px,5.3dvh,38px)}
-.v25-book-panel .v25-book-grid button.v25-book-directory__book{
-  --dir-north:var(--north-6,none);--dir-west:var(--west-6,none);
-  display:grid;min-height:0;padding:0;border:0;border-radius:0;touch-action:pan-y;
-  background:var(--dir-wash);color:var(--index-ink);font:600 16px/1 var(--serif,serif);cursor:pointer
-}
-.v25-book-panel .v25-book-directory__label{top:1px;font-size:8px;letter-spacing:0}
-.v25-book-panel .v25-book-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
-.v25-book-panel[data-kind=menu] .v25-book-options{grid-template-columns:1fr}
+.v25-book-panel .v25-book-options{display:grid;grid-template-columns:1fr;gap:2px}
 .v25-book-panel .v25-book-options button{
   display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border:0;
   min-height:42px;background:transparent;color:#59412c;
@@ -42,26 +34,88 @@
   box-shadow:inset 0 0 0 1px var(--index-current-ring);font-weight:600;color:var(--index-current-ink)
 }
 .v25-book-panel .v25-book-options button[aria-pressed=true]::after{content:"✓";font:600 13px system-ui}
-/* A compact, uncoloured index. Each column's heading selects the whole testament. */
-.v25-book-panel[data-kind=groups] .v25-book-options{gap:0}
-.v25-book-options>div+div{border-inline-start:1px solid #a9865d45}
-.v25-book-panel .v25-book-options button[data-group]{
-  position:relative;width:100%;min-height:32px;box-sizing:border-box;
-  padding:0 12px;white-space:nowrap;color:#644e39;font-size:14px;border-radius:0
-}
-.v25-book-panel .v25-book-options button[data-count]{
-  border-bottom:1px solid #a9865d45;font-weight:600;color:#493624
-}
-.v25-book-options [data-count]::before{
-  content:attr(data-count);order:1;font:11px/1.2 var(--ui,sans-serif);color:#806f5e
-}
-.v25-book-panel .v25-book-options button[data-group][aria-pressed=true]{color:var(--index-current-ink);font-weight:650}
-.v25-book-options button[data-group][aria-pressed=true]::after{position:absolute;right:7%}
 
-.v25-book-panel .v25-book-grid button.v25-book-directory__book[aria-current=true]{color:var(--index-current-ink);font-weight:750}
+/* The keyword slip stays narrow even on large displays. Measure this panel,
+   not the viewport. Narrow/short hosts scroll the same set of controls. */
+.v25-book-panel[data-kind=books]{container:book-filter / inline-size}
+.v25-book-grid .bf-canon{
+  --bf-left:68px;--bf-end:52px;--bf-row:clamp(36px,4.85dvh,41px);
+  --bf-small:12px;--bf-size:16px;--bf-pad:3px;
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-width:502px;margin-inline:auto;
+  color:#60462e;font:14px/1.35 var(--ui,sans-serif);text-align:start
+}
+.v25-book-grid .bf-canon button{
+  position:relative;display:flex;align-items:center;justify-content:center;gap:0;
+  box-sizing:border-box;min-width:0;min-height:var(--bf-row);padding:0;border:0;border-radius:0;
+  color:inherit;background:none;font:inherit;letter-spacing:0;cursor:pointer;touch-action:pan-y
+}
+.v25-book-grid .bf-testament{min-width:0;display:flex;flex-direction:column}
+.v25-book-grid .bf-top{display:flex;align-items:center;flex:none;gap:9px}
+.v25-book-grid .bf-top:after{content:"";height:1px;flex:1;background:#dbc9ab}
+.v25-book-grid .bf-testament:first-of-type .bf-top{padding-right:88px}
+.v25-book-grid .bf-canon .bf-whole{
+  padding-inline:var(--bf-pad) 3px;gap:8px;font-size:16px;color:#8b3b24;font-weight:600
+}
+.v25-book-grid .bf-whole small{font:12px var(--ui,sans-serif);color:#86694b}
+.v25-book-grid .bf-canon .bf-all{
+  position:absolute;top:0;right:0;z-index:1;font-size:13px;color:#755639;padding:0 5px;gap:5px
+}
+.v25-book-grid .bf-canon :is(.bf-whole,.bf-all)[aria-pressed=true]::after{content:"✓";font:600 13px system-ui}
+.v25-book-grid .bf-ribbon{
+  display:grid;grid-template-columns:var(--bf-left) minmax(0,1fr) auto;align-items:stretch;flex:1 0 auto
+}
+.v25-book-grid .bf-ribbon+.bf-ribbon{margin-top:2px}
+.v25-book-grid .bf-canon .bf-family{
+  justify-content:flex-start;padding-left:var(--bf-pad);font-size:var(--bf-small);color:#604429;white-space:nowrap
+}
+.v25-book-grid :is(.bf-family,.bf-whole) span{border-bottom:1px dotted #ad916f99;line-height:1.6}
+.v25-book-grid .bf-ribbon:not(:last-child) .bf-family::after{
+  content:"";position:absolute;height:1px;background:#e1d2b9;left:4px;right:6px;bottom:0
+}
+.v25-book-grid .bf-rack,.v25-book-grid .bf-row{display:flex;min-width:0}
+.v25-book-grid .bf-rack{flex-direction:column}
+.v25-book-grid .bf-row{flex:1}
+.v25-book-grid .bf-row+.bf-row{border-top:1px solid #ad8a5b30}
+.v25-book-grid .bf-canon .bf-volume{
+  flex:1;min-width:0;background:var(--dir-wash);font:600 var(--bf-size)/1 var(--serif,serif);
+  color:#58402b;white-space:nowrap
+}
+.v25-book-grid .bf-volume+.bf-volume{border-left:1px solid #ab89632b}
+.v25-book-grid .bf-volume sup{font-size:.64em;vertical-align:super}
+.v25-book-grid .bf-canon .bf-solo{
+  width:var(--bf-end);margin-left:5px;flex:none;font:var(--bf-small)/1.35 var(--ui,sans-serif);white-space:normal
+}
+.v25-book-grid .bf-solo::before{content:"";width:1px;position:absolute;inset:-1px auto -1px -3px;background:#dbc9ab}
+.v25-book-grid .bf-canon :is(.bf-family,.bf-whole,.bf-all)[aria-pressed=true]{color:#8b3b24;font-weight:600}
+.v25-book-grid :is(.bf-family,.bf-whole)[aria-pressed=true] span{border-color:#8b3b24;border-bottom-style:solid}
+.v25-book-grid .bf-family[aria-pressed=true]::before{
+  content:"";height:55%;width:2px;position:absolute;left:0;top:22%;background:#a7482c
+}
+.v25-book-grid .bf-family[aria-pressed=true]+.bf-rack .bf-volume,
+.v25-book-grid .bf-testament:has(.bf-whole[aria-pressed=true]) .bf-volume{color:#9c3e22}
+.v25-book-grid .bf-canon .bf-volume[aria-pressed=true]{
+  color:#94351d;background:#fff6dd;box-shadow:inset 0 0 0 1.5px #a9472a
+}
+.v25-book-grid button:focus-visible,.v25-book-bar button:focus-visible{outline:2px solid #8b6740;outline-offset:-2px}
+.v25-book-grid .bf-canon button:active{box-shadow:inset 0 0 0 1.5px #ae603c;background-color:#f9eed6}
 @media(hover:hover){
-  .v25-book-panel .v25-book-options button[data-group]:hover{color:var(--index-current-ink);text-decoration:underline;text-underline-offset:3px}
-  .v25-book-panel .v25-book-grid button:is(.v25-book-directory__book,[data-value]):hover{
-    background:linear-gradient(#fffaf080,#fffaf080),var(--dir-wash,#eadcc7);color:var(--index-current-ink)
+  .v25-book-panel .v25-book-options button:hover{background:#eadcc7;color:var(--index-current-ink)}
+  .v25-book-grid :is(.bf-family,.bf-whole):hover span{border-bottom:1px solid currentColor}
+  .v25-book-grid .bf-canon .bf-volume:hover,.v25-book-grid .bf-family:hover+.bf-rack .bf-volume,
+  .v25-book-grid .bf-testament:has(.bf-whole:hover) .bf-volume{color:#9a3921;background-color:#fff4d6}
+}
+@container book-filter (max-width:280px){
+  .v25-book-grid .bf-canon{--bf-left:60px;--bf-end:46px;--bf-small:11px;--bf-size:15px;--bf-pad:2px}
+}
+@container book-filter (min-width:610px){
+  .v25-book-grid .bf-canon{
+    grid-template-columns:repeat(2,minmax(0,1fr));max-width:890px;gap:21px;--bf-row:clamp(36px,8dvh,45px)
   }
+  .v25-book-grid .bf-canon::after{position:absolute;content:"";inset:12px auto 0 50%;width:1px;background:#dfd0bb}
+  .v25-book-grid .bf-testament:first-of-type .bf-top{padding-right:0}
+  .v25-book-grid .bf-testament:last-of-type .bf-top{padding-right:88px}
+}
+@container book-filter (350px <= width < 610px) or (min-width:730px){
+  .v25-book-grid .bf-canon{--bf-left:78px;--bf-end:62px;--bf-small:13px;--bf-size:17px;--bf-pad:6px}
+  .v25-book-grid .bf-canon .bf-solo{font-size:14px;margin-left:7px}
 }

@@ -57,16 +57,14 @@
 #verse-finder[data-layout=narrow] .vf-foot{padding:0 5px}
 #verse-finder *{transition-property:none}
 
-#vf-scopes{grid-column:1/-1;display:flex;align-items:center;gap:5px;margin:4px 0 1px}
-#vf-scopes button{min-width:0;max-width:48%;padding:2px 4px;min-height:22px;background:transparent;color:#766047;border:0;border-radius:0;font:11px/1.2 var(--serif);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#verse-finder[data-layout=narrow] #vf-scopes{gap:3px}
-#verse-finder[data-layout=narrow] #vf-scopes button{font-size:10px}
-/* A second face inside the same slip: never a system picker or a backdrop. */
-#vf-groups{margin:0 7px 7px}
+/* The scope directory replaces only the result pane. It can be much
+   narrower than the viewport, including on an unfolded phone. */
+#vf-scopes{grid-column:1/-1;margin:2px 0 1px}
+#vf-scopes button[data-scope]{min-height:34px}
+#vf-scopes button[data-scope=books]{font-size:13px}
+#vf-groups{margin:0 7px 7px;flex:1 1 auto}
+#vf-groups .bf-canon{--bf-row:36px}
 #verse-finder:has(#vf-groups:not([hidden])) :is(.vf-status-line,.vf-foot){display:none}
-#verse-finder #vf-groups .v25-book-directory__groups{
-  --dir-row:clamp(32px,calc((var(--vf-panel-height,480px) - 94px) / 11),38px)
-}
 #vf-tab:not([hidden]){display:grid;place-items:center;writing-mode:horizontal-tb;padding:0;min-width:0;min-height:0;width:29px;height:35px}
 #vf-tab svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;fill:none}
 
@@ -88,9 +86,7 @@
 #verse-finder #vf-list .vf-hit :is(strong,span){display:inline;overflow:visible;font:inherit;margin:0}
 #verse-finder #vf-list .vf-hit strong{font-size:.91em;font-weight:650;color:#775338;white-space:normal}
 #verse-finder #vf-list button[data-seen] strong:after{font-size:.80em}
-#verse-finder #vf-status,#verse-finder #vf-scopes button{font-size:calc(11px * var(--vf-density))}
-#verse-finder #vf-scopes{margin:2px 0 1px;gap:4px;flex-wrap:wrap}
-#verse-finder #vf-scopes button{max-width:none;padding:2px 5px}
+#verse-finder #vf-status{font-size:calc(11px * var(--vf-density))}
 #vf-close{display:grid;place-items:center;flex:none;width:27px;padding:0}
 #verse-finder[data-note-search] #vf-input{position:static;transform:none;width:auto;height:27px;padding:3px 5px;font-size:12px}
 #verse-finder[data-note-search] #vf-scroll{padding-bottom:5px}
@@ -100,13 +96,11 @@
 @media(max-width:639px){
   #verse-finder[data-note-search] #vf-input{position:absolute;left:0;top:50%;height:32px;width:123.076923%;font-size:16px;transform:translateY(-50%) scale(.8125);transform-origin:left center}
   #verse-finder[data-note-search] #vf-close{width:32px;min-height:32px}
-  #verse-finder[data-note-search] #vf-scopes button{min-height:27px}
 }
 #verse-finder[data-layout=narrow]:not([data-note-search]) .vf-field{min-height:36px}
 #verse-finder[data-layout=narrow]:not([data-note-search]) #vf-input{height:38px;width:114.28572%;transform:translateY(-50%) scale(.875)}
 #verse-finder[data-layout=narrow]:not([data-note-search]) .vf-foot button{min-height:30px;font-size:12px}
 #verse-finder[data-layout=narrow]:not([data-note-search]) #vf-list button{font-size:calc(13px * var(--vf-density));min-height:30px;padding-block:4px}
-#verse-finder[data-layout=narrow]:not([data-note-search]) #vf-scopes button{min-height:29px}
 #verse-finder[data-layout=narrow] #vf-assist{font-size:13px}
 
 /* Address disambiguation stays inside the locator, separate from keyword hits. */
@@ -170,7 +164,7 @@ html[data-pc-finder] #verse-finder:not([data-note-search]){border-radius:6px;--p
 html[data-pc-finder] #verse-finder:not([data-note-search]) #vf-scroll{flex:1 1 auto}
 html[data-pc-finder] #verse-finder:not([data-note-search]) #vf-list button{font-size:var(--pc-hit-size);padding-block:6px}
 html[data-pc-finder] #verse-finder:not([data-note-search]) :is(#vf-list .vf-address-candidate .vf-hit>span,#vf-context .compare-slip__paragraph){font-size:var(--pc-hit-size)}
-html[data-pc-finder] #verse-finder:not([data-note-search]) :is(#vf-status,#vf-scopes button,#vf-assist){font-size:13px}
+html[data-pc-finder] #verse-finder:not([data-note-search]) :is(#vf-status,#vf-assist){font-size:13px}
 html[data-pc-finder] #reading-history [aria-controls="verse-finder"][aria-expanded=true]{background:#f5dfb2;color:#4c3927}
 #verse-finder .vf-dismiss{width:42px;height:36px;padding:0;font:14px/1 var(--ui,sans-serif);color:#765635}
 #verse-finder[data-note-search] :is(.vf-directory,.vf-dismiss),
@@ -196,9 +190,9 @@ html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-list .vf-hit>s
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-list .vf-hit strong{font-size:14px}
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-list .vf-address-candidate .vf-hit > span{font-size:15px}
 html[data-phone-finder] #verse-finder:not([data-note-search]) :is(#vf-context .compare-slip__paragraph,#vf-list .vf-address-candidate strong){font-size:17px}
-html[data-phone-finder] #verse-finder:not([data-note-search]) :is(#vf-status,#vf-scopes button,#vf-more,.vf-foot button){font-size:13px}
+html[data-phone-finder] #verse-finder:not([data-note-search]) :is(#vf-status,#vf-more,.vf-foot button){font-size:13px}
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-assist{font-size:15px}
-html[data-phone-finder] #verse-finder:not([data-note-search]) :is(#vf-scopes button,.vf-foot button){min-height:34px}
+html[data-phone-finder] #verse-finder:not([data-note-search]) .vf-foot button{min-height:34px}
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-assist button{min-height:42px;padding-inline:14px}
 html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__paragraph{font-size:18px;line-height:1.65}
 html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__title strong{font-size:16px}
