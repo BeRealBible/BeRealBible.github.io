@@ -1,6 +1,7 @@
 /* Quiet linen desk and warm natural leather; the original scripture stays unchanged. */
 html.paper-immersive,.paper-immersive body,.paper-immersive .stage-wrap{background:#ddd0b9}
-.paper-immersive .stage,.pcz-intro{
+.paper-immersive .stage,.pcz-intro,
+html.paper-immersive:not([data-rule-layout="unavailable"]) #reader-rule-loading{
   background:radial-gradient(ellipse at 47% 37%,#f1e8d7 0%,#e4d7bd 67%,#d6c6a9 100%);
 }
 .paper-immersive #reference-cover{

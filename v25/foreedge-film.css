@@ -10,10 +10,13 @@
 .v25-fe-compression{background:linear-gradient(90deg,transparent,#7963420a 65%,#69523921)}
 .v25-fe-seam{background:linear-gradient(90deg,#826d5144,#584832ed 46%,#af997f 70%,#f9eed2de)}
 .stage[data-v25-fe-camera] #book{zoom:var(--v25-fe-density,1)!important;left:0!important;top:0!important;transform-origin:0 0!important;transition:none!important}
-body:has(#stage[data-v25-foreedge-phase]) #paper-guide{display:none}
+body:has(#stage[data-v25-fe-camera]) #paper-guide{display:none}
 
 .v25-fe-base{position:absolute;inset:0;overflow:hidden;pointer-events:none;contain:strict;z-index:19}
 .stage[data-v25-fe-camera] #desk-surface{z-index:20}
 .stage[data-v25-fe-camera] :is(#left-half,#right-half,.v25-front-binding,#reference-cover,.edge-index__band,.edge-index__group){transform-origin:0 0!important}
 
 .stage[data-v25-fe-camera] .edge-index__leaf{position:absolute;inset:0;display:block;transform-origin:0 0;pointer-events:none}
+
+.stage[data-v25-fe-camera] .bound-foot[data-side="right"]{transform-origin:0 0}
+.v25-fe-index-window{position:absolute;left:0;top:0;height:704px;overflow:hidden;pointer-events:none}

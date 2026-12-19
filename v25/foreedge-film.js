@@ -23,13 +23,13 @@
   }
   function play(o){
     const {stage,book,from,to,indexArt,kind='opening'}=o,doc=stage?.ownerDocument,wnd=doc?.defaultView;
-    if(!book||!from||!to||!indexArt?.canvas||!o.cover||!wnd?.Element?.prototype.animate)return;
+    if(!book||!from||!to||!indexArt||(kind==='jump'&&!indexArt.canvas)||!o.cover||!wnd?.Element?.prototype.animate)return;
     const isJump=kind==='jump',T=times(kind,o.phone),D=indexArt.paperWidth||148,total=to.totalSheets;
     if(!(total>0)||from.totalSheets!==total||!o.pose?.scale)return;
     const desk=book.parentElement;
     if(!desk||!stage.contains(desk)||wnd.getComputedStyle(stage).getPropertyValue('--v25-fe-rig').trim()!=='ready')return;
     let pose={...o.pose},cold=o.initialRect,active=true,committed=!isJump,ready=false,rebuilding=false,epoch=null,arm=0,timeout=0,offset=0;
-    let layoutWatch=null,idle=0;
+    let layoutWatch=null,indexWindow=null;
     const make=(tag='div')=>doc.createElement(tag),outer=make(),world=make(),assets=[],tracks=[],parts=[],source=from,target=to;
     const under=make(),backWorld=make(),liveNodes=[];
     under.className='v25-fe-base';under.setAttribute('aria-hidden','true');backWorld.className='v25-fe-world';under.append(backWorld);
@@ -292,13 +292,28 @@
           const outerX=W+Math.min(0,g.A.a)*(W+7)-g.lw,outerY=g.A.b*(W+7);
           return {transform:wall((W-outerX)/(W+g.le+7),-outerY/(W+g.le+7),outerX+g.le+7,outerY),opacity:g.A.a<0?1:0};
         });
-        live('.edge-index__leaf[data-side="'+side+'"]','native-index-'+side,g=>{
-          if(!left){
-            // Slide the paper mask, not the lettering. The stationary rear
-            // tabs are legible and remain registered wherever they emerge.
-            return {transform:'none',opacity:g.q>0?1:0,
-              clipPath:'inset(-2px '+n(-g.rw-0.01)+'px -2px 960px)'};
-          }
+        // The real lower edge extends under the tabs, even with the
+        // index hidden. Keep that sliver inside the closed board too.
+        if(!left&&book.querySelector('#right-paper-edges .bound-foot')){
+          live('#right-paper-edges .bound-foot','foot-right',g=>({
+            transform:'scaleX('+n((W+g.rw)/(W+g.re))+')'
+          }));
+        }
+        if(!left){
+          // Old WebViews rasterise an animated clip-path on the main
+          // thread, leaving bare leather behind the book. Translate a
+          // rectangular window and countertranslate the *same* live tabs.
+          const leaf=book.querySelector('.edge-index__leaf[data-side="right"]');
+          if(!leaf)throw Error('missing right index');
+          indexWindow=make();
+          indexWindow.className='v25-fe-index-window';
+          indexWindow.style.width=(2*W+target.index.bands.right.width)+'px';
+          leaf.before(indexWindow);indexWindow.append(leaf);
+          liveNodes.push({el:indexWindow,tag:'index-window',get:g=>({transform:translate(g.rw-g.re,0)})});
+          liveNodes.push({el:leaf,tag:'native-index-right',get:g=>({transform:translate(g.re-g.rw,0)})});
+          continue;
+        }
+        live('.edge-index__leaf[data-side="left"]','native-index-left',g=>{
           if(!g.q)return off;if(g.q===1)return on;
           const edge=W+g.A.a*W,ax=g.lw/g.le;
           return {transform:wall(ax,0,edge,g.A.b*W),opacity:ax>.00001?1:0};
@@ -338,14 +353,13 @@
             opacity:thickness>.001?1:0};
         });
       }
-      const front=o.frontArt?put(o.frontArt,'',W+16,H+16):raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
+      const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
       surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
     }
     // Keep one layout for the live SVG during opening. A saved close-up can
     // be 10x the desk scale. Don't make the moving halves allocate those
     // future tiles, or change CSS zoom and reflow every glyph during focus.
-    const stagedFocus=!isJump&&pose.scale>wide(target).scale*1.2;
-    let focusReady=!stagedFocus;
+    const deskDensity=!isJump&&pose.scale>wide(target).scale*1.2;
     const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
     if(!isJump){
       const crest=(T.openStart+T.flat)/2;
@@ -359,9 +373,8 @@
     const eq=(a,b)=>a.transform===b.transform&&a.opacity===b.opacity&&a.clipPath===b.clipPath;
     const thin=list=>list.filter((k,i)=>!i||i===list.length-1||!eq(k,list[i-1])||!eq(k,list[i+1]));
     let bookTrack=null,livePose={...pose};
-    function keys(step){return thin(points.map(ms=>({offset:ms/T.end,...step(ms)})));}
-    function animation(el,frames,name,duration=T.end){
-      const a=el.animate(frames,{duration,fill:'both',easing:'linear'});a.id='v25-foreedge-'+name;
+    function animation(el,frames,name,duration=T.end,fill='both'){
+      const a=el.animate(frames,{duration,fill,easing:'linear'});a.id='v25-foreedge-'+name;
       a.pause();a.currentTime=offset;tracks.push(a);
       if(epoch!==null){a.play();a.startTime=epoch;}
       return a;
@@ -369,8 +382,10 @@
     let statesNow=[];
     function syncBook(){
       const landing=committed?target:source,reading=livePose,w=pose.w,h=pose.h,full=wide(landing);
-      const density=stagedFocus?full.scale:Math.max(reading.scale,full.scale);
-      const states=focusReady?statesNow:statesNow.filter(g=>g.ms<=T.focus);
+      const density=deskDensity?full.scale:Math.max(reading.scale,full.scale);
+      // Submit the complete move before frame one. A late 'flat' event
+      // must never replace the curve under a running composited camera.
+      const states=statesNow;
       book.style.setProperty('--v25-fe-density',density);stage.dataset.v25FeCamera='';
       const k=thin(states.map(g=>{
         const ms=g.ms;
@@ -379,7 +394,6 @@
         if(committed&&ms>T.focus)p=cameraMix(full,reading,u(ms,T.focus,T.end),w,h);
         return {offset:ms/T.end,transform:cameraTransform(p,density)};
       }));
-      if(!focusReady)k.push({...k.at(-1),offset:1});
       // Reuse a single native track while the destination is installed under
       // the opaque closed book. Never cancel the actual source reading pose
       // until a replacement transform is ready.
@@ -390,18 +404,23 @@
       const a=animation(outer,[{},{}],'cue-'+name,ms);
       a.onfinish=()=>{if(active&&!rebuilding)fn();};
     }
-    function phase(label){stage.dataset.v25ForeedgePhase=label;
-      if(!isJump)stage.dataset.v25Opening=label==='focus'?'focus':'foreedge';}
+    function phase(label){
+      stage.dataset.v25ForeedgePhase=label;
+      // This switch matches selectors under every printed glyph. Keep it
+      // constant until retirement; only the diagnostic phase changes.
+      if(!isJump&&label==='cover')stage.dataset.v25Opening='foreedge';
+    }
     function commit(){
       if(committed||!active)return;
       committed=true;const got=o.onCommit?.();if(!active)return;
       livePose={...pose,...(got?.scale?got:o.getPose?.()||pose)};syncBook();
     }
     function retire(){
-      if(!active)return; active=false;wnd.cancelAnimationFrame(arm);wnd.clearTimeout(timeout);layoutWatch?.disconnect();if(idle)wnd.cancelIdleCallback?.(idle);
+      if(!active)return; active=false;wnd.cancelAnimationFrame(arm);wnd.clearTimeout(timeout);layoutWatch?.disconnect();
       for(const a of tracks){a.onfinish=a.oncancel=null;a.cancel();}tracks.length=0;bookTrack=null;
       book.style.removeProperty('--v25-fe-density');delete stage.dataset.v25FeCamera;delete stage.dataset.v25ForeedgePhase;
       if(!isJump)delete stage.dataset.v25Opening;
+      if(indexWindow?.firstElementChild)indexWindow.replaceWith(indexWindow.firstElementChild);
       outer.remove();under.remove();for(const c of assets){c.width=c.height=0;}
     }
     function finish(){if(!active)return;
@@ -411,19 +430,26 @@
       // Geometry and the two source impressions are immutable while playing.
       // Computing these matrices once bounds paint work to two page blocks.
       const states=statesNow=points.map(t=>model(t));
-      for(const item of parts){
+      // Opening actors travel in paper coordinates. On rotation, only
+      // their cameras change, not the hinge, native tabs or page ink.
+      if(isJump||!rebuilding)for(const item of parts){
         const k=thin(states.map(g=>({offset:g.ms/T.end,...item.style(g)})));
         if(item.track)item.track.effect.setKeyframes(k);else item.track=animation(item.el,k,item.el.dataset.foreedgeSide||item.el.dataset.foreedgePage||'surface');
       }
       const fk=thin(states.map(g=>({offset:g.ms/T.end,transform:cameraTransform(g.cam)})));
       if(world._feTrack)world._feTrack.effect.setKeyframes(fk);else world._feTrack=animation(world,fk,'world');
       if(backWorld._feTrack)backWorld._feTrack.effect.setKeyframes(fk);else backWorld._feTrack=animation(backWorld,fk,'back-world');
-      for(const node of liveNodes){
+      if(isJump||!rebuilding)for(const node of liveNodes){
         // The tiny cut sprites have the very same clock as the heavy book
         // and share geometry samples. Only the carrier's motion is animated.
         const tags=node.tag.startsWith('cut-');
-        const k=thin(states.filter((g,i)=>!tags||i%2===0||g.ms%32!==0||i===states.length-1).map(g=>({offset:g.ms/T.end,...node.get(g)})));
-        if(node.track)node.track.effect.setKeyframes(k);else node.track=animation(node.el,k,node.tag);
+        // The flat page IS the landing pose. Retire its local transform
+        // automatically before the push-in, not from a JS finish handler.
+        const span=isJump?T.end:T.flat;
+        const k=thin(states.filter((g,i)=>g.ms<=span&&(!tags||i%2===0||g.ms%32!==0||i===states.length-1))
+          .map(g=>({offset:g.ms/span,...node.get(g)})));
+        if(node.track)node.track.effect.setKeyframes(k);
+        else node.track=animation(node.el,k,node.tag,span,isJump?'both':'backwards');
       }
       syncBook();
     }
@@ -447,22 +473,19 @@
       if(isJump){
         cue(T.side,'edge',()=>{phase('edge');commit();});
         cue(T.splitStart,'split',()=>phase('split'));
-      }else cue(T.flat,'flat',()=>{
-        phase('flat');
-        // Both leaves are stationary now. Install the focus path on the
-        // same clock during the flat interval, before the camera advances.
-        if(stagedFocus){
-          for(const p of liveNodes)if(p.tag==='live-left'||p.tag==='live-right')p.track?.cancel();
-          focusReady=true;syncBook();
-        }
-      });
+      }else cue(T.flat,'flat',()=>phase('flat'));
       cue(T.openStart,'open',()=>{commit();phase('unfold');});
       cue(T.focus,'focus',()=>phase('focus'));
       cue(T.end,'end',finish);
       stage.append(under,outer);phase(isJump?'withdraw':'cover');ready=true;
       if(!isJump)o.handoff?.();
       const launch=()=>{
-        if(!active)return;epoch=wnd.performance.now();for(const a of tracks){a.play();a.startTime=epoch;}
+        if(!active)return;
+        // Play the paused group in one task. Let the native timeline
+        // choose its common start when compositing is ready. Backdating
+        // it to a stale rAF stamp can eat the hinge on a cold WebView.
+        if(isJump)epoch=wnd.performance.now();
+        for(const a of tracks){a.play();if(isJump)a.startTime=epoch;}
         timeout=wnd.setTimeout(finish,T.end+1400);
       };
       // All faces/labels and keyframes are prepared above. Wait for their
@@ -477,11 +500,7 @@
           return;
         }
         layoutWatch?.disconnect();layoutWatch=null;
-        Promise.all(tracks.map(a=>a.ready)).then(()=>{
-          if(!active)return;
-          if(!isJump&&wnd.requestIdleCallback)idle=wnd.requestIdleCallback(submitted,{timeout:350});
-          else submitted();
-        },()=>{if(active)finish();});
+        Promise.all(tracks.map(a=>a.ready)).then(submitted,()=>{if(active)finish();});
       };
       armReady();
     }catch{retire();return;}

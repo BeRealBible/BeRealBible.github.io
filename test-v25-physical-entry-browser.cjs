@@ -16,12 +16,22 @@ async function run(b,kind){
    const f=path.resolve(asset,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
    return f.startsWith(asset+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile()?r.fulfill({path:f,contentType:mime[path.extname(f)]||'application/octet-stream'}):r.abort();});
   await c.addInitScript(()=>{
-    const p=window.openProbe={states:[],phases:[],runs:0};
+    const p=window.openProbe={states:[],phases:[],runs:0,atlasContexts:0};
+    const context=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(...args){
+      if(this.hasAttribute('data-v25-foreedge-atlas'))p.atlasContexts++;
+      return context.apply(this,args);
+    };
     Object.defineProperty(window,'V25ForeedgeFilm',{configurable:true,set(api){
       Object.defineProperty(window,'V25ForeedgeFilm',{value:api});const real=api.play;
       api.play=o=>{
         p.runs++;p.plan=[o.kind,o.from.spread,o.to.spread,o.from.leftSheets,o.to.leftSheets,o.to.rightSheets,o.to.totalSheets];
-        p.art=!!o.indexArt?.canvas&&o.indexArt.marks.length;p.native=['left','right'].map(side=>o.book.querySelector('#'+side+'-paper>svg[data-pdf]'));p.svg=p.native[1];
+        const marks=o.indexArt?.marks||[];
+        const visibleGroups=new Set([...o.book.querySelectorAll('.edge-index__group:not([hidden])')].map(el=>Number(el.dataset.group)));
+        p.art=new Set(marks.map(m=>m.groupIndex)).size;
+        p.registered=marks.length===39&&marks.every(m=>visibleGroups.has(m.groupIndex)&&m.carrier>=0&&m.carrier<o.to.totalSheets);
+        p.atlas=!!(o.indexArt?.canvas||o.indexArt?.paper||o.indexArt?.cuts);
+        p.native=['left','right'].map(side=>o.book.querySelector('#'+side+'-paper>svg[data-pdf]'));p.svg=p.native[1];
         p.detached=false;new MutationObserver(records=>{if(records.some(r=>[...r.removedNodes].some(node=>p.native.some(svg=>node===svg||node.contains?.(svg)))))p.detached=true;}).observe(o.book,{childList:true,subtree:true});
         const ctrl=real(o),film=o.stage.querySelector('.v25-foreedge-film');
         p.started=!!ctrl?.active&&!!film;p.cover=!!film?.querySelector('[data-foreedge-cover]');
@@ -50,8 +60,9 @@ async function run(b,kind){
   if(kind==='reload'){await pg.reload({waitUntil:'commit'});await ready();}
   const skip=['reduce','off','fallback','missing-index'].includes(kind);
   if(!skip){
-   const s=await pg.evaluate(()=>{const {cover,edge,art,plan,folios,clones,live,states,phases,started,runs,control}=openProbe;
-     return {cover,edge,art,plan,folios,clones,live,states,phases,started,runs,active:control?.active};});
+   const s=await pg.evaluate(()=>{const {cover,edge,art,registered,atlas,atlasContexts,plan,folios,clones,live,states,phases,started,runs,control}=openProbe;
+     return {cover,edge,art,registered,atlas,atlasContexts,plan,folios,clones,live,states,phases,started,runs,active:control?.active};});
+   assert.ok(s.registered&&!s.atlas&&s.atlasContexts===0,'cold opening uses 39 live thumb groups, not a duplicate canvas atlas: '+JSON.stringify(s));
    assert.ok(s.started&&s.runs===1&&s.active&&s.cover&&s.edge&&s.art===39&&s.states.includes('foreedge')&&s.phases.includes('cover'),JSON.stringify(s));
    assert.ok(s.live&&s.clones===0,'two original printing surfaces must move with the book, without duplicate ink: '+JSON.stringify(s));
    assert.ok(s.plan[0]==='opening'&&s.plan[1]===s.plan[2]&&s.plan[3]===s.plan[4]&&s.plan[4]+s.plan[5]===632&&s.plan[6]===632);
@@ -68,7 +79,7 @@ async function run(b,kind){
   assert.ok(actual.svg&&actual.alive&&!actual.leftovers&&!actual.states.includes('reading-cut'),JSON.stringify(actual));
   if(skip)assert.equal(actual.runs,0,'without film/artwork or with reduced motion, go straight to the actual saved reading spread');
   if(!skip&&['cold','reload'].includes(kind)){
-   assert.ok(actual.states.includes('focus'));
+   assert.deepEqual(actual.states.filter(Boolean),['foreedge'],'focus must not invalidate all printed glyphs');
    assert.deepEqual(actual.phases.filter(Boolean),['cover','unfold','flat','focus'],'closed → unfold → flat → live focus');
   }
   assert.equal(actual.hash,u.hash?'JHN':'GEN');assert.deepEqual(errors,[]);

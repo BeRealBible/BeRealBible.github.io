@@ -264,10 +264,13 @@
   // very same tie-break at a book boundary as a tap on the live thumb cut.
   let cutPlate=null,filmGroups=null;
   function foreedgeOptions(fromSpread,toSpread,kind){
-    const E=window.PaperEdgeIndex,C=window.V25OpeningCover;
-    if(!cutPlate)cutPlate=window.V25ForeedgeIndex?.prepare(document,D.books,D.pages.length,FIRST_SPREAD);
-    if(!cutPlate?.canvas)throw Error('Thumb-cut artwork unavailable');
-    if(!filmGroups){
+    const E=window.PaperEdgeIndex,C=window.V25OpeningCover,F=window.V25ForeedgeIndex;
+    // A flat opening exposes the live thumb wings. Keep their carrier
+    // positions, but reserve the three atlas canvases for an edge-on shot.
+    const flat=kind==='opening';
+    if(!flat&&!cutPlate)cutPlate=F?.prepare(document,D.books,D.pages.length,FIRST_SPREAD);
+    if(!F||(!flat&&!cutPlate?.canvas))throw Error('Thumb-cut artwork unavailable');
+    if(!flat&&!filmGroups){
       filmGroups=E.GROUPS.map(g=>{
         const members=g.members.map(i=>({bookIndex:i,code:D.books[i].code,short:D.books[i].short,
           sheet:Math.max(0,E.carrierSheet(D.books[i])-FIRST_SPREAD/2)}));
@@ -297,7 +300,8 @@
         }};
     };
     const from=material(fromSpread),to=toSpread===fromSpread?from:material(toSpread);
-    return {stage,book,from,to,phone:phoneWeb(),indexArt:cutPlate,pose:openingPose(),getPose:openingPose,
+    const indexArt=flat?{paperWidth:F.paperWidth,marks:F.positions(E,D.books,to.totalSheets,FIRST_SPREAD)}:cutPlate;
+    return {stage,book,from,to,phone:phoneWeb(),indexArt,pose:openingPose(),getPose:openingPose,
       block:Material.transfer(fromSpread,toSpread,D.pages.length,FIRST_SPREAD),cover:C?.face(),
       initialRect:kind==='opening'?C?.initialRect:null,handoff:kind==='opening'?C?.handoff:()=>{}};
   }
