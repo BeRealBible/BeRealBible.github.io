@@ -7,7 +7,9 @@
   'use strict';
   const trad=Object.fromEntries([...'創記歷曆詩傳約羅馬書啟啓猶亞彌鴻該瑪賽後門節兩爾紀'].map((c,i)=>[c,[...'创记历历诗传约罗马书启启犹亚弥鸿该玛赛后门节两尔纪'][i]]));
   const english='Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalms|Proverbs|Ecclesiastes|Song of Songs|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation'.split('|');
-  const n='[0-9零〇一二两三四五六七八九十百]{1,3}',noMore='(?![0-9零〇一二两三四五六七八九十百])';
+  const {pattern:n,characters,decimal}=words.ordinal;
+  // A failed match may not restart inside a numeral in the source book.
+  const localStart='(?<!['+characters+':])';
   const noDot=String.raw`(?![\d:]|\.\d)`,ord=String.raw`(?:第[ \t]*)?`+n,range='[-–—－～~〜至到]',sep='[、,，]|和|及';
   const join=String.raw`[ \t]*`,chapterUnit='[章篇]',verseUnit='节',hr=join+range+join,chap=ord+join+chapterUnit;
   const between=join+'(?:'+sep+')'+join,list=(ord,unit)=>ord+'(?:'+join+unit+'?'+between+ord+')+'+join+unit;
@@ -19,18 +21,8 @@
   const colon=cv+'(?:'+hr+'(?:'+digits+join+':'+join+')?'+digits+')?(?:'+numberTail+')*';
   const chapter=chap+join+'(?:的'+join+')?'+verseList+'|'+ord+join+chapterUnit+'?'+hr+chap+'|'+list(ord,chapterUnit)+'|'+chap;
   const relative='(?:上一章|前一章|前章|下一章|后一章|后章)(?:'+join+'(?:的'+join+')?'+verseList+')?|本章'+join+'(?:的'+join+')?'+verseList;
-  const numbered=String.raw`\d+`,cnum=new Map([...'零〇一二两三四五六七八九'].map((c,i)=>[c,[0,0,1,2,2,3,4,5,6,7,8,9][i]]));
-  const numbers=text=>[...text.matchAll(new RegExp(n,'gu'))].map(m=>number(m[0]));
-  function number(s){
-    if(new RegExp('^'+numbered+'$').test(s))return Number(s);
-    if(!/[十百]/u.test(s))return Number([...s].map(c=>cnum.get(c)??'').join(''));
-    let cur=0,total=0;
-    for(const c of s){
-      if(c==='十'||c==='百'){total+=(cur||1)*(c==='十'?10:100);cur=0;}
-      else cur=cnum.get(c)||0;
-    }
-    return total+cur;
-  }
+  const numeral=new RegExp(n,'gu');
+  const numbers=text=>[...text.matchAll(numeral)].map(m=>decimal(m[0]));
   const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   // Normalize only the scanner's view; retain exact offsets into the original
   // text (including CJK punctuation, full-width digits, and surrogate pairs).
@@ -147,10 +139,10 @@
     const token=new RegExp([
       '(?<named>'+wrap+join+String.raw`(?:\.[ \t]*)?(?<address>`+colon+noDot+'|'+chapter+'))',
       oneChapter&&'(?<single>[《〈]?(?<singleName>'+oneChapter+')[》〉]?'+join+'(?<singleAddress>'+verseList+'))',
-      '(?<bare>(?<![\\d:])'+colon+noDot+')',
-      '(?<chapter>(?<![\\d:])(?:'+chapter+'))',
+      '(?<bare>'+localStart+colon+noDot+')',
+      '(?<chapter>'+localStart+'(?:'+chapter+'))',
       '(?<relative>'+relative+')',
-      '(?<verse>(?<![\\d:])'+verseList+')'
+      '(?<verse>'+localStart+verseList+')'
     ].filter(Boolean).join('|'),'giu');
     const fullNames=[...aliases].filter(([name])=>name.length>=3).map(([name])=>name).sort((a,b)=>b.length-a.length).map(esc).join('|');
     const detached=new RegExp('('+fullNames+String.raw`)[》〉]?[ \t]*(?:的(?:相关|平行|对应|相关的)?(?:记载|经文|叙事))?[ \t]*\([ \t]*(?:参见|如|参|见)?[ \t]*$`,'iu');

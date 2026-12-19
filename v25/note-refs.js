@@ -240,7 +240,9 @@
       const book=bookCode(name);
       return (book?[book]:bookMatches(name).slice(0,6)).flatMap(code=>{
         const first=checked(code,1,1);
-        return first?[{anchors:[first],partial:!book}]:[];
+        // 1:1 is a landing point only. Consumers filtering a library need
+        // the whole book, even when a numeral is part of its name.
+        return first?[{anchors:[first],partial:!book,bookOnly:true}]:[];
       });
     }
     function completion(value){
@@ -270,7 +272,9 @@
       const suffix=completion(value);
       // A completion for a unique book/chapter is a real address; a loose
       // book-name match without a valid completion is only a candidate.
-      return suffix?suggest(value+suffix,options):single;
+      if(!suffix)return single;
+      const completed=suggest(value+suffix,options);
+      return single[0]?.bookOnly?completed.map(hit=>({...hit,bookOnly:true})):completed;
     }
     function strictFinder(value,options,text){
       // Both live lookup fields use these quick coordinates. They do not

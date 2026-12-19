@@ -222,6 +222,13 @@ const data=examples.map(([text,...refs],i)=>{
   await search.fill('认真 盼望');assert.equal(await $('.nl-row').count(),0);
   await search.fill('约 3 16 认真');assert.equal(await $('.nl-row').count(),1);
   await search.fill('诗篇');assert.equal(await $('.nl-row').count(),2);
+  await search.fill('诗篇第二十三篇');assert.equal(await $('.nl-row').count(),1);
+  assert.match(await $('.nl-text').innerText(),/安静下来/);
+  for(const name of ['哥林多1书','1CO']){
+    await search.fill(name);assert.equal(await $('.nl-row').count(),1);
+    assert.match(await $('.nl-meta strong').innerText(),/哥林多前书/);
+  }
+  await search.fill('哥林多1书1:1');assert.equal(await $('.nl-row').count(),0);
   await search.fill('约3');assert.equal(await $('.nl-row').count(),3);
   await search.fill('YHFY 3 16');assert.equal(await $('.nl-row').count(),2);
   await search.evaluate(q=>{

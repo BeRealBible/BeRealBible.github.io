@@ -23,6 +23,16 @@ assert.ok(located('撒母耳').length>1&&located('撒母耳').every(([,partial])
 assert.deepEqual(located('何西阿2'),[['HOS.2:1-1',false]]);
 assert.equal(key(parser.locateOne('何西阿2')[0].chapter),'HOS.2','the first verse and whole chapter can be offered separately');
 assert.deepEqual(located('王上1:53–2:3。'),[['1KI.1:53-2:3',false]]);
+// An initial preview at 1:1 is not the requested search scope.
+for(const input of ['诗篇','创世','1CO','哥林多1书','列王纪第二卷','约翰2书','撒母耳','LDZ','米家书']){
+  const hits=parser.finder(input);
+  assert.ok(hits.length&&hits.every(hit=>hit.bookOnly),input);
+}
+for(const input of ['诗篇第二十三篇','诗篇第一百一十九篇第一百零五节','诗篇1:1','路2:','约翰2书1 6','列王23:1','JHN 3 16']){
+  const hits=parser.finder(input);
+  assert.ok(hits.length&&hits.every(hit=>!hit.bookOnly),input);
+}
+assert.deepEqual(keys('诗篇第一百一十九篇第一百零五节'),['PSA.119:105-105']);
 const finder=value=>parser.finder(value,{pasted:true}).map(({anchors:[ref],partial,chapterEnd})=>[key(ref),!!partial,chapterEnd??null]);
 for(const [input,expected] of [
   ['创世纪',['GEN.1:1-1']],['历代智',['1CH.1:1-1','2CH.1:1-1']],['历代智上3:2',['1CH.3:2-2']],

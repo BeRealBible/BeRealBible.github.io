@@ -13,13 +13,11 @@
     const raw=value.normalize('NFKC').trim();
     if(!raw)return [];
     function part(text){
-      const key=compact(text),refs=text.length>40?[]:parser.finder(text).flatMap(hit=>
-        hit.span?[hit.span]:hit.chapter?[hit.chapter]:hit.anchors);
-      if(!refs.length)return {key};
-      // 诗篇 and 1CO are book names; neither specifies a chapter.
-      const bookOnly=!/[\d章節节]|[〇零一二三四五六七八九十百]$/u.test(key.replace(/^[1-3](?=[a-z])/u,''));
+      const key=compact(text),hits=text.length>40?[]:parser.finder(text);
+      if(!hits.length)return {key};
+      const refs=hits.flatMap(hit=>hit.span?[hit.span]:hit.chapter?[hit.chapter]:hit.anchors);
       const codes=new Set(refs.map(ref=>ref.code));
-      if(bookOnly)return {key,at:r=>codes.has(r[0])};
+      if(hits.every(hit=>hit.bookOnly))return {key,at:r=>codes.has(r[0])};
       const targets=refs.flatMap(parser.segments);
       return {key,at:r=>codes.has(r[0])&&parser.segments(window.V25NoteRefs.decode(r)).some(a=>
         targets.some(b=>a.code===b.code&&a.ch===b.ch&&(b.lo==null||a.lo!=null&&a.lo<=b.hi&&a.hi>=b.lo)))};
