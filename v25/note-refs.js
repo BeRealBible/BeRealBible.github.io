@@ -348,7 +348,19 @@
       }
       return [];
     }
-    return {exact,parse,inspect,locations,segments,suggest,locateOne,finder,completion,togglePick};
+    // Compile once per search term, not once per note. A whole chapter
+    // includes all its verse anchors; a verse query excludes chapter-only notes.
+    function anchorMatcher(text){
+      const hits=text.length>40?[]:finder(text);
+      if(!hits.length)return null;
+      const refs=hits.flatMap(hit=>hit.span?[hit.span]:hit.chapter?[hit.chapter]:hit.anchors);
+      const codes=new Set(refs.map(ref=>ref.code));
+      if(hits.every(hit=>hit.bookOnly))return row=>codes.has(row[0]);
+      const targets=refs.flatMap(segments);
+      return row=>codes.has(row[0])&&segments(decode(row)).some(a=>
+        targets.some(b=>a.code===b.code&&a.ch===b.ch&&(b.lo==null||a.lo!=null&&a.lo<=b.hi&&a.hi>=b.lo)));
+    }
+    return {exact,parse,inspect,locations,segments,suggest,locateOne,finder,anchorMatcher,completion,togglePick};
   }
   function describe(objects,books,parser,plain){
     if(!objects.some(o=>o.endCh>o.ch))return plain(objects);

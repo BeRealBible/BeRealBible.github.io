@@ -173,7 +173,8 @@ const data=examples.map(([text,...refs],i)=>{
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.readerChrome),'visible');
   }
   await shot('list');
-  assert.equal(await $('.nl-index .nl-actions button').count(),2);
+  assert.equal(await $('.nl-index .nl-actions button').count(),android?3:2);
+  assert.equal(await $('.nl-actions [data-more]').count(),android?1:0);
   assert.equal(await $('.nl-tools .nl-kind,.nl-tools .nl-stars').count(),2);
   assert.equal(await $('.nl-passages').count(),0);
   await order('walk',5,'.nl-count');
@@ -218,7 +219,9 @@ const data=examples.map(([text,...refs],i)=>{
   assert.deepEqual(await $('.nl-text mark').allTextContents(),['道理','认真']);
   await shot('keywords');await $('.nl-row').first().tap();
   assert.deepEqual(await $('.nl-page .study-notes__view-text mark').allTextContents(),['道理','认真']);
+  assert.equal(await $('.nl-page .study-notes__view-actions [data-more]').count(),android?1:0);
   assert.equal(await body(),data[1].text);await back();
+  assert.equal(await $('.nl-actions [data-more]').count(),android?1:0);
   await search.fill('认真 盼望');assert.equal(await $('.nl-row').count(),0);
   await search.fill('约 3 16 认真');assert.equal(await $('.nl-row').count(),1);
   await search.fill('诗篇');assert.equal(await $('.nl-row').count(),2);

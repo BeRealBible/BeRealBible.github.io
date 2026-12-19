@@ -33,6 +33,17 @@ for(const input of ['诗篇第二十三篇','诗篇第一百一十九篇第一�
   assert.ok(hits.length&&hits.every(hit=>!hit.bookOnly),input);
 }
 assert.deepEqual(keys('诗篇第一百一十九篇第一百零五节'),['PSA.119:105-105']);
+const match=(s,ref)=>parser.anchorMatcher(s)(ref);
+assert.equal(parser.anchorMatcher('认真'),null);
+assert.ok(match('哥林多1书',['1CO',13,4,7]));
+assert.ok(!match('哥林多1书1:1',['1CO',13,4,7]));
+assert.ok(!match('诗篇第二十三篇',['PSA',1]));
+assert.ok(match('诗篇第二十三篇',['PSA',23,2,4]));
+assert.ok(match('诗篇第二十三篇',['PSA',23]));
+assert.ok(!match('诗23:1',['PSA',23]));
+assert.ok(match('创2:1',['GEN',1,31,2,3]));
+assert.ok(match('创1-2',['GEN',2,2,3]));
+assert.ok(!match('创2:4',['GEN',1,31,2,3]));
 const finder=value=>parser.finder(value,{pasted:true}).map(({anchors:[ref],partial,chapterEnd})=>[key(ref),!!partial,chapterEnd??null]);
 for(const [input,expected] of [
   ['创世纪',['GEN.1:1-1']],['历代智',['1CH.1:1-1','2CH.1:1-1']],['历代智上3:2',['1CH.3:2-2']],

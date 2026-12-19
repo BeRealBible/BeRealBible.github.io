@@ -13,14 +13,7 @@
     const raw=value.normalize('NFKC').trim();
     if(!raw)return [];
     function part(text){
-      const key=compact(text),hits=text.length>40?[]:parser.finder(text);
-      if(!hits.length)return {key};
-      const refs=hits.flatMap(hit=>hit.span?[hit.span]:hit.chapter?[hit.chapter]:hit.anchors);
-      const codes=new Set(refs.map(ref=>ref.code));
-      if(hits.every(hit=>hit.bookOnly))return {key,at:r=>codes.has(r[0])};
-      const targets=refs.flatMap(parser.segments);
-      return {key,at:r=>codes.has(r[0])&&parser.segments(window.V25NoteRefs.decode(r)).some(a=>
-        targets.some(b=>a.code===b.code&&a.ch===b.ch&&(b.lo==null||a.lo!=null&&a.lo<=b.hi&&a.hi>=b.lo)))};
+      return {key:compact(text),at:parser.anchorMatcher(text)};
     }
     const tokens=raw.split(/\s+/u);
     if(tokens.length===1)return [part(raw)];
@@ -60,7 +53,7 @@
     if(!more)return;
     const entry=document.createElement('button'),dialog=document.createElement('dialog');
     entry.innerHTML=icon('M5 3h13a1 1 0 0 1 1 1v16H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1M4 18c0-1 .8-2 2-2h13M8 7h7m-7 4h4')+'我的笔记<span aria-hidden="true">›</span>';
-    entry.setAttribute('aria-controls','note-library');more.append(entry);
+    entry.setAttribute('aria-controls','note-library');more.insertBefore(entry,more.querySelector('[data-settings]'));
     dialog.id='note-library';dialog.setAttribute('aria-label','我的笔记');
     dialog.innerHTML=[
       '<div class="nl-frame"><section class="nl-index">',
@@ -138,6 +131,30 @@
     let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false;
     let full=false,total=0,offset=0,sequence=[];
     let refreshFrame,toastTimer,failed=false,listTop=0,returnId=null,swipe,login=false;
+    // Only a host offering the cross-library menu supplies showFor. Move one
+    // trigger between list and detail; the viewer hides its group in edit mode.
+    let switcher;
+    if(typeof more.showFor==='function'){
+      switcher=document.createElement('button');switcher.type='button';switcher.dataset.more='';
+      switcher.setAttribute('aria-controls',more.id);switcher.setAttribute('aria-haspopup','dialog');
+      switcher.setAttribute('aria-label','更多');switcher.title='更多';
+      switcher.innerHTML=icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'<span>更多</span>';
+      switcher.onclick=()=>{
+        if(!dialog.open||editing||profile!==scope()||more.open||dialog.querySelector('dialog[open],.compare-slip'))return;
+        if(filters.open)return filters.close();
+        if(current){
+          const state=model.status(current);
+          if(state.removing||model.local&&(state.pending||state.warn)||state.pending&&state.warn)return notice(state.text);
+        }
+        query.blur();more.showFor(switcher);
+      };
+      placeSwitcher();
+    }
+    function placeSwitcher(view){
+      if(!switcher)return;
+      switcher.classList.toggle('study-notes__icon',!!view);
+      (view?view.querySelector('.study-notes__view-actions'):$('.nl-actions')).append(switcher);
+    }
     // This marker is a device preference, never a synthetic edit or a cloud field.
     const keyFor=id=>'paper:v25:favorite-note:1:'+encodeURIComponent(profile||'guest')+':'+encodeURIComponent(id);
     const onlyStars=()=>starred.getAttribute('aria-pressed')==='true';
@@ -430,6 +447,7 @@
     function disposePage(){
       swipe=null;
       if(!page)return;
+      placeSwitcher();
       reflow.disconnect();closeCitation(page);detail?.dispose();page.remove();page=detail=null;
     }
     function locateList(id){
@@ -524,6 +542,7 @@
           progress();handoff?.changed();
         },
         preview:(reference,options)=>openCitation(reference,{...options,portal:dialog,leaveLibrary})});
+      placeSwitcher(page);
       restoredTop=null;readingWidth=innerWidth;reflow.observe(page);
       const view=page.querySelector('.study-notes__view');if(view)reflow.observe(view);
       page.addEventListener('scroll',e=>{

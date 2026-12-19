@@ -65,6 +65,14 @@ function device(server,scope=A,rows,disk=storage()) {
   d.api.connect(()=>true);d.api.bind(acct.memoryExchange);
   return d;
 }
+test('only a visible card deck requests fast sync, not a shared highlight view',async()=>{
+  const d=device(cloud());
+  for(const [open,ink,delay] of [[false,false,30000],[true,false,5000],[true,true,30000]]){
+    d.win.document.getElementById=id=>id==='memory-deck'?{open,hasAttribute:name=>ink&&name==='data-highlights'}:null;
+    await synced(d);
+    assert.deepEqual([...d.timers.values()].map(t=>t.ms),[delay]);
+  }
+});
 function holdNext(d) {
   // Server has applied the request; only the response is delayed.
   const ready=Promise.withResolvers(), gate=Promise.withResolvers();

@@ -68,6 +68,8 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 .nl-actions button+button::before{position:absolute;left:0;width:1px;height:16px;background:var(--nl-line);content:""}
 .nl-actions button[aria-expanded=true]{color:var(--nl-red)}
 .nl-actions svg{width:19px;height:19px}
+.nl-actions:has([data-more]) button{flex:1 1 auto;gap:6px;white-space:nowrap}
+.nl-frame [data-more] svg{stroke-width:3.3}
 .nl-index .nl-menu{width:min(288px,100% - 12px);display:grid;grid-template-columns:1fr 1fr;gap:4px;
   font:14px/1.4 var(--ui,sans-serif);padding:9px;max-height:calc(100% - 12px);overflow:auto;overscroll-behavior:contain}
 .nl-index .nl-menu button{min-height:41px;color:#60452e;border-radius:6px}
@@ -120,6 +122,10 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 .nl-page .study-notes__toolbar{justify-content:flex-start;padding:6px max(2px,calc(var(--nl-pad) - 13px))}
 .nl-page .study-notes__toolbar h2{font:600 17px/1.4 var(--nl-serif);margin-right:auto;outline:none}
 .nl-page .study-notes__toolbar .study-notes__icon{width:44px;height:44px}
+.nl-page .study-notes__toolbar:has([data-more]) h2{white-space:nowrap}
+.nl-page .study-notes__view-actions:has([data-more]){min-width:0}
+.nl-page .study-notes__toolbar:has([data-more]) .study-notes__icon{flex-shrink:1}
+.nl-page .study-notes__view-actions [data-more] span{display:none}
 .nl-page .study-notes__toolbar:has(.study-notes__kinds:not([hidden])){padding-block:0}
 .nl-page .study-notes__kinds:not([hidden]) + h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .nl-page .study-notes__view,.nl-page .study-notes__editor{

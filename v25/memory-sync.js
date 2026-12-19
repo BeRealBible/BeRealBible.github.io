@@ -134,7 +134,8 @@
     flight=work.finally(()=>{
       if(epoch!==generation)return;
       flight=null;
-      schedule(win.document.getElementById('memory-deck')?.open?5000:30000);
+      const dialog=win.document.getElementById('memory-deck');
+      schedule(dialog?.open&&!dialog.hasAttribute('data-highlights')?5000:30000);
     });
     return flight;
   }
