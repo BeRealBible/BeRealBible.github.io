@@ -279,18 +279,23 @@
           // Paint it under the closed cover instead of revealing a cold
           // layer on the first moving frame.
           if(!left||g.q===1)return on;
-          if(!g.q)return off;
-          return projected(g.A,g.pt(g.A,W,0),-1);
+          // Keep the inside face edge-on under the board rather than
+          // waking a full sheet and its leather shadow at the crest.
+          if(g.A.a>=0)return {transform:wall(0,0,W,0),opacity:1};
+          return {transform:wall(-g.A.a,-g.A.b,...g.pt(g.A,W,0)),opacity:1};
         });
         live(left?'.v25-front-binding':'#reference-cover','binding-'+side,g=>{
           if(g.q===1)return on;
-          if(!left)return {transform:wall((W+g.rw+7)/(W+g.re+7),0,0,0),opacity:g.q>0?1:0};
+          // The opaque front already hides this board. Raster its leather
+          // and shadow while closed, not on the first moving frame.
+          if(!left)return {transform:wall((W+g.rw+7)/(W+g.re+7),0,0,0),opacity:1};
           // Before the paper faces the reader it is covered by the leather
           // above it. Its underside begins to show past the vertical.
           // Hidden edges must still have the right transform: interpolating
           // from "none" (a full-width board) ghosts its outline at the crest.
+          if(g.A.a>=0)return {transform:wall(0,0,W+g.le+7,0),opacity:1};
           const outerX=W+Math.min(0,g.A.a)*(W+7)-g.lw,outerY=g.A.b*(W+7);
-          return {transform:wall((W-outerX)/(W+g.le+7),-outerY/(W+g.le+7),outerX+g.le+7,outerY),opacity:g.A.a<0?1:0};
+          return {transform:wall((W-outerX)/(W+g.le+7),-outerY/(W+g.le+7),outerX+g.le+7,outerY),opacity:1};
         });
         // The real lower edge extends under the tabs, even with the
         // index hidden. Keep that sliver inside the closed board too.
@@ -373,8 +378,8 @@
     const eq=(a,b)=>a.transform===b.transform&&a.opacity===b.opacity&&a.clipPath===b.clipPath;
     const thin=list=>list.filter((k,i)=>!i||i===list.length-1||!eq(k,list[i-1])||!eq(k,list[i+1]));
     let bookTrack=null,livePose={...pose};
-    function animation(el,frames,name,duration=T.end,fill='both'){
-      const a=el.animate(frames,{duration,fill,easing:'linear'});a.id='v25-foreedge-'+name;
+    function animation(el,frames,name,duration=T.end){
+      const a=el.animate(frames,{duration,fill:'both',easing:'linear'});a.id='v25-foreedge-'+name;
       a.pause();a.currentTime=offset;tracks.push(a);
       if(epoch!==null){a.play();a.startTime=epoch;}
       return a;
@@ -443,13 +448,13 @@
         // The tiny cut sprites have the very same clock as the heavy book
         // and share geometry samples. Only the carrier's motion is animated.
         const tags=node.tag.startsWith('cut-');
-        // The flat page IS the landing pose. Retire its local transform
-        // automatically before the push-in, not from a JS finish handler.
-        const span=isJump?T.end:T.flat;
-        const k=thin(states.filter((g,i)=>g.ms<=span&&(!tags||i%2===0||g.ms%32!==0||i===states.length-1))
-          .map(g=>({offset:g.ms/span,...node.get(g)})));
+        // Hold the flat pose through focus. Retiring the local layers
+        // at contact makes older WebViews merge and repaint the paper
+        // just as the camera starts moving, sometimes losing a tile.
+        const k=thin(states.filter((g,i)=>!tags||i%2===0||g.ms%32!==0||i===states.length-1)
+          .map(g=>({offset:g.ms/T.end,...node.get(g)})));
         if(node.track)node.track.effect.setKeyframes(k);
-        else node.track=animation(node.el,k,node.tag,span,isJump?'both':'backwards');
+        else node.track=animation(node.el,k,node.tag);
       }
       syncBook();
     }
@@ -492,6 +497,29 @@
       // native paused effects to be committed and the real reader to be
       // ready, not for an arbitrary 'one-second' cover timeout.
       const submitted=()=>{if(active)arm=wnd.requestAnimationFrame(()=>{if(active)arm=wnd.requestAnimationFrame(launch);});};
+      // A paused effect is not necessarily rasterised in Android WebView.
+      // Let the real group enter the compositor in the still, closed part
+      // of the shot. Wait for presentation cadence, never seek or replay.
+      // At 1/40 speed, a whole second of tile preparation consumes only
+      // 25 ms of the initial 100 ms without motion. No delay during focus.
+      const warm=()=>{
+        const since=wnd.performance.now();
+        for(const a of tracks){a.playbackRate=.025;a.play();}
+        let last=0,steady=0;
+        function sample(now){
+          if(!active)return;
+          // Three frames at >= ~20 fps; a slow GPU cannot hold us forever.
+          steady=last&&now-last<=52?steady+1:0;last=now;
+          if(now-since<1000&&(steady<3||now-since<90)){
+            arm=wnd.requestAnimationFrame(sample);return;
+          }
+          try{for(const a of tracks)a.updatePlaybackRate(1);}catch{finish();}
+        }
+        timeout=wnd.setTimeout(finish,T.end+2400);
+        Promise.all(tracks.map(a=>a.ready)).then(()=>{
+          if(active)arm=wnd.requestAnimationFrame(sample);
+        },()=>{if(active)finish();});
+      };
       const armReady=()=>{
         if(!active)return;const r=doc.documentElement.dataset.ruleLayout;
         if(!isJump&&r==='unavailable'){cancel();return;}
@@ -500,6 +528,7 @@
           return;
         }
         layoutWatch?.disconnect();layoutWatch=null;
+        if(!isJump&&wnd.PAPER_ANDROID===true&&tracks.every(a=>typeof a.updatePlaybackRate==='function')){warm();return;}
         Promise.all(tracks.map(a=>a.ready)).then(submitted,()=>{if(active)finish();});
       };
       armReady();
