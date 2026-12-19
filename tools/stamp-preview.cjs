@@ -10,7 +10,7 @@ for(const name of process.argv.includes('--index-only')?['index.html']:['index.h
     const hash=crypto.createHash('sha256').update(payload).digest('hex').slice(0,12);return pre+asset+'?v=index-25&h='+hash+'"';
   });
   if(name==='index.html'&&original.includes('id="study-qa"')){
-    const data=fs.readFileSync(path.join(dir,'data/study-qa.json'));
+    const data=fs.readFileSync(path.join(dir,'data/study-qa.json'),'utf8').replace(/\r\n/g,'\n');
     const hash=crypto.createHash('sha256').update(data).digest('hex').slice(0,12);
     stamped=stamped.replace(/(id="study-qa"[^>]*?data-revision=")[^"]+"/,(_,prefix)=>prefix+hash+'"');
     if(original.includes('id="study-qa-availability"')){
