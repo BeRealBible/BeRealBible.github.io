@@ -52,7 +52,7 @@
 
     let refs=[],shown='',editing=null,restore=null,pasted=false,composing=false,idle=0,entered=false,
       matches=[],rendered=[],listed=0,browseTarget=null,browseRange=null,browseAt=null,
-      addressChoice=null,addressCursor=-1,picks=[],guide=null;
+      addressChoice=null,picks=[],guide=null;
     const toggle=(items,ref)=>parser.togglePick(items,ref,{crossChapter:spansEnabled});
     const selected=(items,ref)=>items.some(item=>covers(item,ref));
     const browseStream=win.V25AddressStream.create({viewport:results,renderVerse:rowOption,renderChapter:chapterOption,onExtend:decorateResults});
@@ -66,7 +66,7 @@
     }
     function clearResults(){
       matches=[];rendered=[];listed=0;browseTarget=null;browseRange=null;browseAt=null;
-      addressChoice=null;addressCursor=-1;addressBack.hidden=true;browseStream.clear();special.replaceChildren();
+      addressChoice=null;keys.reset();addressBack.hidden=true;browseStream.clear();special.replaceChildren();
       results.replaceChildren();results.removeAttribute('data-browse');results.scrollTop=0;more.hidden=true;status.textContent='';
     }
     function clearIdle(){win.clearTimeout(idle);idle=0;}
@@ -207,7 +207,8 @@
       if(win.matchMedia('(pointer:coarse)').matches)plus.focus({preventScroll:true});
       else input.focus({preventScroll:true});
     }
-    cancel.onclick=()=>cancelPicks(true);
+    const unstage=()=>cancelPicks(true);
+    cancel.onclick=unstage;
     done.onclick=()=>insert(picks);
     const parsed=()=>parser.parse(input.value,{pasted});
     const suggested=()=>parser.finder(input.value,{pasted,editing:!!editing});
@@ -314,19 +315,12 @@
       if(!results.children[i])appendResults();
       results.children[i]?.focus();
     };
-    results.addEventListener('mousedown',e=>{
-      if(doc.activeElement===input&&e.target.closest('.study-notes__address-candidate'))e.preventDefault();
-    });
-    results.addEventListener('keydown',e=>{
-      const button=e.target.closest('.study-notes__address-candidate');
-      if(!button||!['ArrowUp','ArrowDown'].includes(e.key))return;
-      e.preventDefault();
-      const n=listed,i=(+button.dataset.i+(e.key==='ArrowUp'?-1:1)+n)%n;
-      results.children[i]?.focus();
+    const keys=win.V25AddressStream.bindInput({
+      input,list:results,status,composing:()=>composing,heading,more:appendResults,
+      candidates:()=>picks.length||browseStream.active?[]:matches,
+      choose:chooseAddress,enter
     });
     function enter(){
-      if(picks.length||!input.value.trim())return;
-      if(addressCursor>=0&&!browseStream.active){chooseAddress(addressCursor);return;}
       if(!editing){
         if(matches.some(result=>result.addressInput)){if(browseStream.active)focusContext();return;}
         search();return;
@@ -343,7 +337,7 @@
       if(input.value||e.isComposing){entered=true;clearIdle();}
       if(e.isComposing||composing||picks.length)return;
       if(['insertLineBreak','insertParagraph'].includes(e.inputType)){
-        input.value=input.value.replace(/\r?\n$/u,'');enter();return;
+        input.value=input.value.replace(/\r?\n$/u,'');keys.submit(e);return;
       }
       message();if(!input.value.trim())pasted=false;
       run();
@@ -353,23 +347,8 @@
       composing=false;if(input.value){entered=true;clearIdle();}else armIdle();message();
       run();
     });
-    const submit=e=>{if(e.isComposing||composing||e.keyCode===229)return;e.preventDefault();if(!e.repeat)enter();};
-    input.addEventListener('keydown',e=>{
-      if(e.isComposing||composing||e.keyCode===229)return;
-      if(e.key==='Enter'){if(e.shiftKey)e.preventDefault();else submit(e);return;}
-      if(picks.length||browseStream.active||!matches.length||!['ArrowUp','ArrowDown'].includes(e.key))return;
-      e.preventDefault();
-      const n=matches.length;
-      addressCursor=e.key==='ArrowDown'?(addressCursor+1)%n:(addressCursor<=0?n-1:addressCursor-1);
-      if(addressCursor>=listed)appendResults();
-      const b=results.children[addressCursor];
-      for(const [i,el] of [...results.children].entries())el.toggleAttribute('data-address-active',i===addressCursor);
-      status.textContent=n+' 个候选地址 · '+heading(matches[addressCursor]);
-      if(b.offsetTop<results.scrollTop||b.offsetTop+b.offsetHeight>results.scrollTop+results.clientHeight)results.scrollTop=b.offsetTop;
-    });
-    input.addEventListener('beforeinput',e=>{if(['insertLineBreak','insertParagraph'].includes(e.inputType))submit(e);});
-    chooser.addEventListener('keydown',e=>{
-      if(e.key!=='Escape'||e.isComposing||composing)return;
+    if(!win.V25OverlayBack)chooser.addEventListener('keydown',e=>{
+      if(e.key!=='Escape'||keys.ime(e))return;
       e.preventDefault();e.stopPropagation();
       if(picks.length)cancelPicks(true);else close(true);
     });
@@ -407,6 +386,9 @@
     const detachBack=win.V25OverlayBack?.register(chooser,{layer:47,
       active:()=>!chooser.hidden&&chooser.getClientRects().length>0,
       dismiss:()=>close(true)});
-    return {root,setRefs,reset,dispose(){reset();detachBack?.();},suspend(){closeSearch(root);closePreview(root);}};
+    // The visible confirmation strip is one Back step above the query.
+    // Its hidden state also reserves/releases the browser history guard.
+    const detachPicks=win.V25OverlayBack?.register(actions,{parent:chooser,layer:1,dismiss:unstage});
+    return {root,setRefs,reset,dispose(){reset();detachPicks?.();detachBack?.();},suspend(){closeSearch(root);closePreview(root);}};
   };
 })(window);

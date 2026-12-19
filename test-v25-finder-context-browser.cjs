@@ -63,6 +63,17 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.ok(!await force.isVisible()&&!await scopes.isVisible());
         await input.fill('创316');
         assert.deepEqual(await candidate.allTextContents(),['创世记 3:16','创世记 31:6']);
+        for(const options of [{isComposing:true},{keyCode:229}]){
+          assert.ok(await input.evaluate((el,options)=>el.dispatchEvent(new KeyboardEvent('keydown',
+            {key:'Enter',bubbles:true,cancelable:true,...options})),options),'Enter belongs to the IME');
+        }
+        await input.press('ArrowUp');
+        assert.ok(await finder.locator('.vf-address-candidate').last().evaluate(el=>el.hasAttribute('data-address-active')));
+        await input.press('Shift+Enter');
+        assert.equal(await candidate.count(),2,'Shift+Enter must not implicitly submit the form');
+        await finder.locator('.vf-address-candidate').last().press('ArrowDown');
+        assert.ok(await finder.locator('.vf-address-candidate').first().evaluate(el=>el===document.activeElement));
+        await input.fill('');await input.fill('创316');
         const guess=finder.getByRole('button',{name:'定位到 创世记 31:6',exact:true});
         if(touch){
           assert.ok(await guess.evaluate(el=>{

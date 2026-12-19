@@ -70,5 +70,58 @@
     return {get active(){return !!stream;},start,layout,snapshot,restore,element,
       clear(){if(stream)host.replaceChildren();stream=null;last=null;request=null;}};
   }
-  root.V25AddressStream={create};
+  // Both inputs keep the caret while the reader browses suggestions. Enter
+  // can accept a highlighted address; only the caller decides what an Enter
+  // without a choice means (read, search, stage or replace).
+  function bindInput({input,form,list,viewport=list,status,composing,candidates,heading,more,choose,enter}){
+    let cursor=-1;
+    const ime=e=>composing()||e.isComposing||e.keyCode===229;
+    const step=e=>e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0;
+    function submit(e){
+      // Never navigate via the enclosing HTML form, but do not consume the
+      // IME's own keydown while it is committing a character.
+      if(ime(e)){
+        if(e.type==='submit')e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      if(e.repeat||e.shiftKey||input.readOnly||!input.value.trim())return;
+      if(cursor>=0&&candidates()[cursor])choose(cursor);
+      else enter();
+    }
+    form?.addEventListener('submit',submit);
+    input.addEventListener('beforeinput',e=>{
+      if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')submit(e);
+    });
+    input.addEventListener('keydown',e=>{
+      if(e.key==='Enter')return submit(e);
+      const delta=step(e);
+      if(!delta||ime(e))return;
+      const rows=candidates(),n=rows.length;
+      if(!n)return;
+      e.preventDefault();
+      cursor=delta>0?(cursor+1)%n:(cursor<=0?n-1:cursor-1);
+      while(cursor>=list.children.length&&more){
+        const before=list.children.length;more();
+        if(list.children.length===before)break;
+      }
+      const button=list.children[cursor];if(!button)return;
+      for(const [i,el] of [...list.children].entries())el.toggleAttribute('data-address-active',i===cursor);
+      status.textContent=n+' 个候选地址 · '+heading(rows[cursor]);
+      if(button.offsetTop<viewport.scrollTop||button.offsetTop+button.offsetHeight>viewport.scrollTop+viewport.clientHeight)
+        viewport.scrollTop=button.offsetTop;
+    });
+    list.addEventListener('mousedown',e=>{
+      if(input.ownerDocument.activeElement===input&&candidates().length&&e.target.closest('button[data-i]'))e.preventDefault();
+    });
+    list.addEventListener('keydown',e=>{
+      const delta=step(e),button=e.target.closest('button[data-i]');
+      if(!button||!delta||ime(e)||!candidates().length)return;
+      e.preventDefault();
+      const n=list.children.length;
+      list.children[(+button.dataset.i+delta+n)%n].focus();
+    });
+    return {ime,submit,reset(){cursor=-1;}};
+  }
+  root.V25AddressStream={create,bindInput};
 })(window);

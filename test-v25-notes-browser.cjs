@@ -145,9 +145,69 @@ async function visit(browser,width,holdNotes,ref='2SA.3:1'){
   return {ctx,page,select,login,swipe,err,qaRequests,dialog:page.locator('.compare-slip[data-kind=study]:not([hidden])')};
 }
 async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Promise(r=>setTimeout(r,30));}assert.ok(cond(),'timed out waiting for request');}
+// A short, fully intercepted run: no clipboard reads, native writes or real accounts.
+async function checkAddressInput(browser){
+  assert.ok(!liveAssets&&enableLinks);
+  for(const method of ['Escape','history','reader']){
+    const touch=method!=='Escape';
+    const {page,ctx,dialog,select,login,err}=await visit(browser,touch?390:1280,null,'2SA.4:1');
+    try{
+      const activate=el=>touch?el.tap():el.click();
+      const bar=await select('4:1');
+      await activate(bar.getByRole('button',{name:'写笔记'}));await login('a');
+      const field=dialog.getByRole('textbox',{name:'笔记正文'});
+      await field.waitFor();
+      const button=name=>dialog.getByRole('button',{name,exact:true});
+      await activate(button('添加关联经文'));
+      const query=dialog.getByRole('textbox',{name:'经文关键词或地址'});
+      await query.fill('创316');await query.press('Enter');
+      const options=dialog.locator('.study-notes__address-candidate');
+      assert.equal(await options.count(),2,'Enter must not assume which chapter');
+      await options.first().press('ArrowUp');
+      assert.ok(await options.last().evaluate(el=>el===document.activeElement),'candidate buttons wrap');
+      await query.focus();await query.press('ArrowUp');await query.press('Shift+Enter');
+      assert.equal(await options.count(),2);assert.equal(await query.inputValue(),'创316');
+      if(touch){
+        assert.equal(await query.evaluate(el=>el.dispatchEvent(new InputEvent('beforeinput',
+          {inputType:'insertLineBreak',bubbles:true,cancelable:true}))),false);
+      }else await query.press('Enter');
+      const verse=button('选择：创世记 31:6');
+      await verse.waitFor();
+      const results=dialog.getByRole('region',{name:'可选经文'}),top=()=>results.evaluate(el=>el.scrollTop);
+      const original=await top();
+      await activate(verse);
+      assert.ok(!await query.isEditable()&&await button('取消预选').isVisible());
+      const back=async()=>{
+        if(method==='Escape')return page.keyboard.press('Escape');
+        if(method==='history')return page.goBack();
+        assert.ok(await page.evaluate(()=>V25OverlayBack.back()));
+      };
+      await back();
+      assert.ok(await query.isVisible(),'first Back cancels the staged verses, not the query');
+      assert.ok(await query.isEditable());assert.equal(await query.inputValue(),'创316');
+      assert.ok(await verse.isVisible()&&await button('返回候选').isVisible());
+      assert.ok(Math.abs(await top()-original)<=3,'restore the original reading position');
+      assert.ok(await query.evaluate(el=>el.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'Escape',keyCode:229,bubbles:true,cancelable:true}))), 'IME Escape stays with the keyboard');
+      await back();
+      assert.ok(!await query.isVisible()&&await field.isVisible(),'second Back closes only the lookup');
+      // The same keys in the pencil input must still reject an ambiguous
+      // address and accept exactly one explicit replacement in this draft.
+      await activate(button('修改关联：撒母耳记下 4:1'));
+      const pencil=dialog.getByRole('textbox',{name:'修改关联经文'});
+      await pencil.fill('创316');await pencil.press('Enter');
+      assert.ok(await pencil.isVisible()&&await button('查看关联经文：撒母耳记下 4:1').isVisible());
+      await pencil.fill('创3:16');await pencil.press('Enter');
+      assert.ok(!await pencil.isVisible()&&await button('查看关联经文：创世记 3:16').isVisible());
+      assert.deepEqual(writes,[]);assert.deepEqual(err,[]);
+      console.log('PASS '+method+': staged verses → original query → note, no writes');
+    }finally{await ctx.close();}
+  }
+}
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BROWSER_EXE,headless:true});
   try{
+    if(process.argv.includes('--address-input'))return await checkAddressInput(browser);
     const desk=await visit(browser,1280),bar=await desk.select('4:1');
     const count=(reader,ch,kind)=>reader.page.locator(`#stage [data-chapter-total="2SA.${ch}"] [data-chapter-count="${kind}"]`).first();
     const questions=await chapterQuestions(desk,'2SA',4);

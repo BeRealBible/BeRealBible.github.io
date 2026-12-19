@@ -63,7 +63,7 @@
     const {create,lookupLabel}=root.V25NoteRefs;
     const addresses=create({...citationLinks,scripture});
     let mode='off',start=null,lookup,results=[],seen=new Set(),current=-1,anchor=null,q='',queryKind='locate',saveTimer,geom='',wide=false;
-    let located=null,addressChoice=null,addressCursor=-1;
+    let located=null,addressChoice=null;
     let scope='all',trails={},note=null,passagePick=null;
     const contextStream=root.V25AddressStream.create({viewport:scroll,host:passage,renderVerse:verseRow});
     const scopes=$('vf-scopes');
@@ -256,7 +256,7 @@
       tuck();
     }});
     document.addEventListener('keydown',e=>{
-      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){e.preventDefault();open(true);}
+      if((e.ctrlKey||e.metaKey)&&!keys.ime(e)&&e.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){e.preventDefault();open(true);}
     });
     scroll.addEventListener('scroll',()=>{
       if(panel.hidden)return;
@@ -398,7 +398,7 @@
     }
     const isAddressList=()=>queryKind==='locate'&&results.length>0&&!located;
     function renderAddresses(){
-      contextStream.clear();list.replaceChildren();scroll.scrollTop=0;
+      keys.reset();contextStream.clear();list.replaceChildren();scroll.scrollTop=0;
       located=queryKind==='locate'?(results[addressChoice]??(results.length===1&&!results[0].partial?results[0]:null)):null;
       passage.hidden=!located;list.hidden=!!located;
       addressBack.hidden=addressChoice==null;
@@ -411,7 +411,7 @@
     }
     function chooseAddress(i){
       if(!isAddressList()||!results[i])return;
-      addressChoice=i;addressCursor=-1;passagePick=null;anchor=null;
+      addressChoice=i;passagePick=null;anchor=null;
       input.blur();renderAddresses();layout();landOnResult();persist();
     }
     addressBack.onclick=()=>{
@@ -438,7 +438,7 @@
       syncActions();
       const next=input.value.trim();
       if(next===q&&queryKind===nextKind&&!force)return;
-      if(q!==next||queryKind!==nextKind)trails={};q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;addressCursor=-1;
+      if(q!==next||queryKind!==nextKind)trails={};q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;
       results=q?(queryKind==='keyword'?find(q,scope,{keywordsOnly:true}):locate(q)):[];
       scopeUI();renderAddresses();
       syncAssist();
@@ -448,17 +448,6 @@
     const locateInput=()=>{closeGroups();refresh(false,'locate');};
     // Keep the editing focus when a pointer uses the in-field clear button.
     clear.onmousedown=e=>{if(document.activeElement===input)e.preventDefault();};
-    list.addEventListener('mousedown',e=>{
-      if(document.activeElement===input&&e.target.closest('.vf-address-candidate'))e.preventDefault();
-    });
-    list.addEventListener('keydown',e=>{
-      if(!isAddressList()||!['ArrowUp','ArrowDown'].includes(e.key))return;
-      const i=Number(e.target.closest('.vf-address-candidate')?.dataset.i);
-      if(!Number.isInteger(i))return;
-      const n=list.children.length;
-      e.preventDefault();
-      list.children[(i+(e.key==='ArrowUp'?-1:1)+n)%n].focus();
-    });
     clear.onclick=()=>{
       if(note)return;
       input.value='';locateInput();input.focus({preventScroll:true});
@@ -473,28 +462,17 @@
     }
     // An explicit keyword search bypasses both a resolved address and a highlighted candidate.
     forceKeyword.onclick=searchKeywords;
-    function submit(e){
-      e.preventDefault();if(composing||e.isComposing||e.keyCode===229||e.repeat||!input.value.trim())return;
-      if(isAddressList()&&addressCursor>=0){chooseAddress(addressCursor);return;}
-      if(queryKind==='locate'&&results.some(r=>r.addressInput)){
-        if(located){input.blur();landOnResult();}
-        return;
+    const keys=root.V25AddressStream.bindInput({
+      input,form:$('vf-form'),list,viewport:scroll,status,composing:()=>composing,
+      candidates:()=>isAddressList()?results:[],heading:r=>r.heading,more:append,choose:chooseAddress,
+      enter(){
+        if(queryKind==='locate'&&results.some(r=>r.addressInput)){
+          if(located){input.blur();landOnResult();}
+          return;
+        }
+        searchKeywords();
       }
-      searchKeywords();
-    }
-    input.addEventListener('keydown',e=>{
-      if(e.key==='Enter'&&!e.shiftKey){submit(e);return;}
-      if(composing||e.isComposing||e.keyCode===229||!isAddressList()||!['ArrowUp','ArrowDown'].includes(e.key))return;
-      e.preventDefault();
-      const n=results.length;
-      addressCursor=e.key==='ArrowDown'?(addressCursor+1)%n:(addressCursor<=0?n-1:addressCursor-1);
-      for(const [i,b] of [...list.children].entries())b.toggleAttribute('data-address-active',i===addressCursor);
-      const b=list.children[addressCursor];
-      status.textContent=results.length+' 个候选地址 · '+results[addressCursor].heading;
-      if(b.offsetTop<scroll.scrollTop||b.offsetTop+b.offsetHeight>scroll.scrollTop+scroll.clientHeight)scroll.scrollTop=b.offsetTop;
     });
-    input.addEventListener('beforeinput',e=>{if(['insertLineBreak','insertParagraph'].includes(e.inputType)&&!composing&&!e.isComposing)submit(e);});
-    $('vf-form').onsubmit=submit;
     more.onclick=()=>{append();persist();};
     // Browsing is intentional even if a previous result is still marked.
     panel.addEventListener('pointerdown',()=>{if(mode==='read')setMode('browse');});
