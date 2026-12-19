@@ -40,12 +40,32 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         const main=await pose(),address='创世记 5:15';
         const candidatePreview=page.getByRole('complementary',{name:'搜索结果经文浮窗'}),
           candidate=finder.locator('#vf-list button strong'),addressBack=finder.getByRole('button',{name:'返回候选'});
-        const force=finder.getByRole('button',{name:'按关键词搜索',exact:true});
-        assert.ok(!await force.isVisible());
-        await input.fill('   ');assert.ok(!await force.isVisible());
-        for(const typed of ['萨摩尔','约翰','约翰福音 3:16','创316']){
+        const force=finder.getByRole('button',{name:'按关键词搜索',exact:true}),
+          locate=finder.locator('#vf-locate'),modes=finder.locator('#vf-mode'),original=await input.elementHandle();
+        const checkMode=async keywords=>{
+          assert.ok(await modes.isVisible(),'the two interpretations share one inline mode row');
+          assert.equal(await locate.getAttribute('aria-pressed'),String(!keywords));
+          assert.equal(await force.getAttribute('aria-pressed'),String(keywords));
+          assert.equal(await scopes.isVisible(),keywords);
+          assert.ok(await original.evaluate(el=>el===document.querySelector('#vf-input')&&el.isConnected),
+            'switching does not replace the original field');
+          assert.equal(await page.locator('#verse-finder:visible input:visible').count(),1);
+          assert.equal(await page.locator('dialog[open]').count(),0);
+        };
+        assert.ok(!await force.isVisible()&&!await modes.isVisible());
+        await input.fill('   ');assert.ok(!await force.isVisible()&&!await modes.isVisible());
+        for(const typed of ['约翰','约翰福音 3:16','创316','萨摩尔']){
           await input.fill(typed);
-          assert.ok(!await scopes.isVisible()&&await force.isVisible());
+          if(typed!=='萨摩尔')await checkMode(false);
+          if(typed==='约翰'){
+            await context.locator('[data-current][data-ref="1:1"]').waitFor();
+            await finder.locator('#vf-also').waitFor();
+            assert.equal(await finder.locator('#vf-also').textContent(),'149 节','literal name hits in the full edition');
+            await input.evaluate(el=>{
+              el.setSelectionRange(1,1);
+              el.addEventListener('blur',()=>el.dataset.blurred='yes',{once:true});
+            });
+          }
           if(typed==='约翰福音 3:16')assert.ok(await context.isVisible());
           if(typed==='创316'){
             await input.press('ArrowDown');
@@ -55,7 +75,42 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
           assert.equal(await input.inputValue(),typed);
           assert.ok(await scopes.isVisible()&&!await context.isVisible()&&!await candidatePreview.isVisible());
           assert.equal(await finder.locator('.vf-address-candidate').count(),0);
-          if(typed==='约翰')assert.equal(await finder.locator('#vf-list mark').first().textContent(),'约翰');
+          await checkMode(true);
+          if(typed==='约翰'){
+            assert.equal(await finder.locator('#vf-list mark').first().textContent(),'约翰');
+            await activate(locate);await checkMode(false);
+            assert.deepEqual(await original.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd,el.dataset.blurred]),
+              [true,1,1,undefined],'changing modes keeps the original caret without blur/refocus');
+            await activate(force);
+            await activate(scopes.locator('[data-scope=books]'));
+            const groups=finder.locator('#vf-groups'),hit=finder.locator('#vf-list button').nth(8);
+            await groups.waitFor();
+            if(touch)assert.ok(await original.evaluate(el=>el===document.activeElement&&!el.dataset.blurred),
+              'opening the inline book grid does not dismiss the phone keyboard');
+            const grid=await groups.boundingBox(),pane=await scroll.boundingBox();
+            assert.ok(pane&&pane.height>20&&grid.y+grid.height<=pane.y+1,
+              'filter expands inline; results remain visible rather than hidden or covered');
+            await activate(groups.locator('[data-group="四福音书"]'));
+            if(touch)assert.ok(await original.evaluate(el=>el===document.activeElement&&!el.dataset.blurred),
+              'filtering does not move the focused phone field');
+            const scoped=scopes.getByRole('button',{name:'四福音书',exact:true});
+            assert.ok(!await groups.isVisible()&&await scoped.isVisible());
+            await hit.scrollIntoViewIfNeeded();
+            const position=await scroll.evaluate(el=>el.scrollTop);
+            assert.ok(position>0);
+            await activate(locate);await checkMode(false);
+            await finder.locator('#vf-also').waitFor();
+            assert.equal(await finder.locator('#vf-also').textContent(),'119 节','the hint respects the chosen scope');
+            await activate(force);await checkMode(true);
+            assert.ok(await scoped.isVisible()&&Math.abs(await scroll.evaluate(el=>el.scrollTop)-position)<=3,
+              'switching back restores both the scope and the keyword reading position');
+            await activate(hit);await candidatePreview.waitFor();
+            await activate(candidatePreview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+            assert.equal(await input.inputValue(),typed);
+            assert.ok(await scoped.isVisible()&&Math.abs(await scroll.evaluate(el=>el.scrollTop)-position)<=3,
+              'preview returns to the same scoped hit');
+            await activate(scopes.getByRole('button',{name:'清除书卷筛选'}));
+          }
           if(typed==='约翰福音 3:16')assert.equal(await candidate.count(),0,'a coordinate is searched as text, not resolved');
           assert.deepEqual(await pose(),main);
         }
@@ -92,6 +147,13 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.equal(await input.inputValue(),'创316');
         assert.ok(!await candidatePreview.isVisible()&&!await scopes.isVisible());
         assert.equal(await chosen.getAttribute('data-current'),'');
+        const chosenY=await chosen.evaluate(el=>el.getBoundingClientRect().top);
+        await activate(force);await checkMode(true);
+        await activate(locate);await checkMode(false);
+        assert.equal(await input.inputValue(),'创316');
+        assert.equal(await chosen.getAttribute('data-current'),'');
+        assert.ok(await addressBack.isVisible()&&Math.abs(await chosen.evaluate(el=>el.getBoundingClientRect().top)-chosenY)<=3,
+          'a resolved ambiguity stays resolved at the original passage position');
         await activate(nearby);await candidatePreview.waitFor();
         await candidatePreview.locator('[data-verse-id="GEN.31:7"][data-cited]').waitFor();
         assert.deepEqual(await pose(),main,'neither address choice nor the inline verse changes the main book');
@@ -237,10 +299,9 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await input.focus();await enter();
         assert.ok(await context.isVisible()&&!await preview.isVisible()&&!await scopes.isVisible(),'Enter on a coordinate keeps the contextual reader without opening a window');
         await input.fill('创造');
-        assert.ok(!await scopes.isVisible()&&!await context.isVisible());
-        assert.equal(await finder.locator('#vf-list button').count(),0);
-        await enter();
-        await scopes.waitFor();
+        await scopes.waitFor();await checkMode(true);
+        assert.ok(!await context.isVisible()&&await input.evaluate(el=>el===document.activeElement),
+          'an unambiguous keyword updates in place without Enter or a focus transfer');
         assert.deepEqual(await scopes.getByRole('button').allTextContents(),['全部书卷']);
         await finder.locator('#vf-list button').first().waitFor();
         await activate(scopes.getByRole('button',{name:'全部书卷',exact:true}));
@@ -264,7 +325,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await activate(clear);
         assert.equal(await input.inputValue(),'');
         assert.ok(await input.evaluate(el=>el===document.activeElement),'clear keeps the input ready to type again');
-        assert.ok(await finder.isVisible()&&!await clear.isVisible()&&!await scopes.isVisible());
+        assert.ok(await finder.isVisible()&&!await clear.isVisible()&&!await scopes.isVisible()&&!await modes.isVisible());
         assert.equal(await hits.count(),0,'clear also removes keyword results');
         assert.deepEqual(await pose(),main);
         await input.fill('约翰福音 3:16');

@@ -47,7 +47,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           shot=async name=>{if(shots)await page.screenshot({path:path.join(shots,width+'-'+name+'.png')});};
         const guide=$('#paper-guide'),shelf=$('#reading-history'),settings=$('#study-settings'),
           finder=$('#verse-finder'),input=$('#vf-input'),scopes=$('#vf-scopes'),assist=$('#vf-assist'),
-          submit=finder.getByRole('button',{name:'搜关键词',exact:true}),widen=finder.getByRole('button',{name:'扩到全书',exact:true});
+          mode=$('#vf-mode'),widen=finder.getByRole('button',{name:'扩到全书',exact:true});
         const reveal=async()=>{await page.evaluate(()=>PaperImmersion.showChrome());await shelf.waitFor();};
         const next=guide.getByRole('button',{name:'下一步',exact:true});
         await guide.waitFor();await activate(next);
@@ -154,8 +154,19 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           assert.ok(!await books.isVisible());
           await input.evaluate(el=>{el.value='';el.dispatchEvent(new CompositionEvent('compositionend'));});
           await books.waitFor();
-          await input.fill('恩典');await input.evaluate(e=>e.setSelectionRange(1,1));
-          await finder.locator('#vf-assist-copy').tap();
+          await input.evaluate(el=>{
+            el.dispatchEvent(new CompositionEvent('compositionstart'));
+            el.value='恩典';el.dispatchEvent(new InputEvent('input',{isComposing:true,bubbles:true}));
+          });
+          // Hold the IME open longer than the ordinary keyword delay.
+          await page.waitForTimeout(550);
+          assert.ok(!await books.isVisible()&&!await scopes.isVisible()&&!await $('#vf-list button').count(),
+            'IME candidates are not submitted as search text');
+          await input.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{data:el.value,bubbles:true})));
+          await $('#vf-list mark').first().waitFor();
+          assert.equal(await $('#vf-list mark').first().textContent(),'恩典');
+          await input.evaluate(e=>e.setSelectionRange(1,1));
+          await finder.locator('#vf-status').tap();
           assert.deepEqual(await input.evaluate(e=>[e===document.activeElement,e.selectionStart,e.selectionEnd]),[true,1,1]);
           await page.touchscreen.tap(10,12);
           assert.ok(await finder.isVisible()&&!await input.evaluate(e=>e===document.activeElement),'paper tap dismisses only the keyboard');
@@ -173,7 +184,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
           await activate(finder.locator('#vf-clear'));await books.waitFor();
           assert.deepEqual(await finder.boundingBox(),box);
         }
-        assert.ok(!await submit.isVisible()&&!await scopes.isVisible());
+        assert.ok(!await mode.isVisible()&&!await scopes.isVisible());
         assert.equal(await finder.getAttribute('data-layout'),joined?'narrow':'wide');
         const field=await input.evaluate(el=>{
           const r=el.getBoundingClientRect();
@@ -212,35 +223,39 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         }
         if(shortTouch){
           await page.evaluate(()=>window.setTestKeyboard(180));
-          await input.fill('创造');await submit.waitFor();
+          await input.fill('创造');await scopes.waitFor();
           const inset=await input.evaluate(el=>{
             const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
             return {top:r.top,bottom:r.bottom,hit:document.elementFromPoint(x,y)===el};
           });
           assert.ok(inset.top>=0&&inset.bottom<=180&&inset.hit,JSON.stringify(inset));
-          await input.press('Enter');await finder.locator('#vf-list button').first().waitFor();
+          const first=finder.locator('#vf-list button').first();await first.waitFor();
+          assert.ok(await first.evaluate(el=>{
+            const row=el.getBoundingClientRect(),area=el.closest('#vf-scroll').getBoundingClientRect();
+            const y=Math.min(row.bottom,area.bottom,180)-6;
+            return y>row.top&&el.contains(document.elementFromPoint(row.x+row.width/2,y));
+          }),'the first keyword hit is reachable above the simulated keyboard');
           await page.evaluate(()=>window.setTestKeyboard(0));
         }
         await input.fill('约3:16');
         await finder.getByRole('button',{name:'打开经文：约翰福音 3:16',exact:true}).waitFor();
         assert.ok(!await assist.isVisible()&&!await scopes.isVisible(),'direct addresses still locate without searching');
         const force=finder.getByRole('button',{name:'按关键词搜索',exact:true});
-        assert.ok(await force.evaluate((el,phone)=>{
-          const r=el.getBoundingClientRect(),field=el.closest('.vf-field').getBoundingClientRect(),
-            clear=document.querySelector('#vf-clear').getBoundingClientRect();
-          return r.width>=(phone?40:22)&&r.left>=clear.right-1&&Math.abs(field.right-r.right)<2&&
-            el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-        },joined),'the magnifier has a separate hit area at the right edge');
+        assert.ok(await mode.evaluate((row,phone)=>{
+          const controls=['#vf-locate','#vf-force-keyword'].map(s=>row.querySelector(s));
+          const [a,b]=controls.map(el=>el.getBoundingClientRect());
+          return a.right<=b.left+1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<3&&controls.every(el=>{
+            const r=el.getBoundingClientRect();
+            return r.width>=(phone?40:22)&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+          });
+        },joined),'both modes have distinct hit areas in a single row');
         await shot('force-keyword');
         await activate(force);
         assert.ok(await scopes.isVisible()&&!await finder.locator('#vf-context').isVisible());
 
         await input.fill('创造');
-        await submit.waitFor();
-        assert.equal(await scopes.isVisible(),false,'typing alone never submits a keyword search');
-        await shot('finder-submit');
-        await activate(submit);
         await scopes.waitFor();
+        await shot('finder-keyword');
         const hit=finder.locator('#vf-list button').first(),status=$('#vf-status');
         await hit.waitFor();assert.ok(!await assist.isVisible());
         if(joined){

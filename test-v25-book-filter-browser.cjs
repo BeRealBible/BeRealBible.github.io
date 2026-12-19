@@ -99,8 +99,10 @@ async function seedGuest(page){
         await open();await press(target);await state(label);
       }
       async function dismiss(){
+        const editing=await page.evaluate(()=>document.activeElement.id==='vf-input');
         await back();await list.waitFor({state:'hidden'});
-        assert.ok(await opener.evaluate(el=>document.activeElement===el),'dismiss restores the invoking control');
+        if(editing)assert.ok(await $('#vf-input').evaluate(el=>document.activeElement===el),'dismiss preserves the phone caret');
+        else assert.ok(await opener.evaluate(el=>document.activeElement===el),'dismiss restores the invoking control');
       }
       async function reset(){
         await press(clear);await state();

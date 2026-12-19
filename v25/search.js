@@ -51,7 +51,20 @@
   root.mountVerseFinder=({navigate,interrupt,origin,restore,camera,scripture,citationLinks,windows,attachAccessory})=>{
     const $=id=>document.getElementById(id),panel=$('verse-finder'),tab=$('vf-tab'),input=$('vf-input'),list=$('vf-list'),scroll=$('vf-scroll'),stage=$('stage'),more=$('vf-more'),passage=$('vf-context');
     const clear=$('vf-clear'),noteClose=$('vf-close'),end=$('vf-end'),status=$('vf-status'),addressBack=$('vf-address-back'),finderName='定位搜索框';
-    const assist=$('vf-assist'),assistCopy=$('vf-assist-copy'),keywordSearch=$('vf-keyword-search'),widenSearch=$('vf-widen-search'),forceKeyword=$('vf-force-keyword');
+    const assist=$('vf-assist'),assistCopy=$('vf-assist-copy'),widenSearch=$('vf-widen-search'),forceKeyword=$('vf-force-keyword');
+    // Upgrade the existing header in place. An older cached index must also
+    // boot when Pages serves the newer script for a previous asset URL.
+    const field=forceKeyword.parentElement,scopes=$('vf-scopes'),controls=document.createElement('div');
+    controls.className='vf-controls';
+    controls.innerHTML='<div id="vf-mode" role="group" aria-label="查找方式" hidden><button type="button" id="vf-locate" title="按经文地址定位"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg>定位</button></div>';
+    scopes.before(controls);
+    controls.append(scopes,status.parentElement);
+    const modes=$('vf-mode'),locateButton=$('vf-locate'),also=document.createElement('small');
+    const label=document.createElement('span');label.textContent='关键词';
+    also.id='vf-also';also.hidden=true;
+    forceKeyword.append(label,also);
+    modes.append(forceKeyword);
+    let countTimer;
     const coarse=root.matchMedia('(pointer: coarse)'),isWide=(w,h)=>w>=640&&(!coarse.matches||h>540);
     stage.parentElement.append(panel,tab); // A sibling of the gesture surface; the book remains interactive.
     const key='paper:v25:slip:1',clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
@@ -66,18 +79,26 @@
     let located=null,addressChoice=null;
     let scope='all',trails={},note=null,passagePick=null;
     const contextStream=root.V25AddressStream.create({viewport:scroll,host:passage,renderVerse:verseRow});
-    const scopes=$('vf-scopes');
     const {set:setScope,close:closeGroups}=root.V25BookFilter.mount({
       bar:scopes,panel:$('vf-groups'),parent:panel,onChange:switchScope,
+      keepEditing:()=>!note&&panel.hasAttribute('data-docked')&&document.activeElement===input,
       onToggle(open){
         if(open)remember();
-        scroll.hidden=open;layout();
+        // Only the separate note picker keeps the full-height second face.
+        scroll.hidden=open&&!!note;layout();
         if(!open)restoreRow();
       }
     });
     input.addEventListener('focus',()=>closeGroups());
+    input.addEventListener('pointerdown',()=>{if(!note)closeGroups();});
     function scopeUI(){
-      scopes.hidden=queryKind!=='keyword'||!q;
+      const keywords=queryKind==='keyword';
+      scopes.hidden=!keywords||!q;
+      modes.hidden=!!note||!q;
+      if(!note){
+        locateButton.setAttribute('aria-pressed',String(!keywords));
+        forceKeyword.setAttribute('aria-pressed',String(keywords));
+      }
       setScope(scope);
     }
     const trail=()=>({current,seen:[...seen],anchor,count:list.children.length,passage:contextStream.snapshot(),passagePick,addressChoice});
@@ -284,6 +305,8 @@
     function backToResults(){setMode('browse');landOnResult();persist();}
     function noteUI(){
       panel.toggleAttribute('data-note-search',!!note);
+      (note?field:modes).append(forceKeyword);
+      if(note)forceKeyword.removeAttribute('aria-pressed');
       panel.setAttribute('aria-label',note?'笔记经文检索笺':finderName);
       input.setAttribute('aria-label',note?'经文坐标或搜索关键词':finderName);
       noteClose.hidden=!note;
@@ -329,7 +352,7 @@
       if(!r||!b)return;
       if(inline)passagePick=i;
       else{const prev=current;current=i;seen.add(i);if(list.children[prev])decorate(list.children[prev],prev);decorate(b,i);}
-      if(focus){input.blur();remember(i);}
+      if(focus){closeGroups();input.blur();remember(i);}
       const keywords=r.matched||results.terms;
       if(note){
         const session=note;
@@ -396,6 +419,20 @@
         return first?[{...first,locations,heading:lookupLabel(first.name,candidate),partial,addressInput,address:ref}]:[];
       });
     }
+    // A name like 约翰 is a valid location AND a person in the text.
+    // Wait for a pause, never count a phonetic substitute as a literal name.
+    function hintKeywords(){
+      clearTimeout(countTimer);also.hidden=true;forceKeyword.removeAttribute('aria-describedby');
+      if(note||queryKind!=='locate'||!results.length||!/^[\u3400-\u9fff]{1,8}$/u.test(q))return;
+      countTimer=setTimeout(()=>{
+        if(composing||input.value.trim()!==q)return;
+        const hits=find(q,scope,{keywordsOnly:true});
+        if(!hits.length||hits.bySound)return;
+        also.textContent=hits.truncated?limit+'+ 节':hits.length+' 节';
+        also.title=scopes.querySelector('[data-scope=books] span').textContent;
+        also.hidden=false;forceKeyword.setAttribute('aria-describedby',also.id);
+      },220);
+    }
     const isAddressList=()=>queryKind==='locate'&&results.length>0&&!located;
     function renderAddresses(){
       keys.reset();contextStream.clear();list.replaceChildren();scroll.scrollTop=0;
@@ -405,9 +442,11 @@
       panel.toggleAttribute('data-address-list',isAddressList());
       if(located){contextStream.start(scripture.index(located.code).rows,located.order);more.hidden=true;}
       else append();
-      status.textContent=!q?'':queryKind==='keyword'?(results.bySound?'原词未命中 · 同音匹配 ':'')+
-        (results.truncated?'仅显示前 '+limit+' 节':results.length?results.length+' 节':'未找到经文'):
-        located?located.heading:isAddressList()?results.length+' 个候选地址':'';
+      if(queryKind==='keyword'&&q){
+        const sound=results.bySound?(note?'原词未命中 · 同音匹配 ':'同音匹配 '):'';
+        const count=results.truncated?(note?'仅显示前 ':'前 ')+limit+' 节':results.length+' 节';
+        status.textContent=results.length?sound+count:'未找到经文';
+      }else status.textContent=located?located.heading:isAddressList()?results.length+' 个候选地址':'';
     }
     function chooseAddress(i){
       if(!isAddressList()||!results[i])return;
@@ -426,47 +465,72 @@
     function syncAssist(){
       const idle=!q,empty=!!q&&!results.length,keywords=queryKind==='keyword';
       assist.hidden=!!note||!(idle||empty);
-      keywordSearch.hidden=!empty||keywords;
       widenSearch.hidden=!empty||!keywords||scope==='all';
       if(assist.hidden){input.removeAttribute('aria-describedby');return;}
       assistCopy.textContent=idle?'如「约3 16」或「约3:16」，空格可代替冒号。也可输入词句搜经文。':
         keywords?(scope==='all'?'试试换个短词，或删掉几个字再搜。':'当前范围没有命中，可以扩到全书。'):
-          '如果在找关键词，可直接搜索。';
+          '请输入书卷和章节，如「约3:16」。查找经文中的字词，请选「关键词」。';
       input.setAttribute('aria-describedby',assistCopy.id);
     }
     function refresh(force=false,nextKind=queryKind){
       syncActions();
       const next=input.value.trim();
-      if(next===q&&queryKind===nextKind&&!force)return;
-      if(q!==next||queryKind!==nextKind)trails={};q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;
-      results=q?(queryKind==='keyword'?find(q,scope,{keywordsOnly:true}):locate(q)):[];
+      let candidates;
+      if(nextKind==='auto'){
+        candidates=next?locate(next):[];
+        // A partial or invalid coordinate is not a failed full-text search.
+        // Never choose a book on behalf of the reader.
+        const addressLike=/\d\s*[:：]|\d\s*[章节篇]/u.test(next.normalize('NFKC'));
+        nextKind=!next||candidates.length||addressLike?'locate':'keyword';
+      }
+      if(next===q&&queryKind===nextKind&&!force){
+        if(also.hidden)hintKeywords();
+        return;
+      }
+      if(q!==next||(note&&queryKind!==nextKind))trails={};
+      if(!next&&!note)scope='all';
+      q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;
+      results=q?(queryKind==='keyword'?find(q,scope,{keywordsOnly:true}):candidates||locate(q)):[];
       scopeUI();renderAddresses();
-      syncAssist();
+      hintKeywords();syncAssist();
       layout();persist();
     }
     let composing=false;
-    const locateInput=()=>{closeGroups();refresh(false,'locate');};
+    const locateInput=()=>{closeGroups();refresh(false,note?'locate':'auto');};
+    // Scope trails and the address trail belong to this exact input only.
+    // Switching faces is not navigation, and should not close the keyboard.
+    function chooseKind(next){
+      if(note||composing||!input.value.trim())return;
+      closeGroups();
+      if(queryKind===next)return;
+      const slot=()=>queryKind==='locate'?'address':scope;
+      remember();trails[slot()]=trail();
+      refresh(false,next);applyTrail(trails[slot()]);persist();
+    }
+    modes.onmousedown=e=>{if(document.activeElement===input)e.preventDefault();};
+    locateButton.onclick=()=>chooseKind('locate');
     // Keep the editing focus when a pointer uses the in-field clear button.
     clear.onmousedown=e=>{if(document.activeElement===input)e.preventDefault();};
     clear.onclick=()=>{
       if(note)return;
       input.value='';locateInput();input.focus({preventScroll:true});
     };
-    input.addEventListener('compositionstart',()=>{composing=true;});
+    input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(countTimer);});
     input.addEventListener('input',e=>{if(!composing&&!e.isComposing)locateInput();else syncActions();});
     input.addEventListener('compositionend',()=>{composing=false;locateInput();});
     function searchKeywords(){
       if(composing||!input.value.trim())return;
-      closeGroups();refresh(false,'keyword');
+      if(note){closeGroups();refresh(false,'keyword');}
+      else chooseKind('keyword');
       (list.firstElementChild||(note?noteClose:widenSearch.hidden?input:widenSearch)).focus({preventScroll:true});
     }
     // An explicit keyword search bypasses both a resolved address and a highlighted candidate.
-    forceKeyword.onclick=searchKeywords;
+    forceKeyword.onclick=()=>note?searchKeywords():chooseKind('keyword');
     const keys=root.V25AddressStream.bindInput({
       input,form:$('vf-form'),list,viewport:scroll,status,composing:()=>composing,
       candidates:()=>isAddressList()?results:[],heading:r=>r.heading,more:append,choose:chooseAddress,
       enter(){
-        if(queryKind==='locate'&&results.some(r=>r.addressInput)){
+        if(queryKind==='locate'&&(note?results.some(r=>r.addressInput):results.length)){
           if(located){input.blur();landOnResult();}
           return;
         }

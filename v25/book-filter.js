@@ -171,7 +171,7 @@
   }
   // The owning surface positions the second face and keeps its own content
   // anchor. Nested menus and the book grid consume a single Back step.
-  function mount({bar,panel,parent,onChange,onToggle}){
+  function mount({bar,panel,parent,onChange,onToggle,keepEditing=()=>false}){
     const pick=button(''),clear=button('×'),name=document.createElement('span');
     pick.dataset.scope='books';pick.append(name);clear.dataset.scope='clear';
     clear.setAttribute('aria-label','清除书卷筛选');clear.title='清除书卷筛选';
@@ -195,7 +195,7 @@
       const previous=opener;opener=null;
       previous.setAttribute('aria-expanded','false');
       panel.hidden=true;panel.replaceChildren();onToggle?.(false);
-      if(focus)previous.focus({preventScroll:true});
+      if(focus&&!keepEditing())previous.focus({preventScroll:true});
     }
     function select(value){
       close(true);
@@ -204,7 +204,7 @@
     // A folding display or an IME can move the active choice between rows.
     // Only scroll this panel, never the results or the reading surface.
     function revealFocus(){
-      const target=document.activeElement;
+      const target=keepEditing()?panel.querySelector('[aria-pressed=true]'):document.activeElement;
       if(panel.hidden||!panel.contains(target))return;
       const r=target.getBoundingClientRect(),area=panel.getBoundingClientRect();
       if(r.bottom>area.bottom+1||r.top<area.top-1)
@@ -223,7 +223,9 @@
       panel.replaceChildren(host);panel.hidden=false;panel.scrollTop=0;
       if(first)onToggle?.(true);
       const target=host.querySelector('[aria-pressed=true]')||host.querySelector('button');
-      target?.focus({preventScroll:true});
+      // If the phone search field is still editing, don't dismiss the IME
+      // and move the whole sheet just to expand or narrow the results.
+      if(!keepEditing())target?.focus({preventScroll:true});
       revealFocus();
     }
     function bind(button,show){
@@ -251,7 +253,7 @@
         host.append(list);
       }));
     }
-    clear.onclick=()=>{select('all');pick.focus({preventScroll:true});};
+    clear.onclick=()=>{select('all');if(!keepEditing())pick.focus({preventScroll:true});};
     bind(pick,()=>open(pick,'books','书卷范围',host=>ranges(host,current,select)));
     const dialog=parent.localName==='dialog';
     window.V25OverlayBack.register(panel,{layer:dialog?3:1,parent:dialog?undefined:parent,

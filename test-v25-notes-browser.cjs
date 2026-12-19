@@ -706,12 +706,18 @@ async function checkAddressInput(browser){
     await ordinaryQuery.press('Shift');assert.equal(await ordinaryQuery.inputValue(),'创世纪');
     await ordinaryQuery.fill('创世记 2');
     await ordinaryFinder.getByRole('button',{name:'打开经文：创世记 2:1',exact:true}).waitFor();
-    await ordinaryQuery.fill('耶和华是我的牧者');
-    assert.equal(await ordinaryFinder.locator('#vf-list button').count(),0,'typing words never searches the whole Bible');
+    // The bottom directory auto-searches committed words. The separate note
+    // picker below still requires an explicit search and insertion.
     await ordinaryQuery.dispatchEvent('compositionstart',{data:'未确认'});
+    await ordinaryQuery.evaluate(el=>{
+      el.value='耶和华是我的牧者';
+      el.dispatchEvent(new InputEvent('input',{isComposing:true,bubbles:true}));
+    });
+    assert.equal(await ordinaryFinder.locator('#vf-list button').count(),0,'composition must not search the whole Bible');
     await ordinaryQuery.press('Enter');assert.equal(await ordinaryFinder.locator('#vf-list button').count(),0,'IME confirmation is not search');
     await ordinaryQuery.dispatchEvent('compositionend',{data:'耶和华是我的牧者'});
-    await ordinaryQuery.press('Enter');await ordinaryFinder.getByRole('button',{name:/诗篇 23:1/}).waitFor();
+    await ordinaryFinder.getByRole('button',{name:/诗篇 23:1/}).waitFor();
+    assert.ok(await ordinaryQuery.evaluate(el=>el===document.activeElement),'the directory does not steal editing focus');
     await ordinaryQuery.fill('普通检索留在原处');await ordinaryQuery.press('Enter');
     await desk.page.keyboard.press('Escape');await ordinaryFinder.waitFor({state:'hidden'});
     await plus.click();

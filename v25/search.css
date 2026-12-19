@@ -64,7 +64,7 @@
 #vf-scopes button[data-scope=books]{font-size:13px}
 #vf-groups{margin:0 7px 7px;flex:1 1 auto}
 #vf-groups .bf-canon{--bf-row:36px}
-#verse-finder:has(#vf-groups:not([hidden])) :is(.vf-status-line,.vf-foot){display:none}
+#verse-finder[data-note-search]:has(#vf-groups:not([hidden])) :is(.vf-status-line,.vf-foot){display:none}
 #vf-tab:not([hidden]){display:grid;place-items:center;writing-mode:horizontal-tb;padding:0;min-width:0;min-height:0;width:29px;height:35px}
 #vf-tab svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;fill:none}
 
@@ -196,3 +196,58 @@ html[data-phone-finder] #verse-finder:not([data-note-search]) .vf-foot button{mi
 html[data-phone-finder] #verse-finder:not([data-note-search]) #vf-assist button{min-height:42px;padding-inline:14px}
 html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__paragraph{font-size:18px;line-height:1.65}
 html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__title strong{font-size:16px}
+
+
+/* The two readings of a query share the same baseline. The note editor still
+   uses its original field action and does not acquire directory controls. */
+#verse-finder[data-note-search] .vf-controls{display:contents}
+.vf-field #vf-force-keyword span{display:none}
+#verse-finder:not([data-note-search]) .vf-controls{
+  grid-column:1/-1;display:flex;align-items:center;min-width:0;margin-right:4px;
+  border-bottom:1px solid var(--slip-hairline,#8c3c302a)
+}
+#verse-finder:not([data-note-search]) .vf-controls:has(#vf-mode[hidden]){display:none}
+#vf-mode{display:flex;gap:3px;flex:none}
+#vf-mode :is(#vf-force-keyword,#vf-locate){
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  flex:none;min-height:40px;padding:0 8px;border:0;background:none;border-radius:0;
+  font:14px/1 var(--ui,sans-serif);color:#735e46;white-space:nowrap;touch-action:manipulation
+}
+#vf-mode :is(#vf-locate,#vf-force-keyword) svg{
+  width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round
+}
+#vf-mode :is(#vf-locate,#vf-force-keyword)[aria-pressed=true]{color:#8a3423;font-weight:600}
+#vf-also{font:12px/1 var(--ui,sans-serif);color:#78684e;font-variant-numeric:tabular-nums}
+#vf-mode [aria-pressed=true]::after{
+  content:"";position:absolute;bottom:-1px;left:7px;right:7px;border-bottom:2px solid currentColor
+}
+@media(hover:hover){#vf-mode button:hover{box-shadow:inset 0 0 0 24px #9c5b2510}}
+#verse-finder:not([data-note-search]) .vf-status-line{
+  flex:1 1 auto;margin:0 3px 0 6px;justify-content:flex-end
+}
+#verse-finder:not([data-note-search]) #vf-scopes{
+  order:1;margin:0 0 0 auto;flex:0 1 auto;min-width:0
+}
+#verse-finder:not([data-note-search]) #vf-scopes:not([hidden]) + .vf-status-line{
+  justify-content:flex-start;flex:1 0 auto;margin-left:1px
+}
+#verse-finder:not([data-note-search]) #vf-scopes button[data-scope]{min-height:40px}
+#verse-finder:not([data-note-search]) #vf-groups{
+  flex:0 0 auto;max-height:calc(var(--vf-panel-height) * .51);
+  margin:0 9px;padding:3px 0 5px;border-bottom:1px solid #baa283;
+  scrollbar-gutter:stable
+}
+#verse-finder:not([data-note-search]) #vf-list button:first-child{border-top:0}
+#verse-finder:not([data-note-search]) #vf-assist{padding:14px 6px;line-height:1.75}
+#verse-finder[data-docked] #vf-mode button{min-height:44px}
+#verse-finder:not([data-note-search]) .vf-status-line:has(#vf-address-back:not([hidden])){gap:2px}
+#verse-finder:not([data-note-search]):has(#vf-address-back:not([hidden])) #vf-also{display:none}
+#verse-finder:not([data-note-search]) #vf-scopes button[data-scope=books][data-current]{box-shadow:none}
+#verse-finder[data-compact]:not([data-note-search]) .vf-foot{display:none}
+#verse-finder[data-compact]:not([data-note-search]) #vf-groups{max-height:calc(var(--vf-panel-height) * .33)}
+#verse-finder[data-compact] #vf-mode button,
+#verse-finder[data-compact]:not([data-note-search]) #vf-scopes button[data-scope]{min-height:34px}
+@media(max-width:355px){
+  #vf-mode :is(#vf-locate,#vf-force-keyword){padding:0 6px;gap:3px}
+  #vf-mode :is(#vf-locate,#vf-force-keyword) svg{display:none}
+}
