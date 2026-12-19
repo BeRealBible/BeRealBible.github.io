@@ -1,8 +1,8 @@
 /* Note fields require an exact address, not the looser prose-link scanner. */
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./words.js'):root.V25Words);
   if(typeof module==='object'&&module.exports)module.exports=api;else root.V25NoteRefs=api;
-})(typeof window==='undefined'?globalThis:window,function(){
+})(typeof window==='undefined'?globalThis:window,function(words){
   'use strict';
   const MAX=256,MAX_PLACES=10,delimiter=/[,，;；.。．\r\n]/u,ending=/[,，;；.。．]\s*$/u;
   const pickEnd=/[ \t\u00a0\u3000,，、.。．;；"'“”‘’「」『』]+$/u;
@@ -16,18 +16,8 @@
   const lookupLabel=(book,{anchors:[ref],chapter,chapterEnd})=>chapterEnd>ref.ch?
     book+' '+ref.ch+'–'+chapterEnd+'章':label(book,chapter||ref);
   const loc=({code,ch,lo,hi=lo})=>({code,ref:ch+':'+lo+(hi===lo?'':'-'+hi)});
-  const number=String.raw`(?:\d{1,3}|[〇零一二两兩三四五六七八九十百]{1,6})`;
+  const {pattern:number,decimal}=words.ordinal;
   const ord=String.raw`(?:第\s*)?(`+number+')';
-  const nums='〇一二三四五六七八九';
-  function decimal(value){
-    if(!value)return undefined;
-    if(/^\d+$/.test(value))return +value;
-    const s=value.replace(/[零]/g,'〇').replace(/[两兩]/g,'二');
-    if(!/[十百]/.test(s))return +[...s].map(c=>nums.indexOf(c)).join('');
-    if(!/^(?:[一二三四五六七八九]百(?:〇[一二三四五六七八九]|[一二三四五六七八九]十[一二三四五六七八九]?)?|[一二三四五六七八九]?十[一二三四五六七八九]?)$/u.test(s))return NaN;
-    const [,a,b,c]=/^(?:([一二三四五六七八九])百)?(?:([一二三四五六七八九]?)十)?〇?([一二三四五六七八九])?$/u.exec(s);
-    return (a?nums.indexOf(a)*100:0)+(b===undefined?0:(b?nums.indexOf(b):1)*10)+(c?nums.indexOf(c):0);
-  }
   const gap=String.raw`\s*(?:[-–—−~〜]+|至|到)\s*`;
   const verse=ord+String.raw`\s*节?`;
   const separator=String.raw`\s*(?:[:章篇]\s*|章\s*的\s*)`;

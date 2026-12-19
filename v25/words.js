@@ -2,6 +2,20 @@
 (function(root,factory){
   const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.V25Words=api;
 })(globalThis,function(){
+  // Prose and typed references share numerals, not book aliases or search shortcuts.
+  const hanDigits='〇零一二两兩三四五六七八九十百';
+  const nums='〇一二三四五六七八九';
+  function decimal(value){
+    if(!value)return undefined;
+    if(/^\d+$/.test(value))return +value;
+    const s=value.replace(/[零]/g,'〇').replace(/[两兩]/g,'二');
+    if(!/[十百]/.test(s))return +[...s].map(c=>nums.indexOf(c)).join('');
+    if(!/^(?:[一二三四五六七八九]百(?:〇[一二三四五六七八九]|[一二三四五六七八九]十[一二三四五六七八九]?)?|[一二三四五六七八九]?十[一二三四五六七八九]?)$/u.test(s))return NaN;
+    const [,a,b,c]=/^(?:([一二三四五六七八九])百)?(?:([一二三四五六七八九]?)十)?〇?([一二三四五六七八九])?$/u.exec(s);
+    return (a?nums.indexOf(a)*100:0)+(b===undefined?0:(b?nums.indexOf(b):1)*10)+(c?nums.indexOf(c):0);
+  }
+  const ordinal={decimal,pattern:'(?:[0-9]{1,3}|['+hanDigits+']{1,6})',characters:'0-9'+hanDigits};
+
   const fold=c=>c.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
   function key(text){return Array.from(text,fold).join('');}
   function terms(raw){return raw.trim().split(/\s+/u).map(key).filter(Boolean);}
@@ -147,5 +161,5 @@
     专砖转撰赚篆啭馔颛 桩庄装妆撞壮状 锥追赘坠缀惴骓缒隹 谆准肫窀 捉拙卓桌茁酌啄灼浊倬诼擢浞涿濯禚斫镯 兹咨资姿滋淄孜紫仔籽滓子自渍字谘嵫姊孳缁梓辎赀恣眦锱秭耔笫粢趑觜訾龇鲻髭
     鬃棕踪宗综总纵偬腙粽 邹走奏揍诹陬鄹驺楱鲰 租足卒族祖诅阻组俎镞 钻纂攥缵躜 嘴醉最罪蕞 尊遵撙樽鳟鐏 琢昨左佐做作坐座阼唑怍胙祚
   `;
-  return {key,terms,ordered,ranges,paint,soundKey,soundMatcher};
+  return {ordinal,key,terms,ordered,ranges,paint,soundKey,soundMatcher};
 });
