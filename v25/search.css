@@ -198,7 +198,7 @@ html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__
 html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__title strong{font-size:16px}
 
 
-/* The two readings of a query share the same baseline. The note editor still
+/* The lookup modes for a query share the same baseline. The note editor still
    uses its original field action and does not acquire directory controls. */
 #verse-finder[data-note-search] .vf-controls{display:contents}
 .vf-field #vf-force-keyword span{display:none}
@@ -208,15 +208,15 @@ html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__
 }
 #verse-finder:not([data-note-search]) .vf-controls:has(#vf-mode[hidden]){display:none}
 #vf-mode{display:flex;gap:3px;flex:none}
-#vf-mode :is(#vf-force-keyword,#vf-locate){
+#vf-mode :is(#vf-force-keyword,#vf-locate,#vf-notes){
   position:relative;display:inline-flex;align-items:center;justify-content:center;gap:5px;
   flex:none;min-height:40px;padding:0 8px;border:0;background:none;border-radius:0;
   font:14px/1 var(--ui,sans-serif);color:#735e46;white-space:nowrap;touch-action:manipulation
 }
-#vf-mode :is(#vf-locate,#vf-force-keyword) svg{
+#vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes) svg{
   width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round
 }
-#vf-mode :is(#vf-locate,#vf-force-keyword)[aria-pressed=true]{color:#8a3423;font-weight:600}
+#vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes)[aria-pressed=true]{color:#8a3423;font-weight:600}
 #vf-also{font:12px/1 var(--ui,sans-serif);color:#78684e;font-variant-numeric:tabular-nums}
 #vf-mode [aria-pressed=true]::after{
   content:"";position:absolute;bottom:-1px;left:7px;right:7px;border-bottom:2px solid currentColor
@@ -248,6 +248,23 @@ html[data-phone-finder] #v25-scripture-preview[data-kind=search] .compare-slip__
 #verse-finder[data-compact] #vf-mode button,
 #verse-finder[data-compact]:not([data-note-search]) #vf-scopes button[data-scope]{min-height:34px}
 @media(max-width:355px){
-  #vf-mode :is(#vf-locate,#vf-force-keyword){padding:0 6px;gap:3px}
-  #vf-mode :is(#vf-locate,#vf-force-keyword) svg{display:none}
+  #vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes){padding:0 6px;gap:3px}
+  #vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes) svg{display:none}
+}
+
+#vf-ordering:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;padding-inline:4px;
+  color:#78684e;font:12px/1.4 var(--ui,sans-serif);border-bottom:1px dotted #baa888
+}
+#vf-order{color:#813827;min-height:38px;padding-inline:8px;font:inherit;text-decoration:underline;text-underline-offset:3px}
+#verse-finder:not([data-note-search]) .vf-controls{container-type:inline-size;container-name:finder}
+@container finder (max-width:365px){
+  #vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes){gap:3px;padding-inline:6px}
+  #vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes) svg{display:none}
+}
+@container finder (max-width:285px){
+  #vf-mode{gap:0}
+  #vf-mode :is(#vf-locate,#vf-force-keyword,#vf-notes){font-size:13px;padding-inline:5px}
+  #vf-also{font-size:11px}
+  #verse-finder:not([data-note-search]) #vf-scopes button[data-scope=books]{padding-inline:3px}
 }

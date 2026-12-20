@@ -963,9 +963,11 @@
       win.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)setMarking(e.newValue!=='0');});
       let markPreference=null;try{markPreference=win.localStorage.getItem(KEY);}catch{}setMarking(markPreference!=='0');
     }
-    function mountLibrary(){
-      if(!notesEnabled||!root.hasAttribute('data-phone-finder'))return;
-      return win.V25NoteLibrary?.mount({stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,passages:anchor=>passageRows(anchor,scripture,parser),
+    let library;
+    function mountLibrary(fromFinder=false){
+      const finderOnly=!root.hasAttribute('data-phone-finder');
+      if(!notesEnabled||finderOnly&&!fromFinder)return;
+      return library??=win.V25NoteLibrary?.mount({finderOnly,stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,passages:anchor=>passageRows(anchor,scripture,parser),
         render(scroll,model,library){
           const item=model.get(library.id);
           return renderMaterial(scroll,fromNote(item),model,scope(),null,library);

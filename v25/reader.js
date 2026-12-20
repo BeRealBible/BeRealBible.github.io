@@ -1624,6 +1624,7 @@
     if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true});
   });
   finder=window.mountVerseFinder({scripture,citationLinks,windows:compare,
+    noteLibrary:study?.notesEnabled?()=>study.mountLibrary(true):null,
     attachAccessory:quickDirectory&&window.V25PhoneFinder?
       options=>window.V25PhoneFinder({...options,dialog:quickDirectory,markCurrentBook}):undefined,
     navigate:(page,requested)=>jump(page,null,null,requested),

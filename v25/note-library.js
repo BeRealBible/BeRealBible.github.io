@@ -48,12 +48,13 @@
     if(result.length>1&&result[0]===last)result.push(result.shift());
     return result;
   }
-  function mount({stage,notes,scope,books,parser,openCitation,closeCitation,passages,render}){
+  function mount({finderOnly=false,stage,notes,scope,books,parser,openCitation,closeCitation,passages,render}){
     const more=document.getElementById('memory-more');
     if(!more)return;
     const entry=document.createElement('button'),dialog=document.createElement('dialog');
     entry.innerHTML=icon('M5 3h13a1 1 0 0 1 1 1v16H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1M4 18c0-1 .8-2 2-2h13M8 7h7m-7 4h4')+'我的笔记<span aria-hidden="true">›</span>';
-    entry.setAttribute('aria-controls','note-library');more.insertBefore(entry,more.querySelector('[data-settings]'));
+    entry.setAttribute('aria-controls','note-library');
+    if(!finderOnly)more.insertBefore(entry,more.querySelector('[data-settings]'));
     dialog.id='note-library';dialog.setAttribute('aria-label','我的笔记');
     dialog.innerHTML=[
       '<div class="nl-frame"><section class="nl-index">',
@@ -134,7 +135,7 @@
     // Only a host offering the cross-library menu supplies showFor. Move one
     // trigger between list and detail; the viewer hides its group in edit mode.
     let switcher;
-    if(typeof more.showFor==='function'){
+    if(!finderOnly&&typeof more.showFor==='function'){
       switcher=document.createElement('button');switcher.type='button';switcher.dataset.more='';
       switcher.setAttribute('aria-controls',more.id);switcher.setAttribute('aria-haspopup','dialog');
       switcher.setAttribute('aria-label','更多');switcher.title='更多';
@@ -261,6 +262,27 @@
       }
       return cached;
     }
+    function paintSnippet(preview,item,terms){
+      const text=item.text.trim();
+      const body=terms.length&&searchKey(item).body;
+      if(!body||!terms.some(term=>body.includes(term)))preview.textContent=text.slice(0,320);
+      else{
+        // Offset mapping is only needed for visible snippets, never for
+        // scanning the whole library. Marks contain original text, not HTML.
+        let hit=Infinity;
+        for(const term of terms){
+          const offset=body.indexOf(term);
+          if(offset>=0)hit=Math.min(hit,offset);
+        }
+        if(hit&&body.length!==text.length){
+          const first=window.V25Words.ranges(text.slice(0,hit+320),terms)[0];
+          hit=(first||window.V25Words.ranges(text,terms)[0])?.[0]??0;
+        }
+        const start=Math.max(0,hit-12);
+        if(start)preview.append('…');
+        window.V25Words.paint(preview,text.slice(start,hit+320),terms);
+      }
+    }
     function row(item){
       const el=document.createElement('article');
       el.className='nl-entry';el.dataset.noteId=item.id;
@@ -308,24 +330,7 @@
         if(terms.length)window.V25Words.paint(preview,text,terms);else preview.textContent=text;
         return el;
       }
-      const body=terms.length&&searchKey(item).body;
-      if(!body||!terms.some(term=>body.includes(term)))preview.textContent=text.slice(0,320);
-      else{
-        // Offset mapping is only needed for visible snippets, never for
-        // scanning the whole library. Marks contain original text, not HTML.
-        let hit=Infinity;
-        for(const term of terms){
-          const offset=body.indexOf(term);
-          if(offset>=0)hit=Math.min(hit,offset);
-        }
-        if(hit&&body.length!==text.length){
-          const first=window.V25Words.ranges(text.slice(0,hit+320),terms)[0];
-          hit=(first||window.V25Words.ranges(text,terms)[0])?.[0]??0;
-        }
-        const start=Math.max(0,hit-12);
-        if(start)preview.append('…');
-        window.V25Words.paint(preview,text.slice(start,hit+320),terms);
-      }
+      paintSnippet(preview,item,terms);
       return el;
     }
     // Match and count the entire collection, but only build a screenful
@@ -348,6 +353,23 @@
     list.addEventListener('scroll',extend,{passive:true});
     list.addEventListener('focusin',extend);
     new ResizeObserver(extend).observe(list);
+    // A note counts once, even if several references match. Both entry
+    // points use the same body, label, verse overlap and book-scope rules.
+    function matchIndex(n,parts,range){
+      const anchors=n.anchorObjects||n.refs;
+      const first=range==='all'?0:anchors.findIndex(r=>picker.matches(range,r[0]));
+      if(first<0)return -1;
+      let hit=-1;
+      if(parts.length){
+        const {body,label}=searchKey(n);
+        for(const part of parts){
+          const at=part.at?anchors.findIndex(r=>picker.matches(range,r[0])&&part.at(r)):-1;
+          if(at>=0){if(hit<0)hit=at;}
+          else if(!body.includes(part.key)&&(part.at||!label.includes(part.key)))return -1;
+        }
+      }
+      return hit>=0?hit:first;
+    }
     function filter(reset=true,nextGroup=false){
       if(reset)list.scrollTop=0;
       const end=reset?batch:Math.max(batch,list.childElementCount);
@@ -362,20 +384,9 @@
       matchedPlace.clear();
       matches=items.filter(n=>{
         if(type&&(n.kind||kinds[1][0])!==type)return false;
-        const anchors=n.anchorObjects||n.refs;
-        const first=range==='all'?0:anchors.findIndex(r=>picker.matches(range,r[0]));
-        if(first<0)return false;
-        let hit=-1;
-        if(parts.length){
-          const {body,label}=searchKey(n);
-          for(const part of parts){
-            const at=part.at?anchors.findIndex(r=>picker.matches(range,r[0])&&part.at(r)):-1;
-            if(at>=0){if(hit<0)hit=at;}
-            else if(!body.includes(part.key)&&(part.at||!label.includes(part.key)))return false;
-          }
-        }
-        if(savedOnly&&!favorite(n.id))return false;
-        if(hit>=0||first>0)matchedPlace.set(n.id,hit>=0?hit:first);
+        const hit=matchIndex(n,parts,range);
+        if(hit<0||savedOnly&&!favorite(n.id))return false;
+        if(hit>0)matchedPlace.set(n.id,hit);
         return true;
       });
       const earlier=n=>n.times?.created||Infinity;
@@ -496,7 +507,9 @@
       }
       listWidth=list.clientWidth;rememberRow();
     }).observe(list);
+    let fromFinder=false;
     function back(){
+      if(fromFinder){dialog.close();return;}
       disposePage();editing=false;current=round=null;read.hidden=true;index.hidden=false;
       reload();restoreList();scrolls.clear();
       const trigger=returnId?[...list.children].find(n=>n.dataset.noteId===returnId)?.querySelector('.nl-row'):expand;
@@ -603,18 +616,24 @@
       if(!round||editing||e.isComposing||!['ArrowLeft','ArrowRight'].includes(e.key))return;
       e.preventDefault();step(e.key==='ArrowLeft'?-1:1);
     });
-    function enter(){
+    function enter(found){
       profile=scope();model=notes();unlisten=model?.listen(schedule);
       starred.setAttribute('aria-pressed','false');query.value='';kind.value='';
       full=false;sequence=[];offset=0;orderMenu.set('recent',0);searching(false);
       filters.set(range='all');listTop=0;returnId=listAnchor=null;scrolls.clear();
       read.hidden=true;index.hidden=false;
       window.PaperImmersion?.hideChrome();dialog.showModal();
-      viewport();load();list.scrollTop=0;
+      viewport();
+      if(found){
+        // Open only the requested detail, without rendering a second list.
+        fromFinder=true;terms=found.terms;matchedPlace.set(found.item.id,found.hit);
+        open(found.item.id);
+      }else{load();list.scrollTop=0;}
     }
     entry.onclick=()=>{more.close();enter();};
     dialog.addEventListener('change',()=>handoff?.changed());
     function clearSession(){
+      fromFinder=false;
       unlisten?.();unlisten=null;disposePage();editing=false;model=current=returnId=round=null;
       items=matches=[];terms=[];keys=new WeakMap();lastQuery=query.value='';
       filters.close();orderMenu.close();sequence=[];visibleRow=null;list.replaceChildren();
@@ -672,8 +691,31 @@
       dialog.close();
       return ()=>{if(owner===scope())reopen(state,session);};
     }
-    const handoff=window.V25MemoryFold?.attach(dialog,scope,snapshot,state=>reopen(state),'notes');
-    return handoff;
+    // An explicit personal search stays in memory; don't create a library
+    // restore point or a second copy of the user's notes for the finder.
+    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>fromFinder?null:snapshot(),state=>reopen(state),'notes');
+    function findNotes(value,within,changed){
+      const store=notes(),rows=[];
+      if(!store)return {rows,login:true};
+      const parts=searchParts(value,parser),words=parts.map(part=>part.key);
+      for(const id of store.ids()){
+        const item=store.get(id);
+        if(!item)continue;
+        const hit=matchIndex(item,parts,within);
+        if(hit<0)continue;
+        const ref=window.V25NoteRefs.decode((item.anchorObjects||item.refs)[hit]);
+        const heading=window.V25NoteRefs.label(books[rank.get(ref.code)].name,ref);
+        rows.push({item,hit,heading,terms:words});
+      }
+      rows.sort((a,b)=>updated(b.item)-updated(a.item)||a.item.id.localeCompare(b.item.id));
+      return {rows,stop:store.listen(changed)};
+    }
+    function openFound(found,done){
+      if(dialog.open||notes()?.get(found.item.id)!==found.item)return false;
+      dialog.addEventListener('close',done,{once:true});
+      enter(found);return true;
+    }
+    return {...handoff,findNotes,openFound,paintSnippet};
   }
   window.V25NoteLibrary={mount};
 })();
