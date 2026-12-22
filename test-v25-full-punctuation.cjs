@@ -33,6 +33,7 @@ if(process.argv.includes('--all')){
   d.finalize();const pageIds=d.pages.filter(x=>x.b>=0).map(x=>x.pdfPage);assert.deepEqual([...pageIds],seal.pages.map(x=>x[0]));
   assert.equal(symbols.source,d.sha);assert.equal(symbols.canonical,seal.canonicalSha256);assert.equal(symbols.pages.length,seal.pages.length);
   const chapters=new Map(),ranges={header:0,reference:0};
+  let parens=0,depth=0,volume=null;
   for(const book of d.books)for(const c of book.chapters){
     if(!chapters.has(c.page))chapters.set(c.page,[]);
     chapters.get(c.page).push(c.chapter);
@@ -46,6 +47,17 @@ if(process.argv.includes('--all')){
     const book=d.books[p.b],nums=chapters.get(n)||[Number(p.start.split(':')[0])];
     const title=book.name+(book.chapters.length===1?'':[...new Set([nums[0],nums.at(-1)])].join('-'));
     assert.equal(frames.filter(z=>z.b[1]<167).map(z=>z.s).join(''),n%2?p.displayPage+title:title+p.displayPage,'header '+n);
+    // Count within each volume, not just the sum: a stray closing mark
+    // hundreds of pages away used to hide a missing one in a heading.
+    if(volume!==p.b){assert.equal(depth,0,'unclosed parenthesis in book '+volume);volume=p.b;}
+    const visible=texts.join('');
+    if(n===87)assert.ok(visible.includes('燃灯的条例（利24：1-4）'),'EXO 27:20 cross-reference');
+    if(n===548)assert.ok(visible.includes('流亡异乡者的祷告（二）'),'PSA 43 heading');
+    if(n===929)assert.ok(visible.includes('可信的。（细拉）你以江河'),'HAB 3:9');
+    for(const m of visible.match(/[（）]/g)||[]){
+      if(m==='（'){parens++;depth++;}
+      else assert.ok(--depth>=0,'lone closing parenthesis on PDF '+n);
+    }
     for(let j=0;j<frames.length;j++){
       const z=frames[j];
       if(!z.range)continue;
@@ -75,6 +87,7 @@ if(process.argv.includes('--all')){
     painted=[];g.paint({getContext:()=>ctx},p,n,d.books,1);assert.deepEqual(texts,painted,'effective Canvas changed p'+n);
     painted=[];g.paintImpression({getContext:()=>ctx},p,n,d.books,1);assert.equal(texts.join(''),painted.join(''),'motion Canvas changed p'+n);
   }
+  assert.equal(depth,0,'unclosed parenthesis in last book');assert.equal(parens,1847);
   assert.deepEqual(ranges,{reference:1009,header:196});
   assert.deepEqual(rawCounts,symbols.rawNonHan,'OCR source character inventory changed; reaudit instead of blindly replacing');
   console.log('全书 '+seal.pages.length+' 张纸页输出均与已验收的可见文字一致（保留项另有清单）。');

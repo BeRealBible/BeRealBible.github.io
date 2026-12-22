@@ -192,7 +192,7 @@
       if(list.some(z=>sameTuple(z.box,b)))map.set(j,list.filter(z=>!sameTuple(z.box,b)));
     }
     for(const [j,side,box,,apparatus] of q.a){
-      const m=side==='before'?pre:post,list=m.get(j)||[];list.push({...word(box,f,false),errataInserted:true,paperApparatus:apparatus===true});m.set(j,list);
+      const m=side==='before'?pre:post,list=m.get(j)||[];list.push({...word(box,f,q.heading===true),errataInserted:true,paperApparatus:apparatus===true});m.set(j,list);
     }
   }
   // This is the last ink pass. Keep the exact page, line, slot IDs, verse
@@ -305,6 +305,7 @@
     }
     reviewedInk(root.V25QuoteInkProof,store,i,p,f,words,extraText,extraAfter);
     reviewedInk(root.V25OcrSymbolProof,store,i,p,f,words,extraText,extraAfter);
+    reviewedInk(root.V25EnclosureProof,store,i,p,f,words,extraText,extraAfter);
     finishStops(store,i,p,f,words,[extraText,extraAfter]);
     finishRanges(store,i,p,f,words,extraText,extraAfter);
     const v={version,p,tags,words,f,extraText,extraAfter,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
@@ -415,6 +416,7 @@
     // only those few corrected marks ever need a glyph measurement here.
     reviewedInk(root.V25QuoteInkProof,store,i,p,f,words,pre,post);
     reviewedInk(root.V25OcrSymbolProof,store,i,p,f,words,pre,post);
+    reviewedInk(root.V25EnclosureProof,store,i,p,f,words,pre,post);
     if(store.sha===roundSource&&i===545&&words.length===687&&words[686].text==='0'&&words[685].ref==='39:13'&&
       sameTuple(p[3][685],[905,2268,40,38,'原'])&&sameTuple(p[3][686],[947,2292,15,13,'0'])){
       Object.assign(words[686],entry([947,2292,15,13,'。']));
