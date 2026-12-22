@@ -13,10 +13,13 @@ const availability=createAvailability(embedded);
 const isSupplement=id=>/[.]s[0-9a-f]{16}$/.test(id);
 const original=library.items.filter(row=>!isSupplement(row.id));
 const additions=library.items.filter(row=>isSupplement(row.id));
-const latest=require('./tools/study-qa-supplements/20261217.json').items;
+const sourceDir=path.join(__dirname,'tools','study-qa-supplements');
+const sources=fs.existsSync(sourceDir)?fs.readdirSync(sourceDir).filter(n=>n.endsWith('.json')).sort():[];
+assert.ok(!sources.includes('20261217.json'),'withdrawn supplement must not be reimported');
+const latest=sources.flatMap(name=>JSON.parse(fs.readFileSync(path.join(sourceDir,name),'utf8')).items);
 assert.equal(original.filter(row=>row.id.startsWith('2SA.')).length,176);
 assert.equal(original.length,2008);
-assert.equal(latest.length,498);
+assert.equal(additions.length,latest.length,'only active supplement files may add public questions');
 const supplemental=new Map(additions.map(row=>[row.q,row]));
 assert.equal(supplemental.size,additions.length);
 for(const item of latest){
@@ -28,7 +31,7 @@ for(const item of latest){
     assert.equal(selected.filter(hit=>hit.id===row.id).length,1);
   }
 }
-assert.ok(library.items.length>=2000);
+assert.equal(library.items.length,2008+latest.length);
 assert.equal(original.filter(row=>row.id.startsWith('1KI.')&&row.primary).length,169);
 for(const {id,q,a,refs,primary} of library.items){
   const [b,c]=id.split('.');

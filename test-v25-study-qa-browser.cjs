@@ -7,7 +7,7 @@ const chapterIds=(book,chapter)=>published.filter(row=>row.refs.some(([b,c])=>b=
 const previous=ids=>ids.filter(id=>!/[.]s[0-9a-f]{16}$/.test(id));
 const expectedFourth=chapterIds('2SA',4);
 assert.equal(previous(expectedFourth).length,6);
-assert.equal(expectedFourth.length,9,'two local and one comparison supplement in 2 Samuel 4');
+assert.equal(expectedFourth.length,6,'no withdrawn supplements in 2 Samuel 4');
 const file=process.env.PREVIEW_FILE,base=process.argv[2],localOrigin='http://127.0.0.1:37129';
 const url=new URL(file?pathToFileURL(path.resolve(file)):base||localOrigin);
 const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css','.json':'application/json','.woff2':'font/woff2','.ttf':'font/ttf','.png':'image/png','.webp':'image/webp'};
@@ -113,15 +113,21 @@ async function run(browser,width){
         await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000});await ready();
         await page.evaluate(()=>document.getElementById('fit-book').click());
         const badge=$('#stage [data-chapter-total="GEN.'+chapter+'"]');
+        if(chapter===38){
+          await $('#stage[data-v25-opening]').waitFor({state:'detached',timeout:12000});
+          await $('#stage .paper text[data-role="chapter"][data-ref="38:1"]').first().waitFor({state:'attached'});
+          assert.deepEqual(chapterIds('GEN',chapter),[]);
+          assert.equal(await badge.count(),0,'withdrawn questions leave no chapter badge');
+          continue;
+        }
         await badge.press('Enter');await rendered();
         assert.match(await title.textContent(),new RegExp('创 '+chapter+'章'));
         assert.equal((await ids()).includes('GEN.11.2'),want,
           'the narrative summary at Genesis 11 never mounts in a growth range such as chapter 35');
         assert.deepEqual((await ids()).sort(),chapterIds('GEN',chapter),'every matching entry appears exactly once');
         if(chapter===35)assert.deepEqual(previous(await ids()),['1SA.10.6'],'Rachel remains the only previous comparison');
-        if(chapter===38){
-          const sample=published.find(r=>r.id==='GEN.38.sd5a651ff1d42ebcd');
-          assert.match(sample.q,/请认一认/);
+        if(chapter===12){
+          const sample=published.find(r=>r.id==='GEN.12.1');
           const row=bodyOf(sample.id);
           await row.locator('summary').press('Enter');
           const paragraphs=row.locator('.study-qa__answer p');
