@@ -184,3 +184,5 @@
 - `node test-v25-citation-links.cjs`、`node test-v25-study-qa.cjs` 和 `node test-v25-study-qa-browser.cjs V25入口`：检查全卷文字引用、问答坐标、同窗展开、章节选择、问答设置和主书／固定窗交互。
 - `python tools/build-v25-study-qa-font.py --check`（需要 FontTools 和 Brotli）与 `node test-v25-study-qa-font-browser.cjs [V25入口]`：检查整套问答的汉字补字覆盖，以及《列王纪上》22 章「乔装改扮」不再混用系统字体。补字仅供问答标题和答案使用，保留标题字重和答案中原有的强调，不影响纸本正文或笔记。
 - `node test-v25-note-refs.cjs`、`node test-v25-notes.cjs`、`node test-v25-note-sync.cjs`、`node test-v25-notes-browser.cjs`：检查各入口的列表「＋」与滚动固定、同一经文新建、查看与编辑分开，只读详情的整章和跨章原文、旧笔记延迟载入、地址及带出处引文解析、共用经文挂接、账号隔离、逐笔发送、断网补传，以及浏览器里的预览、搜索、编辑、最后一处保护和手机键盘。
+
+- 对观、脚注与页眉中表示数字区间的横线用短细横居中，按两侧数字墨高定形，不能按 OCR 长框直接拉伸；中文「一」和语句破折号不改。用 `node test-v25-full-punctuation.cjs --all` 验区间及全部页眉，并在真实浏览器查看王下 24–25 章交界。

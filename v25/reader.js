@@ -115,7 +115,12 @@
   if(saved?.explicitRef&&saved.ref&&saved.bookName===currentBook().name&&saved.page===readingLocation().page){
     preciseRef={page:saved.page,bookCode:currentBook().code,ref:saved.ref};
   }
-  if(window.PAPER_INITIAL_REF&&window.PAPER_INITIAL_REF.page===readingLocation().page)preciseRef=window.PAPER_INITIAL_REF;
+  if(window.PAPER_INITIAL_REF&&window.PAPER_INITIAL_REF.page===readingLocation().page){
+    preciseRef=window.PAPER_INITIAL_REF;
+    // Deep links have the same resize contract as a precise search jump,
+    // until the first deliberate pan/zoom. A normal bookmark is not a link.
+    if(window.location?.hash||new URLSearchParams(window.location?.search).has('ref'))searchAnchor=preciseRef;
+  }
   const capturePose=()=>({zoom:scale/fitScale,cx:(view.w/2-x)/scale,cy:(view.h/2-y)/scale,focus});
   function save(){
     if(!controllerReady)return; // transient setup/overview is never a reading position
@@ -482,6 +487,7 @@
     const visibleSide=restored?Number((view.w/2-x)/scale>=480):readingSide;
     return {x,y,scale,...view,...envelope(),pageSide:visibleSide};
   }
+  let anchorZoom=null;
   function resize(){
     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
     boundJump.finish(); // A changed viewport invalidates the captured shot; commit its target before reframing.
@@ -490,6 +496,9 @@
     if(!reframeOpening)opening?.finish();
     const widthChanged=view.w!==stage.clientWidth;
     if(widthChanged)adaptRightEdge=null;
+    if(widthChanged&&view.w&&searchAnchor&&searchAnchor===preciseRef){
+      if(anchorZoom?.ref!==searchAnchor)anchorZoom={ref:searchAnchor,zoom:scale/fitScale};
+    }else if(!searchAnchor)anchorZoom=null;
     const pose=capturePose(),dock=chapters?.getDock?.();
     if(!dock&&!reframeDirectory)interrupt(true);view={w:stage.clientWidth,h:stage.clientHeight};refreshReadingFrame();
     if(!view.w||!view.h)return;fitScale=measureFit();
@@ -503,6 +512,7 @@
     if(focus==='fit'&&!table?.multiple())scale=fitScale;
     else if(widthChanged||!flatTouch){scale=clamp(pose.zoom*fitScale,minScale(),MAX_SCALE);x=view.w/2-pose.cx*scale;y=view.h/2-pose.cy*scale;}
     if(widthChanged&&searchAnchor&&searchAnchor===preciseRef){
+      if(anchorZoom?.ref===searchAnchor)scale=clamp(anchorZoom.zoom*fitScale,fitScale,MAX_SCALE);
       if(view.w<640)scale=Math.max(1,scale);
       positionReadingAnchor(searchAnchor);
     }

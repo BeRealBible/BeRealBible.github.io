@@ -195,6 +195,65 @@
       const m=side==='before'?pre:post,list=m.get(j)||[];list.push({...word(box,f,false),errataInserted:true,paperApparatus:apparatus===true});m.set(j,list);
     }
   }
+  // This is the last ink pass. Keep the exact page, line, slot IDs, verse
+  // association, and full-size prose punctuation used by selection and curl.
+  function finishRanges(store,i,p,f,words,extraText,extraAfter){
+    const proof=root.V25RunningTitles;
+    if(!proof||store.sha!==roundSource||proof.source!==store.sha)return;
+    const insert=(map,j,box)=>{
+      const list=map.get(j)||[];
+      list.push({...word(box,f,false),errataInserted:true});map.set(j,list);
+    };
+    const title=proof.pages[i];
+    if(title&&title.every(([,j,old])=>sameTuple(p[3][j],old)&&sameTuple(words[j]?.box,old)&&!words[j].hideHatch)){
+      for(const [op,j,,boxes] of title){
+        if(op==='edit')Object.assign(words[j],word(boxes[0],f,false));
+        else for(const b of boxes)insert(op==='pre'?extraText:extraAfter,j,b);
+      }
+    }
+    // Two OCR slots conflate the entire rule with 11. Fit digits independently
+    // before sizing the rule, not as a stretched three-character string.
+    for(const [page,j,source] of [[1020,981,[1332,2103,60,22,'—11']],[1055,657,[1261,1278,61,21,'—11']]]){
+      if(i!==page||!sameTuple(words[j]?.box,source)||!sameTuple(p[3][j],source))continue;
+      const [x,y,w,h]=source;
+      Object.assign(words[j],word([x,y+9,w-28,3,'—'],f,false));
+      insert(extraAfter,j,[x+w-27,y,27,h,'11']);
+    }
+    // Include previous rounds' corrected or inserted numbers, never erased
+    // OCR. Headers sometimes encode the divider as the Han character 一.
+    if(!title&&!words.some(c=>c.text==='—'||(c.box[1]<170&&c.text==='一'))&&
+       ![...extraText.values(),...extraAfter.values()].some(list=>list.some(c=>c.text==='—')))return;
+    const visible=[];
+    for(const c of displayWords({words,extraText,extraAfter})){
+      if(c.hideHatch)continue;
+      visible.push(c);
+    }
+    const number=c=>c&&/^\d+$/.test(c.text);
+    for(let j=0;j<visible.length;j++){
+      const c=visible[j],l=visible[j-1],r=visible[j+1];
+      const [x,y,w,h]=c.box;
+      const header=c.text==='一'&&c.role==='other'&&y<170&&number(l)&&number(r);
+      if(!header&&(c.text!=='—'||(!number(l)&&!number(r))))continue;
+      const side=(other,left)=>{
+        if(!number(other))return null;
+        const [a,b,d,e]=other.box,space=left?x-a-d:a-x-w;
+        if(Math.abs(b+e/2-y-h/2)>e*.64||space< -5||space>27)return null;
+        return {edge:left?a+d:a,y:b+e/2,h:e};
+      };
+      const before=side(l,true),after=side(r,false);
+      if(!before&&!after)continue;
+      const sides=[before,after].filter(Boolean);
+      const height=sides.reduce((n,z)=>n+z.h,0)/sides.length;
+      const mid=sides.reduce((n,z)=>n+z.y,0)/sides.length;
+      const available=before&&after?after.edge-before.edge:w;
+      const cx=before&&after?(after.edge+before.edge)/2:x+w/2;
+      const width=Math.min(height*.73,Math.max(1,available-4)),stroke=height*.073;
+      const glyph=word([cx-width/2,mid-stroke/2,width,stroke,'-'],f,false);
+      // The original slot still owns the link hit area and OCR coordinates.
+      const slot=c.box.slice();slot[4]='-';
+      Object.assign(c,glyph,{box:slot,rangeDash:header?'header':'reference'});
+    }
+  }
   function model(i){
     const store=db(),p=store.get(i);if(!p)return null;
     if(p[0]!==i)throw Error('Physical page identity mismatch: '+i);
@@ -247,6 +306,7 @@
     reviewedInk(root.V25QuoteInkProof,store,i,p,f,words,extraText,extraAfter);
     reviewedInk(root.V25OcrSymbolProof,store,i,p,f,words,extraText,extraAfter);
     finishStops(store,i,p,f,words,[extraText,extraAfter]);
+    finishRanges(store,i,p,f,words,extraText,extraAfter);
     const v={version,p,tags,words,f,extraText,extraAfter,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
   }
   function* displayWords(v){
@@ -256,7 +316,7 @@
     const [x,y,w,h]=c.box;
     const meta=c.errataInserted?' data-errata-inserted="true" pointer-events="none" data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
-    return '<text'+meta+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
+    return '<text'+meta+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
   // These are the two empty versos facing the actual opening rectos in
   // this edition. Do not turn all blank leaves into title pages or paint
@@ -359,6 +419,7 @@
       sameTuple(p[3][685],[905,2268,40,38,'原'])&&sameTuple(p[3][686],[947,2292,15,13,'0'])){
       Object.assign(words[686],entry([947,2292,15,13,'。']));
     }
+    finishRanges(store,i,p,f,words,pre,post);
     return {words,pre,post,ink:retainedInk(p,patch.skip)};
   }
   // Consecutive words may share a draw call, but never move ink to a

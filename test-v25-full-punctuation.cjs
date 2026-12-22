@@ -26,18 +26,41 @@ console.log('王下7:12–13：静态纸页及翻页画布的整段标点均符�
 if(process.argv.includes('--all')){
   const gate=require('./tools/ocr-symbol-gate.cjs'),symbols=JSON.parse(fs.readFileSync('tools/ocr-symbol-seal.json','utf8')),rawCounts={};
   for(const bad of ['x"','\'','o','Ｏ','〇','○','◯','·','．','\u0060','０','。\u200b','\u201d\ufffd','13:16'])assert.equal(gate.valid(bad),false,bad);
-  assert.ok(gate.valid('①10：16。‘神’'));
+  assert.ok(gate.valid('①10：16。‘神’'));assert.equal(gate.valid('-'),false);
   const seal=JSON.parse(fs.readFileSync('tools/punctuation-visible-seal.json','utf8')),sha=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
   assert.equal(seal.canonicalSha256,root.V25PaperErrata.canonical);assert.equal(seal.sourceSha256,d.sha);
   for(const [num,name] of Object.entries(d.packs))d.installPack(num,JSON.parse(fs.readFileSync('paper-pages/'+name)));
   d.finalize();const pageIds=d.pages.filter(x=>x.b>=0).map(x=>x.pdfPage);assert.deepEqual([...pageIds],seal.pages.map(x=>x[0]));
   assert.equal(symbols.source,d.sha);assert.equal(symbols.canonical,seal.canonicalSha256);assert.equal(symbols.pages.length,seal.pages.length);
+  const chapters=new Map(),ranges={header:0,reference:0};
+  for(const book of d.books)for(const c of book.chapters){
+    if(!chapters.has(c.page))chapters.set(c.page,[]);
+    chapters.get(c.page).push(c.chapter);
+  }
   let pageIndex=0;for(const [n,count,hash] of seal.pages){const p=d.pages[n],s=g.svg(p,n,d.books);
     const nodes=Array.from(s.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)).filter(m=>!m[1].includes('visibility="hidden"'));
     const texts=nodes.map(m=>decode(m[2]));const frames=nodes.map(([_,tag],i)=>{
       const v=key=>RegExp(' '+key+'="([^"]+)"').exec(tag)?.[1],b=v('data-print-slot')?.split(' ').map(Number)||['x','y','w','h'].map(k=>Number(v('data-'+k)));
-      return {s:texts[i],b};
+      return {s:texts[i],b,range:v('data-range-dash')};
     });
+    const book=d.books[p.b],nums=chapters.get(n)||[Number(p.start.split(':')[0])];
+    const title=book.name+(book.chapters.length===1?'':[...new Set([nums[0],nums.at(-1)])].join('-'));
+    assert.equal(frames.filter(z=>z.b[1]<167).map(z=>z.s).join(''),n%2?p.displayPage+title:title+p.displayPage,'header '+n);
+    for(let j=0;j<frames.length;j++){
+      const z=frames[j];
+      if(!z.range)continue;
+      assert.equal(z.s,'-');assert.ok(Object.hasOwn(ranges,z.range));ranges[z.range]++;
+      const near=[frames[j-1],frames[j+1]].filter(k=>/^\d+$/.test(k?.s)&&Math.abs(k.b[1]+k.b[3]/2-z.b[1]-z.b[3]/2)<k.b[3]*.64);
+      assert.ok(near.length,'unpaired divider '+n);
+      const h=near.reduce((sum,k)=>sum+k.b[3],0)/near.length;
+      const mid=near.reduce((sum,k)=>sum+k.b[1]+k.b[3]/2,0)/near.length;
+      const scale=+s.match(/data-scale="([^"]+)"/)[1],dy=+s.match(/data-offset-y="([^"]+)"/)[1];
+      const [sx,,,sy,,ty]=nodes[j][1].match(/matrix\(([^)]+)\)/)[1].split(' ').map(Number);
+      // Fixture TextMetrics: width/height 100 with ascent 82.
+      assert.ok(sx*100/scale<=h*.78&&sx*100/scale>=h*.45,'divider width '+n);
+      assert.ok(sy*100/scale<=h*.083&&sy*100/scale>=h*.06,'divider thickness '+n);
+      assert.ok(Math.abs((ty-32*sy-dy)/scale-mid)<1.4,'divider centre '+n);
+    }
     assert.deepEqual(gate.signature(n,d.get(n)[3],frames,rawCounts),symbols.pages[pageIndex++],'reviewed symbol shape/position changed on PDF '+n);
     assert.equal(texts.length,count,'effective slot count p'+n);assert.equal(sha(JSON.stringify(texts)),hash,'effective SVG changed p'+n);
     // Excerpts skip erased ink, but direct neighbours retain physical IDs.
@@ -50,7 +73,9 @@ if(process.argv.includes('--all')){
       assert.equal(sha(ink),sha(nodes.map(m=>m[0]).join('')),'excerpt differs from visible printed ink p'+n);
     }
     painted=[];g.paint({getContext:()=>ctx},p,n,d.books,1);assert.deepEqual(texts,painted,'effective Canvas changed p'+n);
+    painted=[];g.paintImpression({getContext:()=>ctx},p,n,d.books,1);assert.equal(texts.join(''),painted.join(''),'motion Canvas changed p'+n);
   }
+  assert.deepEqual(ranges,{reference:1009,header:196});
   assert.deepEqual(rawCounts,symbols.rawNonHan,'OCR source character inventory changed; reaudit instead of blindly replacing');
   console.log('全书 '+seal.pages.length+' 张纸页输出均与已验收的可见文字一致（保留项另有清单）。');
 }
