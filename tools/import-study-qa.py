@@ -10,8 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CHAPTER = re.compile(r"^##\s+Chapter_(\d+)\s*$", re.M)
 SECTION = re.compile(r"^(?:#{1,6}\s*|\*\*\s*)第[12一二]类\b")
+PRIMARY_SECTION = re.compile(r"^(?:#{1,6}\s*|\*\*\s*)(?:第\s*[12一二]\s*类\b|主经文清单\s*[:：]?\s*$)")
 ANSWER = re.compile(r"^\s*(?:[-*+]\s+)?\*\*\s*(?:【(?:答案|解答|回答)】|(?:答案|解答|答|回答)\s*[：:])\s*\*\*\s*(.*)$")
-NUM = r"[0-9一二三四五六七八九十百零〇两]{1,3}"
+# Do not absorb the following Chinese count in e.g. “1:24–32三次”.
+NUM = r"(?:[0-9]{1,3}|[一二三四五六七八九十百零〇两]{1,3})"
 QUESTION = re.compile(
     rf"^(?:#{{1,6}}\s+)?(?:\*\*\s*)?(?:【|\[)?\s*"
     rf"(?:(?:疑难问题|疑难|问题|提问|问)\s*{NUM}(?:\s*[（(][^）)]*[）)])?\s*(?:[:：.、】\]]|(?=\s*(?:\*\*)?$))"
@@ -288,11 +290,15 @@ class References:
 
 
 def rebuild_bindings(rows, index):
+    # Only guess a binding if there is no verified scope for this question.
     for row in rows:
-        code, chapter, _ = row["id"].split(".")
-        row["refs"] = index.default_binding(code, int(chapter), row["q"])
         row.pop("primary", None)
-    return apply_primary_reviews(rows, index)
+    reviewed = apply_primary_reviews(rows, index)
+    for row in rows:
+        if "primary" not in row:
+            code, chapter, _ = row["id"].split(".")
+            row["refs"] = index.default_binding(code, int(chapter), row["q"])
+    return reviewed
 
 
 def binding_profile(rows):
@@ -321,9 +327,11 @@ def pairs(text, file, line0, audit):
     # Repeated records (including the older LLM_QA_START format) live under
     # chapter headings; markers are boundaries, not content.
     lines = text.splitlines()
+    # Only the structured format has these extra delimiters. Keep legacy reader copy stable.
+    section = PRIMARY_SECTION if "<!-- QAP_PRIMARY_V1 " in text else SECTION
     boundaries = [
         i for i, line in enumerate(lines)
-        if line.strip().startswith("<!--") or SECTION.match(line) or
+        if line.strip().startswith("<!--") or section.match(line) or
         re.match(r"^#{1,6}\s.*(?:研读记录|研读问题与|疑难问题与)", line)
     ]
     marks = [(i, m) for i, line in enumerate(lines) if (m := ANSWER.match(line))]

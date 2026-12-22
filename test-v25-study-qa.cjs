@@ -18,7 +18,23 @@ const sources=fs.existsSync(sourceDir)?fs.readdirSync(sourceDir).filter(n=>n.end
 assert.ok(!sources.includes('20261217.json'),'withdrawn supplement must not be reimported');
 const latest=sources.flatMap(name=>JSON.parse(fs.readFileSync(path.join(sourceDir,name),'utf8')).items);
 assert.equal(original.filter(row=>row.id.startsWith('2SA.')).length,176);
-assert.equal(original.length,2008);
+const ntBooks=bible.books.slice(43);
+const ntCodes=new Set(ntBooks.map(b=>b.code));
+const ntRows=original.filter(row=>ntCodes.has(row.id.split('.')[0]));
+assert.equal(original.length-ntRows.length,1978);
+assert.equal(ntRows.length,1416);
+assert.equal(new Set(ntRows.map(row=>row.id.split('.').slice(0,2).join('.'))).size,171);
+for(const {code,chapters} of ntBooks)for(const {chapter:ch} of chapters){
+  assert.ok(ntRows.some(row=>row.id.startsWith(code+'.'+ch+'.')),code+'.'+ch+' missing source questions');
+}
+for(const row of ntRows){
+  assert.ok(row.primary?.length,row.id+' missing primary passages');
+  assert.doesNotMatch(row.q+'\n'+row.a,/QAP_PRIMARY_V1|^#{1,6}\s*(?:第\s*[12一二]\s*类|主经文清单)/m);
+  for(const [code,ch,lo,hi] of row.refs){
+    const hits=catalog.query([lo===undefined?{code,ch}:{code,ch,lo,hi}]);
+    assert.equal(hits.filter(hit=>hit.id===row.id).length,1,row.id);
+  }
+}
 assert.equal(additions.length,latest.length,'only active supplement files may add public questions');
 const supplemental=new Map(additions.map(row=>[row.q,row]));
 assert.equal(supplemental.size,additions.length);
@@ -31,7 +47,7 @@ for(const item of latest){
     assert.equal(selected.filter(hit=>hit.id===row.id).length,1);
   }
 }
-assert.equal(library.items.length,2008+latest.length);
+assert.equal(library.items.length,3394+latest.length);
 assert.equal(original.filter(row=>row.id.startsWith('1KI.')&&row.primary).length,169);
 for(const {id,q,a,refs,primary} of library.items){
   const [b,c]=id.split('.');
@@ -51,6 +67,10 @@ for(const [book,chapters] of verses)for(const [ch,vv] of chapters){
 const query=objects=>catalog.query(objects).map(x=>x.id);
 const inChapter=(code,ch)=>({code,ch});
 const one=(code,ch,lo,hi=lo)=>({code,ch,lo,hi});
+assert.ok(query([one('ACT',1,1)]).includes('ACT.1.1'));
+assert.equal(query([one('ACT',1,18),one('MAT',27,3)]).filter(id=>id==='ACT.1.7').length,1);
+assert.ok(query([one('REV',22,7)]).includes('REV.22.10'));
+assert.ok(!query([one('REV',22,20)]).includes('REV.22.10'),'four distinct primary verses use the first cue');
 assert.ok(query([one('1KI',7,15)]).includes('1KI.7.2'),'15–22 anchors to just the starting verse');
 assert.ok(!query([one('1KI',7,16,22)]).includes('1KI.7.2'));
 assert.ok(query([inChapter('1KI',10)]).includes('1KI.10.6'),'14–29 anchors to the chapter title');

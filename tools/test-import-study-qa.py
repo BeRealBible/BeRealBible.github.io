@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("import_study_qa", Path(__file__).with_name("import-study-qa.py"))
 module = importlib.util.module_from_spec(spec)
@@ -45,6 +46,15 @@ class StudyImport(unittest.TestCase):
             self.assertEqual(module.apply_primary_reviews(rows, self.refs, path), 1)
             self.assertEqual(rows[0], legacy)
             self.assertEqual(rows[1], {**reviewed, "refs": [["1KI", 2, 1, 1]], "primary": scope})
+            # Rebuild ignores stale scopes but never guesses a reviewed question's refs.
+            rows[0]["primary"] = scope
+            apply = module.apply_primary_reviews
+            with patch.object(module, "apply_primary_reviews", side_effect=lambda r, i: apply(r, i, path)), \
+                    patch.object(self.refs, "default_binding", wraps=self.refs.default_binding) as guess:
+                self.assertEqual(module.rebuild_bindings(rows, self.refs), 1)
+                guess.assert_called_once_with("2SA", 1, "Q")
+            self.assertEqual(rows[0], legacy)
+            self.assertEqual(rows[1]["refs"], [["1KI", 2, 1, 1]])
             rows[1]["a"] = "changed"
             with self.assertRaisesRegex(ValueError, "text changed"):
                 module.apply_primary_reviews(rows, self.refs, path)
@@ -63,6 +73,26 @@ class StudyImport(unittest.TestCase):
                          {("JOS", 14), ("JOS", 15), ("DAN", 7, 13, 13)})
         self.assertEqual(self.refs.parse("王下5:27与约壹4:8的关系？", "DEU", 4),
                          {("2KI", 5, 27, 27), ("1JN", 4, 8, 8)})
+
+    def test_range_before_chinese_count(self):
+        self.assertEqual(self.refs.parse("罗马书1:24–32三次提到", "ROM", 1), {("ROM", 1, 24, 32)})
+
+    def test_spaced_category_and_passage_list_are_not_answers(self):
+        source = """## 第 1 类：研读
+**问题 1：为什么？**
+**答案：** 第一段。
+
+第二段。
+---
+## 第 2 类：疑难
+**问题 2：怎样理解？**
+**答案：** 另一段。
+## 主经文清单
+下面是内部坐标。
+<!-- QAP_PRIMARY_V1 {} -->"""
+        audit = {"fallback_question_heads": [], "unpaired_question_heads": []}
+        rows = list(module.pairs(source, "sample", 1, audit))
+        self.assertEqual([(q, a) for q, a, _ in rows], [("为什么？", "第一段。\n\n第二段。"), ("怎样理解？", "另一段。")])
 
     def test_default_does_not_publish_context_or_fill_gaps(self):
         bind = lambda q: self.refs.default_binding("GEN", 11, q)
