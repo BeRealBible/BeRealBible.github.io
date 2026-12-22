@@ -637,7 +637,11 @@
         searchKeywords();
       }
     });
-    more.onclick=()=>{append();persist();};
+    more.onclick=()=>{
+      // Commit the new list geometry in this tap. Otherwise an immediate
+      // scroll before ResizeObserver can restore the old bottom row instead.
+      remember();append();restoreRow();persist();
+    };
     // Browsing is intentional even if a previous result is still marked.
     panel.addEventListener('pointerdown',()=>{if(mode==='read')setMode('browse');});
     panel.addEventListener('wheel',()=>{if(mode==='read')setMode('browse');},{passive:true});
