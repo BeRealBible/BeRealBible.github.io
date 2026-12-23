@@ -43,7 +43,7 @@
   // Screen coordinates only. Prefer a side-by-side reading line on a desk,
   // above a finger on a narrow screen. A dragged neighbour is an obstacle,
   // never a reason to rearrange the rest of the desk.
-  function landing(lim,w,h,source,others){
+  function landing(lim,w,h,source,others,preferred){
     const {left:l,top:t,right:r,bottom:b}=lim,gap=12;
     const wide=r-l>=624,fitX=x=>clamp(x,l,r-w),fitY=y=>clamp(y,t,b-h);
     let x=fitX(l+(r-l-w)*(wide ? .82 : .5)),y=fitY(t+(b-t-h)*.4);
@@ -52,7 +52,10 @@
       xs.add(fitX(a.left-w-gap));xs.add(fitX(a.right+gap));
       ys.add(fitY(a.top-h-gap));ys.add(fitY(a.bottom+gap));
     };
-    if(source){
+    // Pinning retains the preview position unless a new neighbour (notably
+    // the just-folded search tab) would cover it.
+    if(preferred){x=fitX(preferred.left);y=fitY(preferred.top);}
+    else if(source){
       const cx=(source.left+source.right)/2,cy=(source.top+source.bottom)/2;
       const parent=others.find(a=>a.left<=cx&&cx<=a.right&&a.top<=cy&&cy<=a.bottom);
       // Two windows read as a pair when their headings (or centres) line up.
@@ -226,7 +229,7 @@
       const height=clamp((manual?.height??base.height)*z,Math.min(152*z,roomH),roomH);
       let left,top;
       if(manual)({left,top}=manual);
-      else if(config.pinAt)({left,top}=config.pinAt);
+
       else{
         // Freeze the launch geometry, not the paper camera. Only a live
         // citation follows its ink. Never rescore on ordinary pan or drag.
@@ -235,7 +238,7 @@
         if(!prev||width!==prev.width||height!==prev.height||
           lim.left!==prev.lim.left||lim.top!==prev.lim.top||lim.right!==prev.lim.right||lim.bottom!==prev.lim.bottom||
           cue?.left!==prev.cue?.left||cue?.top!==prev.cue?.top||cue?.right!==prev.cue?.right||cue?.bottom!==prev.cue?.bottom){
-          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel))};
+          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel),config.pinAt)};
         }
         ({left,top}=automatic);
       }
