@@ -114,6 +114,8 @@ async function capture(browser,url,label,width,dpr){
       await page.mouse.move(0,0);
       await still(page);
       const panel=page.locator('#v25-compare'),selector='#v25-compare .compare-slip__verse[data-cited]';
+      // Inspect settled ink; the short, interruptible reveal is tested separately.
+      await panel.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)).then(()=>true));
       const measures=()=>page.locator(selector).evaluate(el=>{
         const css=getComputedStyle(el),panel=el.closest('aside'),panelCSS=getComputedStyle(panel);
         const box=panel.getBoundingClientRect(),z=parseFloat(panelCSS.zoom)||1;

@@ -40,10 +40,113 @@
       return {top,bottom:top+Math.max(line.height,parseFloat(style.lineHeight)||0)};
     }finally{mirror.remove();}
   }
-  function createWindow({stage,scripture,id,role,home=stage.parentElement,dock,onExpand,onUse,onHide,select,getZoom}){
+  // Screen coordinates only. Prefer a side-by-side reading line on a desk,
+  // above a finger on a narrow screen. A dragged neighbour is an obstacle,
+  // never a reason to rearrange the rest of the desk.
+  function landing(lim,w,h,source,others){
+    const {left:l,top:t,right:r,bottom:b}=lim,gap=12;
+    const wide=r-l>=624,fitX=x=>clamp(x,l,r-w),fitY=y=>clamp(y,t,b-h);
+    let x=fitX(l+(r-l-w)*(wide ? .82 : .5)),y=fitY(t+(b-t-h)*.4);
+    const xs=new Set([l,r-w]),ys=new Set([t,b-h]);
+    const addEdges=a=>{
+      xs.add(fitX(a.left-w-gap));xs.add(fitX(a.right+gap));
+      ys.add(fitY(a.top-h-gap));ys.add(fitY(a.bottom+gap));
+    };
+    if(source){
+      const cx=(source.left+source.right)/2,cy=(source.top+source.bottom)/2;
+      const parent=others.find(a=>a.left<=cx&&cx<=a.right&&a.top<=cy&&cy<=a.bottom);
+      // Two windows read as a pair when their headings (or centres) line up.
+      const a=parent||source,west=a.left-l,east=r-a.right,north=a.top-t,south=b-a.bottom;
+      const beside=(wide||Math.max(north,south)<h+gap)&&Math.max(west,east)>=w+gap;
+      x=fitX((a.left+a.right-w)/2);y=fitY(parent?a.top:cy-h/2);
+      xs.add(x);ys.add(y);addEdges(source);
+      if(beside)x=east>=west?a.right+gap:a.left-w-gap;
+      else y=fitY(north>=h+gap||north>south?a.top-h-gap:a.bottom+gap);
+    }
+    if(!others.length)return {left:x,top:y};
+    xs.add(x);ys.add(y);
+    for(const a of others){
+      addEdges(a);
+      // Where full separation is impossible leave earlier titles operable.
+      ys.add(fitY(a.head+4));
+    }
+    // At most two other expanded readers, plus the small folded-tab rail.
+    // Check their edges, not a pixel grid. All measurements precede scoring.
+    let best=Infinity,answer;
+    for(const left of xs)for(const top of ys){
+      const overlap=(a,end=a.bottom,pad=0)=>
+        Math.max(0,Math.min(left+w,a.right+pad)-Math.max(left,a.left-pad))*
+        Math.max(0,Math.min(top+h,end+pad)-Math.max(top,a.top-pad));
+      let score=Math.hypot(left-x,top-y)/Math.hypot(w,h);
+      if(source)score+=30*overlap(source,source.bottom,6)/Math.max(1,(source.right-source.left+12)*(source.bottom-source.top+12));
+      for(const a of others){
+        const width=Math.max(1,Math.min(a.right-a.left,w));
+        score+=5*overlap(a)/(width*Math.min(h,a.bottom-a.top));
+        score+=8*overlap(a,a.head)/(width*(a.head-a.top));
+      }
+      if(score<best){best=score;answer={left,top};}
+    }
+    return answer;
+  }
+  // These controls can disappear synchronously (e.g. the chapter grid).
+  // Only the click currently being dispatched can supply an origin. No
+  // pointer tracking, timeout, saved coordinates or stale last-click fallback.
+  function openingSource(doc,selectedBox){
+    let launch=null;
+    doc.addEventListener('click',e=>{
+      launch=null;
+      const el=e.target.closest?.(
+        '[data-float],[data-write-note],.paper-selection-tools :is([data-study],[data-note]),.rh-float,.rh-chip,'+
+        '.edge-chapters__chapter,.pd-action[data-action=float],#vf-list [data-i],.vf-context__verse,'+
+        '#v25-citation-choice button,.scripture-cite,[data-footnote-anchor]');
+      if(!el)return;
+      const box=el.getBoundingClientRect();
+      if(!box.width||!box.height)return;
+      const pointed=e.detail&&e.clientX>=box.left&&e.clientX<=box.right&&e.clientY>=box.top&&e.clientY<=box.bottom;
+      const x=pointed?e.clientX:(box.left+box.right)/2,y=pointed?e.clientY:(box.top+box.bottom)/2;
+      const ink=el.closest('.paper-selection-tools:not([data-floating])')&&selectedBox?.();
+      // A multi-line result can be taller than the entire viewport.
+      launch={event:e,from:{x,y},cue:ink||(box.height>60?{left:x-8,right:x+8,top:y-10,bottom:y+10}:box)};
+    },true);
+    return ()=>{
+      const current=launch;launch=null;
+      return current?.event.eventPhase?{from:current.from,cue:current.cue}:null;
+    };
+  }
+  // The empty paper travels; the live, typeset reader only fades in. Its
+  // controls have their final hit boxes from the very first frame.
+  function arrive(panel,from,box,done){
+    const doc=panel.ownerDocument,win=doc.defaultView;
+    if(!panel.animate||win.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    const time=from?220:130;
+    const reveal=panel.animate([{opacity:0},{opacity:1}],{duration:time,easing:from?'cubic-bezier(.63,0,.46,1)':'ease-out'});
+    let paper,flight;
+    if(from){
+      const {left,top,width,height}=box,style=win.getComputedStyle(panel);
+      paper=doc.createElement('div');paper.className='slip-arrival';paper.setAttribute('aria-hidden','true');
+      Object.assign(paper.style,{width:width+'px',height:height+'px',zIndex:style.zIndex,
+        borderColor:style.getPropertyValue('--slip-edge')});
+      panel.before(paper);
+      const start='translate('+(from.x-22)+'px,'+(from.y-11)+'px) scale('+44/width+','+22/height+')';
+      flight=paper.animate([{transform:start,opacity:.96},{opacity:.95,offset:.72},
+        {transform:'translate('+left+'px,'+top+'px) scale(1)',opacity:0}],
+        {duration:time,easing:'cubic-bezier(.18,.65,.28,1)'});
+    }
+    function finish(){
+      reveal.onfinish=reveal.oncancel=null;
+      flight?.cancel();paper?.remove();reveal.cancel();done();
+    }
+    reveal.onfinish=reveal.oncancel=finish;
+    return finish;
+  }
+  function createWindow({stage,scripture,id,role,home=stage.parentElement,dock,onExpand,onUse,onHide,select,getZoom,nextSource,obstacles}){
     const doc=stage.ownerDocument,win=doc.defaultView;
     let config=null,stream=null,lo=0,hi=0,activeRow=null,rows=[],manual=null,adjust=null,placed=null,foldedMark=null;
     let lastTop=0,lastChapter=null,collapsed=false,loadedAt=0;
+    let source=null,automatic=null,stopArrival;
+    const interrupt=()=>stopArrival?.();
+    const bounds=()=>placed&&{left:placed.left,top:placed.top,right:placed.left+placed.width,
+      bottom:placed.top+placed.height,head:placed.top+Math.min(placed.height,42*placed.z)};
     let editor=null,resting=null,keyboardFrame=0,keyboardSettle=0;
     function node(tag,cls,text){
       const el=doc.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;
@@ -92,7 +195,8 @@
       const vv=win.visualViewport,width=vv?.width??win.innerWidth,height=vv?.height??win.innerHeight;
       const rail=doc.getElementById('reading-history'),foot=rail?.getBoundingClientRect().height||40;
       const x=vv?.offsetLeft||0,y=vv?.offsetTop||0;
-      return {left:x+8,top:y+8,right:x+width-8,bottom:y+height-Math.min(height*.35,Math.max(10,foot)+10),
+      const safeTop=dock?.getBoundingClientRect().top||0;
+      return {left:x+8,top:Math.max(y+8,safeTop),right:x+width-8,bottom:y+height-Math.min(height*.35,Math.max(10,foot)+10),
         width,height,scale:vv?.scale||1,visibleBottom:y+height-8};
     }
     function readingMark(readingPreview=false){
@@ -109,7 +213,7 @@
     function reflow(restore=null){
       if(!config||panel.hidden||collapsed)return;
       const readingPreview=panel.hasAttribute('data-reading-preview');
-      const view=limits(),z=config.picker||readingPreview?1:getZoom(),compact=win.innerWidth<640,slot=panel.dataset.slot;
+      const view=limits(),z=config.picker||readingPreview?1:getZoom(),compact=win.innerWidth<640;
       const editing=editor&&doc.activeElement===editor;
       if(!editing||!resting||Math.abs(view.width-resting.width)>24||Math.abs(view.scale-resting.scale)>.02||view.height>resting.height)resting=view;
       const keyboard=editing&&(compact||win.matchMedia('(pointer:coarse)').matches)&&resting.height-view.height>=90;
@@ -120,17 +224,20 @@
       const roomW=Math.max(1,lim.right-lim.left),roomH=Math.max(1,lim.bottom-lim.top);
       const width=clamp((manual?.width??base.width)*z,Math.min(214*z,roomW),roomW);
       const height=clamp((manual?.height??base.height)*z,Math.min(152*z,roomH),roomH);
-      // Expanded fixed slips stay where they were put on screen. A transient
-      // citation can follow its live printed cue without moving the main book.
-      let left=lim.right-width-(compact?1:12),top=lim.top+44;
-      if(slot==='1')left=lim.left+(compact?1:12);
-      if(compact&&slot==='2')top=lim.top+(lim.bottom-lim.top-height)/2;
-      else if(slot==='2'||(compact&&slot!=='1'))top=lim.bottom-height;
-      if(manual){left=manual.left;top=manual.top;}
-      else if(config.anchor?.isConnected){
-        const r=config.anchor.getBoundingClientRect(),above=r.top-lim.top,below=lim.bottom-r.bottom;
-        left=r.left+width<=lim.right?r.left:r.right-width;
-        top=below>=above?r.bottom+3:r.top-height-3;
+      let left,top;
+      if(manual)({left,top}=manual);
+      else if(config.pinAt)({left,top}=config.pinAt);
+      else{
+        // Freeze the launch geometry, not the paper camera. Only a live
+        // citation follows its ink. Never rescore on ordinary pan or drag.
+        const cue=config.anchor?.isConnected?config.anchor.getBoundingClientRect():source?.cue;
+        const prev=automatic;
+        if(!prev||width!==prev.width||height!==prev.height||
+          lim.left!==prev.lim.left||lim.top!==prev.lim.top||lim.right!==prev.lim.right||lim.bottom!==prev.lim.bottom||
+          cue?.left!==prev.cue?.left||cue?.top!==prev.cue?.top||cue?.right!==prev.cue?.right||cue?.bottom!==prev.cue?.bottom){
+          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel))};
+        }
+        ({left,top}=automatic);
       }
       left=clamp(left,lim.left,lim.right-width);top=clamp(top,lim.top,lim.bottom-height);
       if(keyboard){
@@ -139,6 +246,7 @@
       }
       const next={left,top,width,height,z};
       if(restore||!placed||Object.keys(next).some(k=>Math.abs(placed[k]-next[k])>=.02)){
+        interrupt();
         const mark=restore||(placed&&(placed.width!==width||placed.height!==height||placed.z!==z)?readingMark(readingPreview):null);
         placed=next;
         // CSS zoom re-typesets the live text, unlike stretching a compositor
@@ -261,6 +369,8 @@
       name.title=label+(collapsed?'；点击展开':'；拖动标题栏移动，也可使用方向键');
     }
     function collapse(value){
+      if(value)automatic=null;
+      interrupt();
       const focused=panel.contains(doc.activeElement);
       if(value&&!collapsed){foldedMark=readingMark();releaseEditor();picking?.close();onHide?.();}
       collapsed=value;panel.toggleAttribute('data-collapsed',value);
@@ -278,6 +388,7 @@
     }
     function close(reason='dismiss',restore=false){
       if(!config)return;
+      interrupt();automatic=null;source=null;placed=null;
       releaseEditor();picking?.close();onHide?.();
       const closed=config;closed.onDispose?.();config=null;panel.hidden=true;notePicked=[];noteFooter.remove();
       rows=[];stream=null;activeRow=null;scroll.replaceChildren();
@@ -413,7 +524,9 @@
       if(dy>0&&start.top&&atEdge(-1))extend(-1);
     },{passive:true});
     scroll.addEventListener('touchcancel',()=>{touch=null;},{passive:true});
-    panel.addEventListener('pointerdown',()=>{if(!collapsed)onUse?.();},true);
+    panel.addEventListener('pointerdown',()=>{interrupt();if(!collapsed)onUse?.();},true);
+    panel.addEventListener('keydown',interrupt,true);
+    panel.addEventListener('wheel',interrupt,{capture:true,passive:true});
     panel.addEventListener('focusin',()=>{if(!collapsed)onUse?.();});
     panel.addEventListener('keydown',e=>{
       if(e.isComposing||e.keyCode===229)return;
@@ -442,6 +555,7 @@
       if(study?typeof settings.render!=='function':!settings.rows?.length)return false;
       close('replace');
       config=settings;lastChapter=null;lastTop=0;activeRow=null;
+      source=settings.origin||nextSource();
       // The full-screen mobile library and deck hide the paper camera.
       // Keep these previews legible regardless of its zoom or fold state.
       panel.toggleAttribute('data-reading-preview',config.kind==='note-citation'||
@@ -463,13 +577,18 @@
       if(study){scroll.scrollTop=0;config.render(scroll);}
       else show(config.seed);
       if(config.focus)scroll.focus({preventScroll:true});
+      if(!config.pinAt&&placed){
+        const cue=automatic?.cue;
+        const from=source?.from||(cue&&{x:(cue.left+cue.right)/2,y:(cue.top+cue.bottom)/2});
+        stopArrival=arrive(panel,from,placed,()=>{stopArrival=null;});
+      }
       return true;
     }
-    return {panel,scroll,open,close,collapse,reflow,picking,is:(kind)=>config?.kind===kind,
+    return {panel,scroll,bounds,open,close,collapse,reflow,picking,is:(kind)=>config?.kind===kind,
       ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
-  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,onBegin,memory,onStudy,hasStudy,onWriteNote,onHide}){
+  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,onHide}){
     const doc=stage.ownerDocument,win=doc.defaultView,home=doc.createElement('div'),dock=doc.createElement('div');
     const limitNote=doc.createElement('div');
     home.id='v25-compare-layer';dock.id='v25-compare-tabs';
@@ -485,7 +604,15 @@
     const wide=win.matchMedia('(min-width:800px)'),canZoom=win.CSS?.supports?.('zoom','1');
     const getZoom=()=>slipScale(Number(stage.dataset.scale),canZoom&&wide.matches);
     let clock=0,citationAnchor=null;
-    const opts={stage,scripture,getZoom};
+    const opts={stage,scripture,dock,getZoom,nextSource:openingSource(doc,selectedBox),obstacles(panel){
+      if(panel.closest('dialog[open]'))return [];
+      const boxes=[...expanded(),preview].filter(r=>r.panel!==panel&&!r.panel.hidden).map(r=>r.bounds()).filter(Boolean);
+      if(dock.childElementCount){
+        const r=dock.getBoundingClientRect();
+        if(r.width&&r.height)boxes.push({left:r.left,right:r.right,top:r.top,bottom:r.bottom,head:r.bottom});
+      }
+      return boxes;
+    }};
     const pickingFor=(reader,onFloat)=>marks&&{marks,memory,onStudy,hasStudy,onWriteNote,onFloat,
       begin(){onBegin?.();clearSelection(reader());}};
     const preview=createWindow({...opts,id:'v25-scripture-preview',role:'preview',
@@ -516,14 +643,8 @@
       // A preview borrows screen space, never a fixed-window slot.
       if(opened.length+Number(!preview.panel.hidden)>=MAX_EXPANDED)ordered[0]?.collapse(true);
     }
-    function place(pin){
-      const taken=new Set(expanded().map(item=>item.panel.dataset.slot));
-      const current=pin.panel.dataset.slot;
-      if(current!==undefined&&!taken.has(current))return;
-      pin.panel.dataset.slot=String(Array.from({length:MAX_EXPANDED},(_,i)=>i).find(i=>!taken.has(String(i))));
-    }
     function activate(pin,keepOpen){
-      if(pin.panel.hasAttribute('data-collapsed')){makeRoom(keepOpen);place(pin);pin.collapse(false);}
+      if(pin.panel.hasAttribute('data-collapsed')){makeRoom(keepOpen);pin.collapse(false);}
       used(pin);pin.focus();
     }
     function displaySlot(key,settings,{promote=false,keepOpen}={}){
@@ -531,9 +652,13 @@
       const target=existing||pins.find(pin=>pin.panel.hidden);
       if(!target){showLimit();return false;}
       clearTimeout(limitTimer);limitNote.textContent='';
-      if(promote)preview.close('pin');
+      if(promote){
+        const former=preview;
+        if(settings.seed)settings.pinAt=former.bounds();
+        former.close('pin');
+      }
       if(existing){activate(existing,keepOpen);existing.reopen(settings.mode);return true;}
-      makeRoom(keepOpen);delete target.panel.dataset.slot;place(target);
+      makeRoom(keepOpen);
       target.key=key;
       if(settings.kind==='study'){target.panel.dataset.studyKey=key;delete target.panel.dataset.citation;}
       else{target.panel.dataset.citation=key;delete target.panel.dataset.studyKey;}

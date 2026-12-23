@@ -1071,6 +1071,7 @@
     current:readingLocation});
   compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,memory,
     onStudy:openStudy,hasStudy,onWriteNote,onHide:container=>finder?.closeNote(container),
+    selectedBox:()=>selection?.selectionBox(),
     marks:()=>selection?.verseHighlights,onBegin:()=>selection?.reset({keepFocus:true}),
     onRead:loc=>history?.visitFloat(loc),onJump:({page,code,ref},fromNotes)=>{
       if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true,fromNotes});

@@ -654,6 +654,7 @@
       // Keep cross-page actions available even when none of the picked ink
       // is on screen. As soon as selected ink returns, use that as the anchor.
       if(crossPage&&!searchForm&&!visible.length){
+        active.selectionBox=null;
         bar.dataset.docked='';bar.style.maxWidth=Math.max(1,availableWidth)+'px';
         bar.style.setProperty('--ink-hit-pad','0px');bar.style.left='50%';bar.style.top='6px';bar.style.transform='translateX(-50%)';return;
       }
@@ -672,6 +673,8 @@
         rects=[visible.find(m=>m.key===active.anchor.key)?.box||
           rects.reduce((nearest,b)=>distance(b)<distance(nearest)?b:nearest)];
       }
+      // Reuse the measured ink instead of scanning the paper again at activation.
+      active.selectionBox=compact?rects[0]:visible.find(m=>m.key===active.anchor.key)?.box||rects[0];
       const top=rects.length?Math.min(...rects.map(b=>b.top-r.top)):py;
       const bottom=rects.length?Math.max(...rects.map(b=>b.bottom-r.top)):py;
       const left=rects.length?Math.min(...rects.map(b=>b.left-r.left)):px;
@@ -961,7 +964,7 @@
     win.addEventListener?.('storage',changed);
     const accountChanged=e=>changed(e.detail||{});
     win.addEventListener?.('paper-account-data',accountChanged);
-    return {hit,tap,hold,reset,refresh,suspend,verseHighlights,isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){reset();stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);}};
+    return {selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){reset();stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);}};
   }
   return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,makeEnginePicker,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,FLOAT_ICON};
 });

@@ -276,8 +276,11 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
         else{await send('touchStart',[p]);await send('touchMove',[{x:p.x+dx,y:p.y+dy}]);await send('touchEnd',[]);}
         await settleRect();
       }
-      const before=await float.boundingBox();await drag(float.locator('.compare-slip__title'),-38,mobile?-42:40);
-      const moved=await float.boundingBox();assert.ok(moved.x<before.x-24&&Math.abs(moved.y-before.y)>25);
+      // The first slip is no longer pinned to the right. Drag into free space.
+      const before=await float.boundingBox(),dx=before.x>46?-38:38,dy=before.y>52?-42:40;
+      await drag(float.locator('.compare-slip__title'),dx,dy);
+      const moved=await float.boundingBox();
+      assert.ok(Math.abs(moved.x-before.x-dx)<2&&Math.abs(moved.y-before.y-dy)<2,JSON.stringify({before,moved,dx,dy}));
       await drag(float.locator('.compare-slip__resize'),-35,-35);
       const smaller=await float.boundingBox();assert.ok(smaller.width<moved.width-20&&smaller.height<moved.height-20,JSON.stringify({before,moved,smaller,errors}));
       await float.locator('[aria-label="收起经文浮窗"]').click();
