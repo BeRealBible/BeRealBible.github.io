@@ -29,7 +29,9 @@ const closeTo=(a,b,t=.85)=>assert.ok(Math.abs(a-b)<=t,`${a} is not close to ${b}
           return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,w:r.width,h:r.height,title:title.height,
             glyph:range.getBoundingClientRect().height,font:parseFloat(body.fontSize),layout:Number(panel.dataset.slipScale),
             transform:css.transform,book:Number(document.querySelector('#stage').dataset.scale),
-            logicalScroll:scroll.scrollTop};
+            // The same Chrome can wrap an earlier line differently at another
+            // zoom. Measure the actual reading anchor in logical pixels.
+            anchorOffset:scroll.querySelector('[data-verse-id="GEN.2:15"]')?.offsetTop-scroll.scrollTop};
         });
         const bookZoom=async(p,factor=1.3)=>{
           assert.equal(await p.evaluate((p,f)=>{
@@ -59,7 +61,7 @@ const closeTo=(a,b,t=.85)=>assert.ok(Math.abs(a-b)<=t,`${a} is not close to ${b}
         await area.evaluate(el=>{el.scrollTop=el.querySelector('[data-ref="2:15"]').offsetTop-18;});
         await settle();
         const a=await read(pin);await bookZoom(pin);const b=await read(pin);
-        check(a,b);closeTo(b.logicalScroll,a.logicalScroll,2);
+        check(a,b);closeTo(a.anchorOffset,18,2);closeTo(b.anchorOffset,a.anchorOffset,2);
         if(process.env.SLIP_SCALE_SHOTS)await page.screenshot({path:path.join(process.env.SLIP_SCALE_SHOTS,`compare-zoom-${width}.png`)});
 
         await fit();
@@ -70,7 +72,7 @@ const closeTo=(a,b,t=.85)=>assert.ok(Math.abs(a-b)<=t,`${a} is not close to ${b}
           const manual=await read(pin);await bookZoom(pin);const resized=await read(pin);
           check(manual,resized);
           closeTo(resized.left,manual.left,1);closeTo(resized.top,manual.top,1);
-          closeTo(resized.logicalScroll,manual.logicalScroll,2);
+          closeTo(manual.anchorOffset,18,2);closeTo(resized.anchorOffset,manual.anchorOffset,2);
         }
         const beforeFolding=await read(pin);
         await pin.getByRole('button',{name:'收起经文浮窗',exact:true}).click();await settle();
@@ -81,7 +83,7 @@ const closeTo=(a,b,t=.85)=>assert.ok(Math.abs(a-b)<=t,`${a} is not close to ${b}
         await pin.locator('.compare-slip__title').click();await settle();
         const restored=await read(pin);
         check(beforeFolding,restored);
-        closeTo(restored.logicalScroll,beforeFolding.logicalScroll,2);
+        closeTo(restored.anchorOffset,beforeFolding.anchorOffset,2);
         for(let n=0;n<6;n++)await click('zoom-in');
         const limit=await read(pin);
         assert.ok(limit.left>=0&&limit.top>=0&&limit.right<=width+.2&&limit.bottom<=h+.2,JSON.stringify(limit));
