@@ -6,13 +6,12 @@
   const Page=window.PaperPage,Material=window.PaperBookMaterial;
   const stage=$('stage'),book=$('book'),papers=[$('left-paper'),$('right-paper')];
   const quickDirectory=$('v25-book-directory');
-  // Touch devices can drop large composited tiles when a zoomed spread is
-  // also used as a snapshot, transformed leaf or cover animation. Keep the
-  // V25 touch reader in the normal paint path, including large tablets.
-  const flatTouch=document.documentElement.dataset.readerBuild==='index-25'&&
-    (matchMedia('(pointer: coarse)').matches||/Android/i.test(navigator.userAgent));
-  if(flatTouch)stage.dataset.paperPaint='flat-touch';
+  const core=window.V25ReaderCore;
   const v25=document.documentElement.dataset.readerBuild==='index-25';
+  const platform=core.environment({v25,coarse:matchMedia('(pointer: coarse)').matches,
+    ua:navigator.userAgent,host:window.PAPER_ANDROID});
+  const {flatTouch}=platform;
+  if(flatTouch)stage.dataset.paperPaint='flat-touch';
   const curl=v25?new URLSearchParams(location.search).get('curl'):null;
   // The ordinary physical V25 entry includes the tested full reader. An
   // explicit no-motion route and the system's accessibility setting remain.
@@ -24,7 +23,7 @@
   const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Only the physical web reader changes pace. Dragging still uses the
   // pointer's exact progress; only the automatic remainder is stretched.
-  const calmWeb=v25&&D.physical===true&&window.PAPER_ANDROID!==true;
+  const calmWeb=v25&&D.physical===true&&!platform.native;
   // Use the same interaction profile as the finder even after unfolding.
   const phoneWeb=()=>document.documentElement.hasAttribute('data-phone-finder');
   // Size the printed SVG at reading resolution on desktops too. Keeping a
@@ -49,13 +48,8 @@
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
   storage?.onPositionWarning?.(feedback);
-  if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
-  // Keep a saved camera; only the physical spread comes from the very same
-  // resolved/clamped location that was loaded by the progressive boot.
-  if(Number.isInteger(window.V25PaperDelivery?.initialSpread))spread=window.V25PaperDelivery.initialSpread;
-  if(saved?.page===spread)readingSide=0;
-  if(Number.isInteger(window.PAPER_INITIAL_SPREAD)){spread=clamp(window.PAPER_INITIAL_SPREAD&~1,FIRST_SPREAD,MAX_SPREAD);saved=null;readingSide=1;}
-  if(Number.isInteger(window.PAPER_INITIAL_PAGE))readingSide=window.PAPER_INITIAL_PAGE&1;
+  ({saved,spread,readingSide}=core.initialPosition({saved,first:FIRST_SPREAD,last:MAX_SPREAD,
+    delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
   const delivery=window.V25PaperDelivery;let paperIntent=0;
   // Older/cancelled network replies must not move the bookmark. Stay on the
@@ -125,8 +119,10 @@
   const capturePose=()=>({zoom:scale/fitScale,cx:(view.w/2-x)/scale,cy:(view.h/2-y)/scale,focus});
   function save(){
     if(!controllerReady)return; // transient setup/overview is never a reading position
-    const p=capturePose();
-    try{storage?.setItem('paper-bible-position-v1',JSON.stringify({spread,page:Math.min(spread+readingSide,LAST_PAGE),zoom:p.zoom,centerX:p.cx,centerY:p.cy,focus,bookName:currentBook().name,ref:readingLocation().ref,explicitRef:!!preciseRef&&preciseRef.page===readingLocation().page,edition:D.edition}));}catch{}
+    const position=core.bookmark({spread,readingSide,last:LAST_PAGE,pose:capturePose(),
+      bookName:currentBook().name,location:readingLocation(),precise:preciseRef,edition:D.edition});
+    try{storage?.setItem('paper-bible-position-v1',JSON.stringify(position));}
+    catch{feedback('未能保存阅读位置，重新打开时可能回到之前的位置');}
   }
   function feedback(text,delay=2200){
     clearTimeout(feedbackTimer);$('gesture-feedback').textContent=text;$('gesture-feedback').classList.remove('idle');
@@ -136,23 +132,14 @@
   // at either extreme changes the exposed paper, not the size of its boards.
   let fullCutWidth=null;
   function boardLayout(bounds=index.getBounds()){
-    // Convertible PCs can report a coarse primary pointer. A wide desk with
-    // its entire case in shot follows the desk rule, not the phone/pointer rule.
-    const desktopOS=/Windows|Macintosh|CrOS|Linux (x86_64|i[36]86)/i.test(navigator.userAgent);
-    if(!table?.multiple()&&(view.w<600||(flatTouch&&!(desktopOS&&view.w>=720)&&!(view.w>=960&&view.w>view.h))))return null;
+    if(!core.showCase(view,platform,table?.multiple()))return null;
     if(fullCutWidth===null){
       const b=window.PaperEdgeIndex.layout(D.books,D.pages.length,(D.pages.length/2)&~1,smoothProfile ? .7 : 1,FIRST_SPREAD).bounds;
       fullCutWidth=b.leftExtent+b.rightExtent;
     }
-    const width=960+fullCutWidth+14;
-    const left=bounds.leftExtent+7+(fullCutWidth-bounds.leftExtent-bounds.rightExtent)/2;
-    return {left,width,top:-6,bottom:714};
+    return core.boardLayout(bounds,fullCutWidth);
   }
-  function boardPose(){
-    const b=boardLayout();if(!b)return null;
-    const ox=x-b.left*scale,oy=y+b.top*scale;
-    return {...b,ox,oy,scale,whole:ox>=-1&&ox+b.width*scale<=view.w+1&&oy>=-1&&y+b.bottom*scale<=view.h+1};
-  }
+  function boardPose(){return core.boardPose(boardLayout(),view,x,y,scale);}
   // Keep the original piece of leather in desk coordinates throughout the entire
   // opened scene. Re-rasterizing a textured child of a page that is sliding
   // underneath can change corner pixels even when its computed rect is unchanged.
@@ -316,10 +303,7 @@
   // that stage (browser zoom, changing browser controls, resumed tabs).
   function refreshReadingFrame(){
     const rect=stage.getBoundingClientRect(),vv=flatTouch&&window.visualViewport;
-    const left=vv?clamp(vv.offsetLeft-rect.left,0,view.w):0,top=vv?clamp(vv.offsetTop-rect.top,0,view.h):0;
-    const right=vv?clamp(vv.offsetLeft+vv.width-rect.left,left,view.w):view.w;
-    const bottom=vv?clamp(vv.offsetTop+vv.height-rect.top,top,view.h):view.h;
-    visibleFrame=right>left&&bottom>top?{left,top,right,bottom,w:right-left,h:bottom-top}:null;
+    visibleFrame=core.visibleFrame(view,rect,vv);
     return readingFrame();
   }
   function readingFrame(){
@@ -370,7 +354,7 @@
     if(!panOnly)updateIndex();
     syncCase();table?.layout();positionReadingShortcuts();chapters?.reposition?.();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
   }
-  function measureFit(){const e=envelope(),margin=view.w<560?30:120;return Math.min((view.w-margin)/(e.right-e.left),(view.h-(view.w<560?38:120))/e.bottom);}
+  function measureFit(){return core.fit(view,envelope());}
   function fit(){
     interrupt(true);adaptRightEdge=null;focus='fit';fitScale=measureFit();scale=fitScale;
     if(table?.multiple()){const b=boardLayout();x=(view.w-b.width*scale)/2+b.left*scale;y=(view.h-724*scale)/2;}
@@ -1683,7 +1667,7 @@
   if(!window.V25Account?.usingProfile)save();
   // Explicit PC web host only. Never load secondary ink during the cover
   // animation, and never infer a desktop from a foldable's viewport width.
-  if(history&&D.physical&&window.V25PcDesk&&!window.PAPER_ANDROID&&document.documentElement.hasAttribute('data-pc-finder')){
+  if(history&&D.physical&&window.V25PcDesk&&!platform.native&&document.documentElement.hasAttribute('data-pc-finder')){
     function mountTable(){
       if(table||stage.hasAttribute('data-v25-opening'))return;
       table=window.V25PcDesk({stage,surface:caseDesk,history,storage,initial:readingLocation(),liveId:deskKey,
