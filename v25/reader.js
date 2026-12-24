@@ -96,22 +96,28 @@
   }
   window.addEventListener('pagehide',cancelInk);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInk();});
-  let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
+  let lastTurnDirection=1;
+  const warming=core.warmQueue({
+    later:(fn,ms)=>setTimeout(fn,ms),clear:id=>clearTimeout(id),now:()=>performance.now(),
+    idle:(fn,ms)=>window.requestIdleCallback(fn,ms?{timeout:ms}:undefined),
+    drop:id=>window.cancelIdleCallback?.(id)
+  });
+  window.addEventListener('pagehide',warming.stop);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)warming.stop();});
   function warmNeighbour(){
-    if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
-    const epoch=++warmEpoch,at=spread,n=spread+2*lastTurnDirection;
-    clearTimeout(warmTimer);window.cancelIdleCallback?.(warmIdle);
-    if(n<FIRST_SPREAD||n>MAX_SPREAD)return;
-    const letters=Page.warmLeafMetrics([n,n+1]);
-    const arm=()=>{warmIdle=window.requestIdleCallback(slice);};
-    function slice(deadline){
-      if(epoch!==warmEpoch||at!==spread||document.hidden)return;
-      if(opening?.active||gesture||fold||jumpState||startPanKind||pointers.size||coastFrame){warmTimer=setTimeout(arm,600);return;}
-      const end=performance.now()+5;
-      while(deadline.timeRemaining()>1&&performance.now()<end){if(letters.next().done)return;}
-      arm();
-    }
-    warmTimer=setTimeout(arm,700);
+    warming.stop();
+    if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback||document.hidden)return;
+    const at=spread,n=spread+2*lastTurnDirection;
+    const preload=false;
+    const usable=()=>true;
+    const idle=()=>true;
+    if(!preload&&(n<FIRST_SPREAD||n>MAX_SPREAD))return;
+    if(!usable())return;
+    warming.start({preload,
+      live:()=>at===spread&&!document.hidden&&usable(),
+      busy:()=>!!(opening?.active||gesture||fold||jumpState||startPanKind||pointers.size||coastFrame||!idle()),
+      work:()=>Page.warmLeafMetrics([n,n+1])
+    });
   }
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,

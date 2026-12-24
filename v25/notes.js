@@ -47,9 +47,17 @@
       if(snapshot)return snapshot;
       const items=new Map();
       try{for(let i=0,n=storage?.length??0;i<n;i++){
-        const key=storage.key(i);if(!key?.startsWith(prefix))continue;
-        const item=decode(key,storage.getItem(key));if(item)items.set(item.id,item);
-      }}catch{/* Cache still retains unsaved drafts for the current reading session. */}
+        const key=storage.key(i);if(key==null)throw Error('Interrupted note scan');
+        if(!key.startsWith(prefix))continue;
+        const value=storage.getItem(key);if(value==null)throw Error('Missing note during scan');
+        const item=decode(key,value);if(item)items.set(item.id,item);
+      }}catch{
+        // A partial index must not authorize a replacement or be cached
+        // until a storage event. Retry on the next query; keep RAM drafts.
+        items.clear();
+        for(const [id,item] of drafts)if(item)items.set(id,item);
+        return {items,index:null,incomplete:true};
+      }
       for(const [id,item] of drafts)if(item)items.set(id,item);else items.delete(id);
       snapshot={items,index:null};return snapshot;
     }
@@ -58,6 +66,7 @@
       const id=desc.noteId??desc.key;
       if(!desc.key||!validId(id)||desc.objects.length>256||desc.refs?.length>256||typeof text!=='string'||text.length>LIMIT)return false;
       const data=load(),was=data.items.get(id),key=keyFor(id);
+      if(data.incomplete)return false;
       const item=text.trim()?{id,...links(desc),label:desc.fullTitle,text}:null;
       if(!item&&!was&&!drafts.has(id))return true;
       if(item&&was?.text===text&&JSON.stringify(was.anchorObjects??was.refs)===JSON.stringify(item.anchorObjects??item.refs)&&!drafts.has(id))return true;
@@ -77,7 +86,8 @@
       let durable=false;
       try{
         if(!storage)throw Error();
-        if(item)storage.setItem(key,JSON.stringify({...(id===desc.key?{}:{id}),...links(desc),text:item.text,times:item.times,...kindFields(item)}));else storage.removeItem(key);
+        const result=item?storage.setItem(key,JSON.stringify({...(id===desc.key?{}:{id}),...links(desc),text:item.text,times:item.times,...kindFields(item)})):storage.removeItem(key);
+        if(result===false)throw Error('Note not persisted');
         drafts.delete(id);durable=true;
       }catch{drafts.set(id,item);}
       if(item)data.items.set(id,item);else data.items.delete(id);
@@ -93,7 +103,7 @@
         if(saved?.text!==item.text||kindOf(saved.kind)!==item.kind||saved.kindPending!==item.kindPending||
           JSON.stringify(saved.anchorObjects??saved.refs)!==JSON.stringify(item.anchorObjects??item.refs))return false;
         delete saved.kind;delete saved.kindPending;
-        storage.setItem(key,JSON.stringify({...saved,...kindFields({kind,kindPending:pending})}));
+        if(storage.setItem(key,JSON.stringify({...saved,...kindFields({kind,kindPending:pending})}))===false)return false;
       }catch{return false;}
       item.kind=kind;
       if(pending)item.kindPending=pending;else delete item.kindPending;
@@ -108,12 +118,12 @@
       try{
         const key=keyFor(id),saved=JSON.parse(storage.getItem(key));
         if(saved?.text!==item.text||JSON.stringify(saved.anchorObjects??saved.refs)!==JSON.stringify(item.anchorObjects??item.refs))return;
-        storage.setItem(key,JSON.stringify({...saved,times:next}));
+        if(storage.setItem(key,JSON.stringify({...saved,times:next}))===false)return;
         item.times=next;notify(id,'cloud');
       }catch{/* Re-read on next sync; never replace an unsaved draft. */}
     }
     return {KINDS,setKind,setTimes,get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
-      write,isDurable:id=>!drafts.has(id),
+      write,readable:()=>!load().incomplete,isDurable:id=>!drafts.has(id),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
       invalidate(key){if(key==null||key.startsWith(prefix)){snapshot=null;notify();}}};
   }

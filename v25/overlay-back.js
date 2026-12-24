@@ -3,9 +3,13 @@
   'use strict';
   const win=window,doc=win.document,h=win.history;
   const native=win.PAPER_ANDROID===true;
-  const closeRequests=!native&&(/Android/i.test(win.navigator.userAgent)||win.navigator.userAgentData?.platform==='Android');
   const key='paperV25OverlayBack',legacy='paperV25NoteBack',entries=new Set(),dialogOrder=new WeakMap();
-  const readDepth=()=>Number.isSafeInteger(h.state?.[key])&&h.state[key]>0?h.state[key]:h.state?.[legacy]===true?1:0;
+  const readDepth=()=>{
+    try{
+      const state=h.state;
+      return Number.isSafeInteger(state?.[key])&&state[key]>0?state[key]:state?.[legacy]===true?1:0;
+    }catch{return 0;}
+  };
   let sequence=0,watcher=null,queued=false,depth=readDepth(),cleanup=null,gesture=0,needsGesture=false,dormant=false;
 
   function stack(){
@@ -39,13 +43,17 @@
     // Native dialogs already watch close requests. Never let a watcher for
     // a background slip take their request instead.
     if(!top||top.dialog){watcher?.destroy();watcher=null;}
-    else if(closeRequests&&!watcher&&typeof win.CloseWatcher==='function')try{
-      const active=watcher=new win.CloseWatcher();
+    // Use the available close mechanism, not a UA guess. History and the
+    // watcher can each be denied independently. Explicit close and Escape
+    // stay usable even in an embedded browser that denies both.
+    else if(!watcher&&typeof win.CloseWatcher==='function')try{
+      const active=new win.CloseWatcher();
       active.addEventListener('close',()=>{
         if(watcher!==active)return;
         watcher=null;dismiss(stack().at(-1));
       },{once:true});
-    }catch{}
+      watcher=active;
+    }catch{watcher=null;}
 
     if(cleanup)return;
     depth=readDepth();
@@ -62,7 +70,7 @@
         while(depth<layers.length){
           h.pushState({...h.state,[key]:depth+1},'');depth++;
         }
-      }catch{}
+      }catch{depth=readDepth();}
     }
   }
   function schedule(){
@@ -86,7 +94,10 @@
       const layers=stack();
       if(previous>depth){
         if(layers.length)dismiss(layers.at(-1));
-        else if(dormant){dormant=false;h.go(-depth-1);return;}
+        else if(dormant){
+          dormant=false;
+          try{h.go(-depth-1);return;}catch{depth=readDepth();}
+        }
       }else if(depth>previous&&!layers.length){
         // Forward into an old guard does not reopen a dismissed overlay.
         dormant=true;

@@ -2,6 +2,35 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const core = require('./v25/reader-core.js');
 
+test('idle preheat belongs to one spread; cancellation, rejection and unavailable scheduler are safe',async()=>{
+  const jobs=new Map(),paint=[];
+  let id=0,blocked=false,busy=false,resolve;
+  function schedule(fn,delay){jobs.set(++id,{fn,delay});return id;}
+  function tick(delay){
+    assert.equal(jobs.size,1);
+    const [[key,job]]=jobs;assert.equal(job.delay,delay);jobs.delete(key);
+    job.fn({timeRemaining:()=>5});
+  }
+  const queue=core.warmQueue({later:schedule,clear:key=>jobs.delete(key),
+    idle:(fn,ms)=>{if(blocked)throw Error('idle denied');return schedule(fn,ms);},
+    drop:key=>jobs.delete(key),now:()=>0});
+  const fire=(work,preload=true)=>queue.start({work,live:()=>true,busy:()=>busy,preload});
+  fire(function*(){yield new Promise(r=>{resolve=r;});paint.push('stale');});
+  tick(290);tick(48);
+  fire(function*(){paint.push('fresh');});
+  resolve();await Promise.resolve();busy=true;
+  tick(290);tick(48);busy=false;tick(240);tick(48);
+  assert.deepEqual(paint,['fresh']);assert.equal(jobs.size,0);
+  fire(function*(){throw Error('metrics unavailable');},false);
+  tick(700);tick(undefined);assert.equal(jobs.size,0);
+  fire(function*(){yield Promise.reject(Error('pack failed'));paint.push('wrong');});
+  tick(290);tick(48);await Promise.resolve();assert.equal(jobs.size,0);
+  fire(function*(){});tick(290);queue.stop();assert.equal(jobs.size,0);
+  blocked=true;fire(function*(){});tick(290);
+  assert.equal(jobs.size,0);assert.equal(queue.failures(),3);
+  assert.deepEqual(paint,['fresh']);
+});
+
 test('render compatibility never grants native controls; touch is not a size', () => {
   const select = options=>core.environment({v25:true, coarse:false, ua:'Android', ...options});
   assert.deepEqual(select({}), {flatTouch:true, desktop:false, native:false});

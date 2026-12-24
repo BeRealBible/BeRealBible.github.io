@@ -73,7 +73,8 @@
       if(k===undefined){if(resident.size===keys.length)D.finalize();return;}
       busy=true;try{await loadKey(k,'low');}catch{failed.add(k);}busy=false;later();
     }
-    function later(){clearTimeout(timer);timer=setTimeout(()=>{if(window.requestIdleCallback)requestIdleCallback(next,{timeout:1800});else next();},170);}
+    function later(){clearTimeout(timer);timer=setTimeout(()=>{try{if(window.requestIdleCallback){requestIdleCallback(next,{timeout:1800});return;}}catch{/* Timer already yielded; allow demand loading. */}
+      next();},170);}
     if(stage)new MutationObserver(later).observe(stage,{attributes:true,attributeFilter:['data-spread']});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)later();});
     later();
@@ -89,7 +90,20 @@
   // and the remaining tail stock for the desk renderer.
   if(Number.isInteger(end)&&end>0&&end<=D.count&&meta.pages.slice(end+1).every(p=>p.blank&&p.b<0))meta.readingLastPage=end;
   let raw;try{raw=localStorage}catch{}
-  let accountStorage;try{accountStorage=window.V25Account?.readerStorage(raw,meta.edition);}catch{/* Guest reading must not depend on the account service. */}
+  let accountStorage,readingOnly=false;
+  function isolate(){
+    // An unknown owner is not a guest. The physical adapter still supports
+    // this reading session in RAM without migrations, disk writes or sync.
+    readingOnly=true;raw=undefined;
+    const status=document.getElementById('paper-personal-sync-status');
+    if(status)status.textContent='未能确认本机阅读档，本次阅读记录无法保存，已暂停同步。请检查存储后重新打开。';
+    window.V25Account?.readerUnavailable?.();
+  }
+  try{
+    if(window.V25_ACCOUNT_CONFIG?.url&&window.V25Account===undefined)throw Error('账号模块未载入');
+    accountStorage=window.V25Account?.readerStorage(raw,meta.edition);
+    if(!accountStorage&&window.V25Account?.usingProfile)isolate();
+  }catch{isolate();}
   // Reader profiles accept only marks for this edition. Never scan the guest's
   // legacy keys or write its completed-migration markers from a signed-in view.
   // Per-profile alias migration is idempotent (source and destination checked).
@@ -138,6 +152,6 @@
   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
   root.dataset.ruleLayout='ready';root.dataset.physicalEdition=D.sha;
   if(!local)setTimeout(warm,3600);
-  try{window.V25Account?.readerReady();}catch{/* An unavailable account must not close the book. */}
+  if(!readingOnly)try{window.V25Account?.readerReady();}catch{storage.detach();isolate();}
  }catch(e){root.dataset.ruleLayout='unavailable';loading.setAttribute('role','alert');note.textContent='书页未能打开，请重试。';console.error('V25 原纸阅读器',e)}
 })();

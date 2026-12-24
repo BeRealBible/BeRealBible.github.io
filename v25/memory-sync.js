@@ -13,7 +13,8 @@
   const owner=()=>win.V25Account?.notesScope||null;
   const object=x=>x&&typeof x==='object'&&!Array.isArray(x);
   const requireValid=ok=>{if(!ok)throw Error('背经卡片数据不完整，已保留本机记录');};
-  let valid=()=>true,generation=0,flight=null,timer,transport,connected=false;
+  let valid=()=>true,generation=0,flight=null,timer,transport,connected=false,failed=false;
+  const pending=()=>win.dispatchEvent(new win.Event('paper-personal-dirty'));
   function check(id){
     const match=address.exec(id);
     requireValid(match&&valid({code:match[1],ref:match[2]}));
@@ -72,6 +73,15 @@
     const scope=owner();
     return scope?visible(state(scope)):legacy(null);
   }
+  // Manual sync waits for several independent collections. Recheck the queue
+  // at the end, not only when this collection's earlier RPC finished.
+  function hasPending(){
+    const scope=owner();if(!scope)return false;
+    try{
+      const s=state(scope);
+      return failed||Object.keys(s.pending).length>0||Object.keys(s.seed).length>0;
+    }catch{return true;}
+  }
   function persist(scope,s){
     // One durable write includes visible rows AND the offline queue. The
     // legacy mirror is for older tabs; it is never re-imported after success.
@@ -97,7 +107,7 @@
     for(const id of before.keys()){
       s.pending[key(id)]='0';s.pending[pin(id)]='0';delete s.counts[id];
     }
-    persist(scope,s);schedule(0);
+    persist(scope,s);if(Object.keys(s.pending).length)pending();schedule(0);
   }
   const changed=()=>win.dispatchEvent(new win.Event('paper-memory-changed'));
   async function exchange(scope,epoch){
@@ -130,8 +140,20 @@
     if(!scope||!connected||!transport)return Promise.resolve(false);
     if(flight)return flight;
     const run=()=>exchange(scope,epoch);
-    const work=win.navigator.locks?win.navigator.locks.request(journal+scope,run):run();
-    flight=work.finally(()=>{
+    // Restricted contexts can reject access before returning a promise.
+    // Keep entry into the local deck independent from network coordination.
+    let work;
+    try{work=win.navigator.locks?win.navigator.locks.request(journal+scope,run):run();}
+    catch(error){work=Promise.reject(error);}
+    flight=work.then(ok=>{
+      if(epoch===generation&&ok)failed=false;
+      return ok;
+    },error=>{
+      if(epoch===generation&&owner()===scope){failed=true;pending();}
+      if(error?.name==='SecurityError'||error?.name==='QuotaExceededError')
+        throw Error('本机存储或权限受限，请检查后重试。');
+      throw error;
+    }).finally(()=>{
       if(epoch!==generation)return;
       flight=null;
       const dialog=win.document.getElementById('memory-deck');
@@ -141,13 +163,13 @@
   }
   function connect(validate){
     valid=validate;if(connected)return;connected=true;
-    win.addEventListener('paper-note-scope-changed',()=>{generation++;flight=null;schedule(0);});
-    win.addEventListener('storage',e=>{if(owner()&&e.key===journal+owner())changed();});
+    win.addEventListener('paper-note-scope-changed',()=>{generation++;flight=null;failed=false;schedule(0);});
+    win.addEventListener('storage',e=>{if(owner()&&e.key===journal+owner()){if(hasPending())pending();changed();}});
     win.addEventListener('online',()=>schedule(0));
     win.addEventListener('pageshow',()=>schedule(0));
     win.document.addEventListener('visibilitychange',()=>schedule(0));
     schedule(0);
   }
   function bind(send){transport=send;schedule(0);}
-  return {connect,bind,records,save,sync};
+  return {connect,bind,records,save,sync,hasPending};
 });

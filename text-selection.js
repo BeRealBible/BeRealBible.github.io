@@ -746,11 +746,13 @@
         return targetsFor(row).every(({key,id})=>marks(key).has(id));
       };
     }
-    function writeMarks(entries,value){
+    function writeMarks(entries,value,receipt){
       let durable=true;
       for(const {key,id} of entries){
         try{
-          const k=unitKey(key,id);
+          const k=unitKey(key,id),old=storage.getItem(k);
+          // Unknown styles belong to another writer, not our binary gold pen.
+          if(old!=null&&old!=='0'&&old!=='1'){durable=false;continue;}
           // Never leave a persisted mark without its page flag. A failed
           // flag may read as "1" from RAM and still needs a retry.
           const flag=key+'~used',ready=storage.getItem(flag)==='1'&&!storage.isPending?.(flag);
@@ -759,7 +761,8 @@
           if(ready||storage.setItem(flag,'1')!==false||storage.profileRetains?.(flag,'1')){
             const bit=value?'1':'0',saved=storage.setItem(k,bit)!==false;
             if(saved||storage.profileRetains?.(k,bit)){
-              if(!saved)durable=false;
+              if(!saved||storage.isPending?.(flag)||storage.isPending?.(k))durable=false;
+              else if(receipt)receipt.saved=true;
               session.get(key)?.delete(id);continue;
             }
           }
@@ -807,10 +810,11 @@
     function highlight(){
       if(!active?.count||active.chapters.size)return;
       const remove=allSaved();
-      const durable=writeMarks(active.highlights,!remove);
+      const receipt={},durable=writeMarks(active.highlights,!remove,receipt);
       reset();changedMarks();
       const message=remove?'已取消高亮':'已高亮';
-      if(durable)feedback(message);else storageWarning(message+'（仅本次阅读）');
+      if(durable)feedback(message);
+      else storageWarning(message+(receipt.saved?'（部分仅本次阅读有效）':'（仅本次阅读）'));
     }
     function toggle(t){
       serial++;

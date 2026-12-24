@@ -119,7 +119,7 @@
    write('v25-notes:'+d.edition+':'+window.V25OriginalData.sha,String(changed));
   }
   return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,
-   isPending:k=>ram.has(k+suffix)||raw?.isPending?.(k+suffix)===true,
+   detach:()=>{raw=undefined;},isPending:k=>ram.has(k+suffix)||raw?.isPending?.(k+suffix)===true,
    profileRetains:(k,v)=>!ram.has(k+suffix)&&profileHas(k+suffix,v),
    onPositionWarning:fn=>{warnPosition=fn;},onHistoryWarning:fn=>{warnHistory=fn;}};
  };

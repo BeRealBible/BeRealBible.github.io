@@ -50,6 +50,11 @@
         durable=true;
       }catch{durable=false;}
     }
+    // A failed body scan is not an empty collection. Check again after
+    // awaiting the network: another writer can invalidate this cache.
+    function checkLocal(){
+      if(model.readable?.()===false)throw Error('未能读取本机笔记，请检查存储后重试');
+    }
     function readJournal(raw,target){
       const data=JSON.parse(raw);
       // Validate the entire writer before replaying any part of it. Skipping
@@ -86,6 +91,7 @@
         const raw=storage.getItem(key);
         if(raw!==null)readJournal(raw,new Map());
       }
+      if(states.size)checkLocal();
       for(const {desc,text,pending} of states.values()){
         const first=pending[0];
         model.write(first.kind&&model.KINDS?.includes(first.kind)?{...desc,kind:first.kind,kindPending:first.id}:desc,text);
@@ -217,7 +223,9 @@
     let receipts=new Map(),checked=false,readFailed=false,reportRead=false;
     transport={...io,write:note=>io.write(note),async list(known){
       try{
+        checkLocal();
         const rows=await io.list(known);
+        checkLocal();
         if(!Array.isArray(rows))throw Error('Invalid note collection');
         if(active()&&model.noteTimes)await reconcileTimes(rows,known);
         if(active()){
@@ -274,6 +282,7 @@
     }
     function resume(){for(const s of states.values())process(s);}
     function merge(remote){
+      checkLocal();
       if(!Array.isArray(remote))throw Error('Invalid note collection');
       if(reportRead){reportRead=false;queueMicrotask(()=>notify());}
       for(const r of remote){
@@ -326,6 +335,7 @@
       }finally{clearTimeout(timer);requests.delete(ticket);}
     }
     async function syncNow(){
+      checkLocal();
       await drain();
       if(!restoreWriter){
         const foreign=new Set();
@@ -361,6 +371,7 @@
         }
         if(missing())throw Error('有本机笔记未在云端找到，已保留原文');
         if(!await syncKinds()||pendingKinds())throw Error('笔记类型尚未同步，已保留本机记录');
+        checkLocal();
       }
       return true;
     }

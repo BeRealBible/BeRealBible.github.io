@@ -39,7 +39,7 @@
       return book&&chapter?book+':'+Number(chapter):'';
     };
     const matches=(a,b)=>byChapter&&identity(a)&&identity(b)?identity(a)===identity(b):same(a,b);
-    let raw=null,state=fresh(),current=null,removed=null;
+    let raw=null,state=fresh(),current=null,removed=null,refused=false;
     const find=id=>state.items.find(e=>e.id===id);
     // A pin is an independent physical copy, even when its bookmark happens
     // to land on the same chapter as an ordinary recent record.
@@ -54,13 +54,19 @@
     function pull(){
       let next;try{next=storage?.getItem(key)??null;}catch{return;}
       if(next===raw)return;
-      raw=next;state=decode(next,pageCount);
+      raw=next;state=decode(next,pageCount);refused=false;
       if(byChapter)restoreBookmarks();
       if(current&&!find(current))current=null;
     }
+    const isPending=()=>refused||!!storage?.isPending?.(key);
     function save(){
-      const encoded=JSON.stringify(state);if(encoded===raw&&!storage?.isPending?.(key))return;
-      try{if(storage?.setItem){storage.setItem(key,encoded);raw=encoded;}}catch{/* private/locked stores still work for this session */}
+      const encoded=JSON.stringify(state);if(encoded===raw&&!isPending())return;
+      try{
+        // Our physical store can retain a refused value in RAM; a plain
+        // backend may not. Never mistake its old value for a new update.
+        refused=!storage?.setItem||storage.setItem(key,encoded)===false;
+        if(!refused)raw=encoded;
+      }catch{refused=true;}
     }
     let openIds=new Set();
     function trim(keep){
@@ -100,7 +106,7 @@
       pull();loc=location(loc,pageCount);const e=find(current);if(!loc)return null;
       if(byChapter&&!e)return openIds.size?duplicate(loc):visit(loc,true);
       if(!e)return null;
-      if(same(e,loc)&&state.activeId===current)return copy(e);
+      if(same(e,loc)&&state.activeId===current){if(isPending())save();return copy(e);}
       Object.assign(e,loc);if(byChapter)e.anchor={...loc};
       state.activeId=e.id;save();return copy(e);
     }
@@ -169,7 +175,7 @@
     function pin(id,on){
       pull();const e=find(id);if(!e)return false;
       const next=on===undefined?!e.pinned:!!on;
-      if(e.pinned===next)return true;
+      if(e.pinned===next){if(isPending())save();return true;}
       e.pinned=next;
       if(next)e.pinOrder=++state.pinSerial;else delete e.pinOrder;
       trim(id);save();return true;
@@ -188,7 +194,7 @@
       return true; // Restore the record, not the reading position.
     }
     return {start,attach,advance,jump,pickVerse,visitFloat,duplicate,retain:ids=>{openIds=new Set(ids);},list,pin,remove,undo,get:id=>{pull();return copy(find(id));},
-      current:()=>{pull();return current;},canUndo:()=>Boolean(removed)};
+      current:()=>{pull();return current;},isPending,canUndo:()=>Boolean(removed)};
   }
   function label(e){return (e.bookName||e.bookCode||'书页')+(e.ref?' '+e.ref:(!e.bookName&&!e.bookCode?' '+(e.page+1):''));}
   function create({host,storage,pageCount,onNavigate,onFloat,onSettings,onMore,onDirectory,mountFullscreen,byChapter=false,books=[]}){
@@ -212,7 +218,7 @@
     }
     track.setAttribute('role','group');track.setAttribute('aria-label','最近阅读位置');
     const status=el('span','rh-sr');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-    const report=text=>{status.textContent=text+(storage?.isPending?.(key)?'（本机未保存）':'');};
+    const report=text=>{status.textContent=text+(model.isPending()?'（本机未保存）':'');};
     let controls=new Map(),removedId=null,shown=null,via=null,modality=null,pending=null,blocked=null,hoverExit=0;
     const HOLD_MS=420,DRIFT=8,contacts=new Set(),listeners=[];
     const listen=(n,type,fn,opts)=>{if(!n?.addEventListener)return;n.addEventListener(type,fn,opts);listeners.push(()=>n.removeEventListener?.(type,fn,opts));};

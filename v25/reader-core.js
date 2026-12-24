@@ -1,4 +1,4 @@
-/* Stateless reader rules. No DOM, host calls, storage, or UI state here. */
+/* Reader rules and isolated intent state. No DOM, globals, or storage access. */
 (function (root) {
   'use strict';
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -64,7 +64,54 @@
       explicitRef:!!precise && precise.page === location.page, edition};
   }
 
-  const api = Object.freeze({environment, showCase, boardLayout, boardPose, visibleFrame, fit,
+  // The caller owns the clock, paper and interaction state. One job may be
+  // waiting for a timer, idle slot or pack. A late pack never rearms an old job.
+  function warmQueue({later, clear, idle, drop, now}) {
+    let active = null, failures = 0;
+    function stop() {
+      const old = active;
+      active = null;
+      if (old?.timer != null) clear(old.timer);
+      if (old?.slot != null) {
+        try { drop(old.slot); } catch { failures++; }
+      }
+    }
+    function start({work, live, busy, preload}) {
+      stop();
+      const job = active = {};
+      function failed() {
+        if (active === job) { failures++; stop(); }
+      }
+      function arm() {
+        if (active !== job) return;
+        job.timer = null;
+        try {
+          if (!live()) return stop();
+          job.slot = idle(slice, preload ? 48 : undefined);
+        } catch { failed(); }
+      }
+      function slice(deadline) {
+        if (active !== job) return;
+        job.slot = null;
+        try {
+          if (!live()) return stop();
+          if (busy()) { job.timer = later(arm, preload ? 240 : 600); return; }
+          const end = now() + 5;
+          job.steps ??= work();
+          while ((deadline.didTimeout || deadline.timeRemaining() > 1) && now() < end) {
+            const step = job.steps.next();
+            if (step.done) return stop();
+            if (step.value) { step.value.then(arm, failed); return; }
+          }
+          arm();
+        } catch { failed(); }
+      }
+      job.timer = later(arm, preload ? 290 : 700);
+    }
+    return {start, stop, failures:()=>failures};
+  }
+
+  const api = Object.freeze({environment, showCase, boardLayout, boardPose, visibleFrame, fit, warmQueue,
     initialPosition, bookmark});
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.V25ReaderCore = api;

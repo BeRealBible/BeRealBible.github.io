@@ -31,7 +31,7 @@
   function values(input,edition){
     return Object.fromEntries(Object.entries(object(input)?input:{}).filter(([key,value])=>eligible(key,edition)&&typeof value==='string'&&value.length<=131072));
   }
-  function createProfile(store,{prefix,id,edition,onDirty=()=>{},onChange=()=>{},onVolatile=()=>{},nonce=()=>globalThis.crypto.randomUUID()}){
+  function createProfile(store,{prefix,id,edition,attached=()=>true,onDirty=()=>{},onChange=()=>{},onVolatile=()=>{},nonce=()=>globalThis.crypto.randomUUID()}){
     const cacheKey=PROFILE+prefix+':'+id+':'+edition;
     let volatile=null,cachedText,cached={data:{},pending:{}},readable=false;
     const rejected=new Set(),sentFrom=new WeakMap();
@@ -43,9 +43,13 @@
       catch{readable=false;return volatile||cached;}
       if(serialized===cachedText){readable=true;return volatile||cached;}
       const record=serialized===null?{data:{}}:parse(serialized);
-      if(!object(record?.data)){readable=false;return volatile||cached;}
+      if(!object(record?.data)||(record.pending!==undefined&&!object(record.pending))){readable=false;return volatile||cached;}
       const data=values(record.data,edition);
-      const pending=Object.fromEntries(Object.entries(object(record.pending)?record.pending:{}).filter(([key,token])=>Object.hasOwn(data,key)&&typeof token==='string'));
+      const pending=record.pending??{};
+      if(Object.keys(data).length!==Object.keys(record.data).length||
+         Object.entries(pending).some(([k,v])=>!Object.hasOwn(data,k)||typeof v!=='string'||!v)){
+        readable=false;return volatile||cached;
+      }
       const disk={data,pending};
       if(volatile){
         // Another tab may have saved a different key while we were full.
@@ -81,25 +85,47 @@
       onDirty();return saved;
     }
     function importable(){
-      const guest={};
-      try{for(let i=0;i<(store?.length??0);i++){
-        const k=store.key(i),v=eligible(k,edition)?read(store,k):null;
-        if(v!==null)guest[k]=v;
-      }}catch{/* Locked browser storage has nothing to import. */}
-      return values(guest,edition);
+      // Consent covers a complete snapshot of this edition, not an arbitrary
+      // prefix if Storage fails. Only inspect values from the reading allowlist.
+      try{
+        const guest={},seen=new Set(),n=store.length;
+        if(!Number.isSafeInteger(n)||n<0)throw Error();
+        for(let i=0;i<n;i++){
+          const k=store.key(i);
+          if(typeof k!=='string'||seen.has(k))throw Error();
+          seen.add(k);
+          if(!eligible(k,edition))continue;
+          // Only ink carries subkeys. The trails prefix also has private
+          // metadata partitions, not covered by guest-reading consent.
+          if(!k.startsWith('paper-bible-highlights-v1:')&&k.indexOf(':')!==k.lastIndexOf(':'))continue;
+          const v=store.getItem(k);
+          if(typeof v!=='string'||v.length>131072)throw Error();
+          guest[k]=v;
+        }
+        if(store.length!==n)throw Error();
+        return guest;
+      }catch{throw Error('未能完整读取游客记录，未开启同步。请检查本机存储后重试。');}
     }
-    function changes(){
-      const record=load(),pending={...record.pending};
+    function requireReadable(){
+      const record=load();
+      if(!readable)throw Error('未能读取本机阅读档，请检查存储后重试。');
+      return record;
+    }
+    function changes(required=false){
+      const record=required?requireReadable():load(),pending={...record.pending};
       // Keep the immutable local snapshot with this request, never in the RPC.
       sentFrom.set(pending,record);
       return {pending,patch:Object.fromEntries(Object.keys(pending).map(k=>[k,record.data[k]]))};
     }
-    function receive(remote,sent={},required=false){
+    function receive(remote,sent={},required=false,imports={}){
       if(!object(remote))throw Error('服务器未返回可识别的同步记录。');
       const old=load(),next=values(remote,edition),pending={...old.pending},before=sentFrom.get(sent);
       // paper_v25_sync returns the complete row, including every submitted value.
       // Check it before changing either the cache or the retry tokens.
       if(Object.keys(remote).some(k=>KIND.test(k)&&!Object.hasOwn(next,k))||
+         // Existing cloud records win over imports. Their values can differ,
+         // but each imported key must be present in the server's full row.
+         Object.keys(imports).some(k=>!Object.hasOwn(next,k))||
          Object.keys(sent).some(k=>!Object.hasOwn(next,k)||next[k]!==(before||old).data[k])||
          (before&&Object.keys(before.data).some(k=>!Object.hasOwn(next,k))))
         throw Error('服务器未确认完整阅读记录，请重试。');
@@ -115,11 +141,11 @@
     // keys never fall through to the guest profile, even for older migrations.
     const adapter={
       getItem:k=>KIND.test(k)?load().data[k]??null:read(store,k),
-      setItem(k,value){return KIND.test(k)?put(k,String(value)):store?.setItem(k,String(value));},
+      setItem(k,value){return attached()&&(KIND.test(k)?put(k,String(value)):store?.setItem(k,String(value)));},
       isPending(k){return !!volatile&&changed(load(),cached,k);},
       get length(){return Object.keys(load().data).length;},key:i=>Object.keys(load().data)[i]??null,
     };
-    return {adapter,cacheKey,importable,changes,receive,
+    return {adapter,cacheKey,importable,changes,receive,requireReadable,
       unconfirmed:()=>!!(rejected.size||Object.keys(load().pending).length)};
   }
   function validSession(s){
@@ -141,19 +167,37 @@
   }
   function sessionVault({tab,local,prefix,locks,nonce}){
     const legacy=SESSION+prefix,key=REMEMBERED+prefix;
-    const previous=parse(read(tab,legacy));
-    if(local)try{
+    let unavailable=false;
+    function restore(store,k){
+      try{
+        const raw=store?.getItem(k);
+        if(raw==null)return null;
+        const record=JSON.parse(raw);
+        // Distinguish an explicit logout marker from an unreadable identity.
+        if(!object(record)||(k===key&&!UUID.test(record.epoch||''))||
+           (record.enabled!==undefined&&typeof record.enabled!=='boolean')||
+           (record.session!==undefined?!validSession(record.session):!UUID.test(record.epoch||'')))throw Error();
+        return record;
+      }catch{unavailable=true;return null;}
+    }
+    const current=local&&restore(local,key);
+    if(local&&!unavailable)try{
       const probe=key+':probe:'+nonce();local.setItem(probe,'1');local.removeItem(probe);
       // An explicit logout leaves a token-free marker, so another restored
       // legacy tab cannot silently re-import its copy of the old session.
-      if(local.getItem(key)===null&&validSession(previous?.session))
-        local.setItem(key,JSON.stringify({session:previous.session,enabled:previous.enabled===true,epoch:nonce()}));
+      if(!current){
+        const previous=restore(tab,legacy);
+        if(unavailable)throw Error();
+        if(previous?.session&&local.getItem(key)===null)
+          local.setItem(key,JSON.stringify({session:previous.session,enabled:previous.enabled===true,epoch:nonce()}));
+      }
       try{tab?.removeItem(legacy);}catch{/* The shared record now takes precedence. */}
-    }catch{local=null;}
+    }catch{if(!current?.session)local=null;}
     const authStore=local||tab,authKey=local?key:legacy;
-    return {key:authKey,shared:!!local,read:()=>parse(read(authStore,authKey)),
-      put(record){if(!authStore)throw Error();authStore.setItem(authKey,JSON.stringify(record));},
-      clear(){if(local)local.setItem(key,JSON.stringify({epoch:nonce()}));else tab?.removeItem(legacy);},
+    return {key:authKey,shared:!!local,get unavailable(){return unavailable;},
+      read:()=>unavailable?null:restore(authStore,authKey),
+      put(record){if(!authStore||unavailable||authStore.setItem(authKey,JSON.stringify(record))===false)throw Error();},
+      clear(){if((local?local.setItem(key,JSON.stringify({epoch:nonce()})):tab?.removeItem(legacy))===false)throw Error();},
       lock:fn=>local&&locks?.request?locks.request(key,fn):Promise.resolve().then(fn)};
   }
   function createClient(fetch,config){
@@ -209,21 +253,24 @@
     const config=configFor(win.location,win.V25_ACCOUNT_CONFIG),doc=win.document;
     if(!config||!doc.getElementById('paper-account-open'))return null;
     const $=id=>doc.getElementById('paper-account-'+id),dialog=$('dialog');
-    let sessionStore,store;try{sessionStore=win.sessionStorage;}catch{}try{store=win.localStorage;}catch{}
+    let sessionStore,store,storageDenied=false;
+    try{sessionStore=win.sessionStorage;}catch{storageDenied=!rememberLogin(win.location,win.V25_ACCOUNT_CONFIG);}
+    try{store=win.localStorage;}catch{storageDenied=true;}
     const prefix=new URL(config.url).hostname,nonce=()=>win.crypto.randomUUID();
     const vault=sessionVault({tab:sessionStore,local:rememberLogin(win.location,win.V25_ACCOUNT_CONFIG)?store:null,prefix,nonce,locks:win.navigator?.locks});
-    const record=vault.read();
+    const record=storageDenied?null:vault.read();
     let session=(!vault.shared||UUID.test(record?.epoch||''))&&validSession(record?.session)?record.session:null,enabled=!!session&&record?.enabled===true;
     let epoch=session?(record.epoch||nonce()):null;
     let edition,profile,active=false,busy=false,refreshing=null,flight=null,timer=0,reauth=false,volatile=false,detached=false;
     let email='',resendAt=0,lastSync=0,message='',notice='',notesSync,allFlight=null,afterLogin=false;
+    let paused=false;
     const syncStatus=doc.getElementById('paper-personal-sync-status');
     const client=createClient(win.fetch.bind(win),config);
     const show=(id,visible)=>{$(id).hidden=!visible;};
     function render(){
       show('auth',!session);show('send',!session&&!email);show('verify',!session&&!!email);
       if($('remember'))show('remember',vault.shared);
-      show('profile',!!session);show('consent',!!session&&!enabled);show('enabled',enabled);
+      show('profile',!!session);show('consent',!!session&&!enabled&&!paused);show('enabled',enabled&&!paused);
       $('address').textContent=session?.email||'';$('sent').textContent=email;
       $('message').textContent=message||notice;
       for(const button of dialog.querySelectorAll('button[data-account-action]'))button.disabled=busy;
@@ -241,8 +288,9 @@
       if(switched)win.dispatchEvent(new CustomEvent('paper-note-scope-changed'));
     }
     function makeProfile(){
-      if(!session||!edition)return null;
-      return createProfile(store,{prefix,id:session.id,edition,onDirty:()=>{
+      if(paused||!session||!edition)return null;
+      const owner=session.id,stamp=epoch;
+      return createProfile(store,{prefix,id:owner,edition,attached:()=>!paused&&!detached&&epoch===stamp&&session?.id===owner,onDirty:()=>{
         if(!active)return;
         if(message.startsWith('已同步'))message='';
         if(syncStatus?.textContent?.startsWith('已同步'))syncStatus.textContent='';
@@ -251,9 +299,21 @@
         if(active)win.dispatchEvent(new CustomEvent('paper-account-data',{detail:{key}}));
       }});
     }
+    // The physical reader captures its backing once. Once initialization
+    // fails, keep this instance isolated until a fresh launch, never as guest.
+    features.readerUnavailable=()=>{
+      paused=true;active=false;profile=null;clearTimeout(timer);
+      if(!session)detached=true;
+      // If the identity itself is known, never strand a signed-in user on
+      // a shared device. Only logout remains available, not sync or consent.
+      $('sync').hidden=true;$('open').hidden=!session;
+      notice='本机阅读档不可用，已暂停同步。仍可退出登录。';render();
+    };
     function readerStorage(raw,currentEdition){
-      if(!/^[a-z0-9_\-]{1,64}$/.test(currentEdition))return null;
+      if(paused||detached||storageDenied||vault.unavailable||!raw||!/^[a-z0-9_\-]{1,64}$/.test(currentEdition))
+        throw Error('无法确认阅读档。');
       if(!active){edition=currentEdition;store=raw;profile=makeProfile();}
+      if(enabled)profile.requireReadable();
       return enabled?profile?.adapter:null;
     }
     function cleanRoute(){
@@ -276,16 +336,17 @@
       }
       // The stage has already captured its reading adapter. Never leave a
       // previous account's paper/profile on screen after another tab changes it.
-      const needsReload=enabled||linked;
+      const needsReload=paused||enabled||linked;
       active=false;clearTimeout(timer);profile=null;
       session=needsReload?null:next;enabled=false;epoch=needsReload?null:stamp;reauth=false;
       detached=needsReload;
-      profile=makeProfile();email='';message='';notice='';
+      profile=makeProfile();email='';message='';notice='';$('import').checked=false;
       win.dispatchEvent(new CustomEvent('paper-note-scope-changed'));render();
       if(needsReload)reopen();
       return false;
     }
     async function token(){
+      if(paused)throw Error('本机阅读档不可用，已暂停同步。');
       if(!reconcile()||!session||reauth)throw Error('登录已失效。请重新验证，未同步记录会留在本机。');
       if(session.expiry>Date.now()/1000+60)return session.access;
       if(!refreshing){
@@ -331,10 +392,11 @@
       flight=(async()=>{
         const access=await token();
         if(!reconcile()||session?.id!==id||profile!==target||epoch!==stamp)return;
-        const {patch,pending}=target.changes();
-        const result=await client.exchange(access,edition,patch,importGuest?target.importable():{});
+        const {patch,pending}=target.changes(activating);
+        const imports=importGuest?target.importable():{};
+        const result=await client.exchange(access,edition,patch,imports);
         if(!reconcile()||session?.id!==id||profile!==target||epoch!==stamp)return;
-        volatile=!target.receive(result,pending,activating);
+        volatile=!target.receive(result,pending,activating,imports);
         if(target.unconfirmed())throw Error('仍有修改未确认，请重试。');
         lastSync=Date.now();notice=volatile?'浏览器存储受限；离线时的修改可能无法保留。':'已同步 · '+new Date(lastSync).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
         return true;
@@ -348,6 +410,7 @@
       clearTimeout(timer);timer=setTimeout(background,ms);
     }
     function readerReady(){
+      if(paused||detached)return;
       // Account-only passage bookmarks; never activate the opt-in reading
       // profile. Check the same identity and session epoch as private notes.
       win.V25MemorySync?.bind((scope,edits,seeds)=>
@@ -371,7 +434,7 @@
       $('open').closest('dialog')?.close();if(!dialog.open)dialog.showModal();render();
     }
     async function syncAll(){
-      if(!session||allFlight)return;
+      if(paused||!session||allFlight)return;
       const stamp=epoch,status=t=>{if(epoch===stamp){if(syncStatus)syncStatus.textContent=t;message=t;}};
       if(win.navigator.onLine===false){status('离线，未同步。联网后请重试。');return;}
       const tasks=[['笔记',async()=>{if(await notesSync?.()!==true)throw Error('笔记尚未就绪');}],
@@ -386,6 +449,9 @@
         return Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));
       });allFlight=work;render();
       try{const results=await work,errors=results.flatMap((r,i)=>r.status==='rejected'?[tasks[i][0]+'（'+r.reason.message+'）']:[]);
+        for(const [index,model] of [[1,win.V25Preferences],[2,win.V25MemorySync]]){
+          if(results[index].status==='fulfilled'&&model?.hasPending?.())errors.push(tasks[index][0]+'（有新的修改待同步）');
+        }
         if(enabled&&!errors.length&&profile?.unconfirmed())errors.push('阅读记录（有新的修改待同步）');
         if(enabled&&volatile)errors.push('阅读记录（本机存储受限，离线修改可能无法保留）');
         status(errors.length?'未全部同步：'+errors.join('、')+'。':'已同步：'+tasks.map(([k])=>k).join('、')+'。');
@@ -421,19 +487,31 @@
     }));
     $('sync').addEventListener('click',()=>{if(!session){afterLogin=true;openDialog();}else syncAll();});
     $('logout').addEventListener('click',()=>perform(async()=>{
-      const stamp=epoch;
+      const stamp=epoch,owner=session?.id;
       if(flight)await flight.catch(()=>{});
       await vault.lock(()=>{
-        if(!reconcile()||epoch!==stamp||!session)return;
+        if(!reconcile()||epoch!==stamp||!session||session.id!==owner)return;
+        if(!vault.shared){
+          const saved=vault.read();
+          if(saved?.session?.id!==owner||(saved.epoch?saved.epoch!==stamp:saved.session.refresh!==session.refresh))
+            throw Error('无法确认当前账号，请重新打开后再退出。');
+        }
         const current=session,wasActive=active;
-        try{vault.clear();}catch{throw Error('无法清除此浏览器的登录状态，请清除本网站数据后重试。');}
+        try{vault.clear();}catch{throw Error('本机未能退出登录，请检查存储后重试。请勿清除未同步的数据。');}
         active=false;clearTimeout(timer);
         session=null;enabled=false;epoch=null;profile=null;reauth=false;notice='';
         win.dispatchEvent(new CustomEvent('paper-note-scope-changed'));
         Promise.resolve(client.logout(current.access)).catch(()=>{});
-        if(wasActive)reopen();else{$('import').checked=false;message='已退出。';}
+        if(wasActive||paused)reopen();else{$('import').checked=false;message='已退出。';}
       });
     }));
+    win.addEventListener('paper-personal-dirty',()=>{
+      if(!session)return;
+      if(syncStatus?.textContent?.startsWith('已同步'))syncStatus.textContent='';
+      if(message.startsWith('已同步'))message='';
+      if(notice.startsWith('已同步'))notice='';
+      render();
+    });
     win.addEventListener('online',background);
     doc.addEventListener('visibilitychange',()=>{if(Date.now()-lastSync>15000)background();});
     win.addEventListener('pageshow',()=>reconcile());
