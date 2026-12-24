@@ -189,3 +189,8 @@
 - `node test-v25-note-refs.cjs`、`node test-v25-notes.cjs`、`node test-v25-note-sync.cjs`、`node test-v25-notes-browser.cjs`：检查各入口的列表「＋」与滚动固定、同一经文新建、查看与编辑分开，只读详情的整章和跨章原文、旧笔记延迟载入、地址及带出处引文解析、共用经文挂接、账号隔离、逐笔发送、断网补传，以及浏览器里的预览、搜索、编辑、最后一处保护和手机键盘。
 
 - 对观、脚注与页眉中表示数字区间的横线用短细横居中，按两侧数字墨高定形，不能按 OCR 长框直接拉伸；中文「一」和语句破折号不改。用 `node test-v25-full-punctuation.cjs --all` 验区间及全部页眉，并在真实浏览器查看王下 24–25 章交界。
+
+## 阅读器可用性与本机保存
+- 真实纸面和控制器完成绑定后才显示就绪。单有首帧 SVG、脚本到达或资源预载成功都不表示可操作。桌面与触摸、Android 浏览器与应用分别验收。
+- 书签和高亮在[本地存储降级](v25-storage-contract.md)时可以留在本次阅读，但不能当作已经持久保存。连续失败只提醒一次，恢复后再次失败仍应告知。原始书签、阅读档和版次隔离不变。
+- 以 test-v25-reader-core.cjs、test-v25-storage-contract.cjs 与项目根 platforms/test_reader_failure.cjs 分别验证纯规则、持久化适配和故障下的启动状态。

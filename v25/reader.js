@@ -1692,4 +1692,5 @@
       whenOpen.observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});
     }
   }
+  stage.dataset.readerBound='true';
 })();
