@@ -81,8 +81,15 @@
       const boundary=rows.findIndex((row,i)=>row.code!==first.code||row.ch!==first.ch||row.order!==first.order+i);
       return boundary<0?rows:rows.slice(0,boundary);
     }
-    function quote(locs){
+    function quote(locs,{bodyOnly=false}={}){
       const out=[];
+      function verseText(row){
+        if(!bodyOnly||row.lo!==1)return row.text;
+        // Psalm superscriptions are also embedded in verse one. Only remove
+        // the edition's exact prefix; parentheses can be scripture elsewhere.
+        const rubric=books.get(row.code).chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;
+        return rubric&&row.text.startsWith(rubric)?row.text.slice(rubric.length):row.text;
+      }
       for(const row of from(locs,true)){
         let part=out.at(-1);
         // Adjacency across chapters still matters to the reading window,
@@ -91,11 +98,14 @@
         part.rows.push(row);
       }
       return out.map(({name,ch,rows})=>{
-        const runs=groups(rows),names=runs.map((run,i)=>{
+        const runs=groups(rows);
+        const body=runs.map(run=>run.map(verseText).join('')).join('...');
+        if(bodyOnly)return body;
+        const names=runs.map((run,i)=>{
           const a=run[0],b=run.at(-1);
           return (i?'':ch+':')+a.lo+(a.lo===b.hi?'':'-'+b.hi);
         });
-        return runs.map(run=>run.map(row=>row.text).join('')).join('...')+'\n( '+name+' '+names.join(',')+' 和合本 )';
+        return body+'\n( '+name+' '+names.join(',')+' 和合本 )';
       }).join('\n\n');
     }
     return {index,resolve,from,groups,pinSelection,quote,label};

@@ -69,6 +69,13 @@
     if(native||queued)return;
     queued=true;win.queueMicrotask(sync);
   }
+  // Trusted gestures within same-origin documents don't bubble to this window.
+  function watchInput(target){
+    if(native)return;
+    for(const event of ['pointerup','click','keyup'])target.addEventListener(event,e=>{
+      if(e.isTrusted){gesture++;needsGesture=false;schedule();}
+    },{capture:true,passive:true});
+  }
   if(!native){
     win.addEventListener('popstate',()=>{
       const previous=depth;depth=readDepth();
@@ -86,9 +93,7 @@
       }
       schedule();
     });
-    for(const event of ['pointerup','click','keyup'])win.addEventListener(event,e=>{
-      if(e.isTrusted){gesture++;needsGesture=false;schedule();}
-    },{capture:true,passive:true});
+    watchInput(win);
     win.addEventListener('pageshow',schedule);
   }
   new win.MutationObserver(changes=>{
@@ -112,5 +117,5 @@
     }
     schedule();
     return ()=>{entries.delete(entry);observer?.disconnect();schedule();};
-  },sync:schedule,back:()=>dismiss(stack().at(-1))};
+  },watchInput,sync:schedule,back:()=>dismiss(stack().at(-1))};
 })();
