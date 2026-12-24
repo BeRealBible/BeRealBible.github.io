@@ -74,3 +74,33 @@ test('viewport intersection stays in local paper coordinates during resize', () 
   assert.equal(core.fit({w:559,h:900},e),529/1000);
   assert.equal(core.fit({w:560,h:900},e),440/1000);
 });
+
+test('shelf: pair owner, strict thresholds and a retired callback after reset',()=>{
+  const scheduled=[],cleared=[],hidden=[];
+  const taps=core.shelfTaps({later:(fn,ms)=>scheduled.push({fn,ms})-1,
+    clear:id=>cleared.push(id),hide:spread=>hidden.push(spread)});
+  const ink=(t,extra={})=>taps.tap({x:0,y:0,t,spread:4,scale:1,defer:false,...extra});
+  assert.equal(ink(1,{defer:true}),'defer');
+  assert.equal(scheduled[0].ms,340);
+  assert.equal(ink(336,{x:12}),'show');
+  scheduled[0].fn();assert.deepEqual(cleared,[0]);assert.deepEqual(hidden,[]);
+  for(const second of [{pointerType:'touch'},{scale:2},{spread:8},{x:12.1},{t:11},{t:347}]){
+    taps.reset();assert.equal(ink(11),'pass');assert.equal(ink(44,second),'pass');
+  }
+  taps.reset();ink(12,{pointerType:'touch'});
+  assert.equal(ink(200,{pointerType:'touch',y:30}),'show');
+  ink(501,{defer:true});taps.reset();ink(501,{defer:true});
+  scheduled[1].fn();assert.deepEqual(hidden,[]);
+  scheduled[2].fn();scheduled[2].fn();assert.deepEqual(hidden,[4]);
+});
+
+test('handoff: A to B to A cannot claim an obsolete request, even after a late error',()=>{
+  const owner=core.handoff();
+  assert.equal(owner.cancel(),false);
+  const a=owner.begin(),b=owner.begin();
+  assert.equal(a(),false);
+  assert.equal(owner.cancel(),true);
+  const again=owner.begin();
+  assert.equal(a(),false);assert.equal(b(),false);assert.equal(again(),true);
+  assert.equal(again(),false);assert.equal(owner.cancel(),false);
+});

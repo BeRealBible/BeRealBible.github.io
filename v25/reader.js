@@ -1129,10 +1129,6 @@
     onBegin:compare.clearSelection,onMarksChange:()=>{compare.refreshHighlights();flow?.refreshMarks();},
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
   if(onWriteNote)window.addEventListener('paper-note-scope-changed',()=>{
-    // A pending press belongs to the previous reader. Keep capture until
-    // release for normal cleanup, but neither hold nor tap may select text.
-    clearHold();resetShelfTap();
-    if(gesture?.kind==='pending')gesture.cancelled=true;
     selection?.reset();compare.clearSelection();compare.closeMaterials();
   });
   if(onWriteNote)stage.addEventListener('paper-note-login-required',()=>feedback('在线笔记需要登录；这个预览尚未配置账号服务。',4500));
@@ -1280,28 +1276,29 @@
   }
   // Arbitrate inside the reader rather than listening for synthetic dblclick:
   // a completed pinch, long-press, link or turned leaf is never half of a tap pair.
-  let shelfTap=null,shelfHide=0;
-  function resetShelfTap(){shelfTap=null;clearTimeout(shelfHide);shelfHide=0;}
+  const shelfPair=core.shelfTaps({later:setTimeout,clear:clearTimeout,hide:page=>{
+    if(!gesture&&!fold&&!jumpState&&spread===page&&!chapters?.isOpen()&&
+       !document.querySelector('dialog[open]')&&document.documentElement.dataset.readerChrome==='visible')window.PaperImmersion?.hideChrome();
+  }});
+  const resetShelfTap=shelfPair.reset;
   function doubleShelfTap(e,g,end){
     if(!v25||g.kind!=='pending'||g.indexTarget||g.linkTarget||g.adaptHit||g.columnHit||g.chapterBadge||
        end.t-g.start.t>=TEXT_HOLD_MS||!window.PaperImmersion){resetShelfTap();return false;}
-    const prev=shelfTap;resetShelfTap();
-    const pt=e.pointerType||'mouse',radius=pt==='mouse'?12:30;
-    if(prev&&prev.pt===pt&&prev.spread===spread&&prev.scale===scale&&end.t>prev.t&&end.t-prev.t<=335&&
-       Math.hypot(end.x-prev.x,end.y-prev.y)<=radius){
-      window.PaperImmersion.showChrome();stage.dataset.lastGesture='toolbar-double-tap';return true;
-    }
-    shelfTap={...end,pt,scale,spread};
-    if(!g.token&&document.documentElement.dataset.readerChrome==='visible'){
-      // A second blank tap requests SHOW, not a momentary hide and immediate
-      // re-show. Only defer hiding an already visible shelf, never its first reveal.
-      const pending=shelfTap;shelfHide=setTimeout(()=>{if(shelfTap!==pending)return;resetShelfTap();
-        if(!gesture&&!fold&&!jumpState&&spread===pending.spread&&!chapters?.isOpen()&&
-          !document.querySelector('dialog[open]')&&document.documentElement.dataset.readerChrome==='visible')window.PaperImmersion.hideChrome();
-      },340);return true;
-    }
-    return false;
+    const action=shelfPair.tap({...end,pointerType:e.pointerType,scale,spread,
+      defer:!g.token&&document.documentElement.dataset.readerChrome==='visible'});
+    if(action==='show'){window.PaperImmersion.showChrome();stage.dataset.lastGesture='toolbar-double-tap';}
+    return action!=='pass';
   }
+  function retirePendingPress(){
+    // Keep capture for the normal release path. A paused press may neither
+    // mature into a long press nor become the first half of a new tap pair.
+    clearHold();resetShelfTap();
+    if(gesture?.kind==='pending')gesture.cancelled=true;
+  }
+  window.addEventListener('paper-reader-paused',retirePendingPress);
+  window.addEventListener('pagehide',retirePendingPress);
+  window.addEventListener('paper-note-scope-changed',retirePendingPress);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)retirePendingPress();else resetShelfTap();});
   // Do not let a pending blank tap hide controls under an unrelated gesture.
   window.addEventListener('pointerdown',e=>{
     const outside=!stage.contains(e.target);
@@ -1312,8 +1309,7 @@
     if(outside||e.target?.closest?.('button,a,input,dialog,.paper-selection-tools'))resetShelfTap();
   },true);
   window.addEventListener('wheel',resetShelfTap,{capture:true,passive:true});
-  window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
-  document.addEventListener('visibilitychange',resetShelfTap);
+  window.addEventListener('keydown',resetShelfTap,true);
   function pointerDown(e){
     handledTap=null;
     if(e.target.closest?.('.pd-more'))return;
@@ -1375,7 +1371,7 @@
       contact:{radius:clamp(Math.abs(bx-480),12,480),grabY:clamp(by,0,704)},
       direction:0,trend:1,extreme:0,samples:flatTouch&&e.pointerType==='touch'&&(indexTarget?calmWeb:onPaper(bx,by))?[start]:null};
     if(token&&!selection.isActive())holdTimer=setTimeout(()=>{
-      holdTimer=null;if(gesture!==g||pointers.size!==1||g.kind!=='pending'||g.pinched)return;
+      holdTimer=null;if(gesture!==g||pointers.size!==1||g.kind!=='pending'||g.pinched||g.cancelled)return;
       g.kind='held';selection.hold(token);stage.dataset.lastGesture='text-hold';
     },TEXT_HOLD_MS);
   }
@@ -1704,7 +1700,7 @@
     interrupt
   });
   study?.mountLibrary?.();
-  flow=window.V25ReadingMode?.mount({stage,scripture,paper,selection,compare,memory,study,feedback:storageWarning,citationLinks,
+  flow=window.V25ReadingMode?.mount({handoff:core.handoff,stage,scripture,paper,selection,compare,memory,study,feedback:storageWarning,citationLinks,
     openBookDirectory,readingLocation,storage,
     textTap(token,{x,y,pointerType,started,ended,hold}){
       if(hold||!ended){resetShelfTap();return false;}

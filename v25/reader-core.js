@@ -111,7 +111,50 @@
     return {start, stop, failures:()=>failures};
   }
 
-  const api = Object.freeze({environment, showCase, boardLayout, boardPose, visibleFrame, fit, warmQueue,
+  // Own the pair and the delayed single-click action together. Neither
+  // scheduler cancellation nor DOM visibility alone proves a callback is live.
+  function shelfTaps({later, clear, hide}) {
+    let previous = null, timer = null;
+    function reset() {
+      previous = null;
+      if (timer !== null) clear(timer);
+      timer = null;
+    }
+    function tap({x, y, t, pointerType, scale, spread, defer}) {
+      const last = previous, pt = pointerType || 'mouse';
+      reset();
+      if (last && last.pt === pt && last.spread === spread && last.scale === scale &&
+          t > last.t && t - last.t <= 335 &&
+          Math.hypot(x - last.x, y - last.y) <= (pt === 'mouse' ? 12 : 30)) return 'show';
+      const current = previous = {x, y, t, pt, scale, spread};
+      if (!defer) return 'pass';
+      timer = later(() => {
+        if (previous !== current) return;
+        reset();
+        hide(spread);
+      }, 340);
+      return 'defer';
+    }
+    return {reset, tap};
+  }
+
+  // Compare the live request, not just its destination. A user can leave
+  // and return to A before the first response for A has finished.
+  function handoff() {
+    let active = null;
+    function cancel() {
+      const pending = active !== null;
+      active = null;
+      return pending;
+    }
+    function begin() {
+      const request = active = {};
+      return () => active === request && cancel();
+    }
+    return {begin, cancel};
+  }
+
+  const api = Object.freeze({shelfTaps, handoff, environment, showCase, boardLayout, boardPose, visibleFrame, fit, warmQueue,
     initialPosition, bookmark});
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.V25ReaderCore = api;

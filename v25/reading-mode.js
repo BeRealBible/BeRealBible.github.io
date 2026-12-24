@@ -133,6 +133,7 @@
       actionsOff();
       if(!engine)return false;
       show();
+      newIntent();
       if(!engine.go(where))return false;
       changed(engine.current());flush('jump',entryId);
       return true;
@@ -141,7 +142,7 @@
       if(!engine)return;
       // An explicit chapter button keeps its shelf. A reading gesture or
       // keyboard turn must never wake hidden controls.
-      api.resetTap();engine.step(n);changed(engine.current());flush();
+      newIntent();api.resetTap();engine.step(n);changed(engine.current());flush();
       if(root.dataset.readerChrome==='visible')show();
     }
     function tap(e){
@@ -184,7 +185,7 @@
       changed(engine.current());
       actions=win.V25FlowActions.create({host,safe,scripture,selection,
         getCurrent:()=>engine?.current(),onPick:row=>{
-          engine.focusVerse(row);changed(row);flush('pick');
+          newIntent();engine.focusVerse(row);changed(row);flush('pick');
         }});
       restoring=false;
       if(initial&&(silent||!win.PAPER_INITIAL_REF||win.V25Account?.usingProfile))recorded=last?.id;
@@ -203,8 +204,8 @@
     }
     // A Web reader may hold text for the whole book but only some physical
     // page bundles. Do not surrender the current view before its page is ready.
-    let switchRequest=0;
-    function returnMessage(message){
+    const transfer=api.preparePaper?api.handoff():null;
+    function returnMessage(message,loading=false){
       const dialog=sheet.open?sheet:settings.open?settings:null;
       for(const node of [settingsRow,sheet]){
         const modes=node.querySelector('.rd-modes');
@@ -215,18 +216,24 @@
         }
         note.textContent=dialog&&dialog.contains(node)?message:'';
       }
-      if(!dialog&&message)feedback(message);
+      if(!dialog&&message&&!loading)feedback(message);
     }
-    function cancelSwitch(){switchRequest++;returnMessage('');}
+    function cancelSwitch(){
+      transfer?.cancel();returnMessage('');
+    }
+    function newIntent(){
+      if(transfer?.cancel())returnMessage('');
+    }
     function choose(mode){
-      const request=++switchRequest;
+      newIntent();
       if(mode==='paper'&&engine&&api.preparePaper){
         changed(engine.current());flush();
         const from=last,job=api.preparePaper(location());
         if(job){
           const open=sheet.open?sheet:null;
-          const live=()=>request===switchRequest&&engine&&!doc.hidden&&(!open||open.open);
-          returnMessage('正在载入纸页…');
+          const claim=transfer.begin();
+          const live=()=>claim()&&engine&&!doc.hidden&&(!open||open.open);
+          returnMessage('正在载入纸页…',true);
           Promise.resolve(job).then(()=>{
             if(!live())return;
             if(engine.current()!==from){cancelSwitch();return;}
@@ -328,6 +335,12 @@
       '<button type="button" id="rd-slip-reset" hidden>恢复默认浮窗字号</button></div>';
     doc.body.append(sheet);
     if(api.preparePaper){
+      // Cancel from input, not scroll. Loading fonts and restoring the
+      // anchor on resize also change scrollTop without any user navigation.
+      for(const event of ['pointerdown','wheel'])host.addEventListener(event,newIntent,{capture:true,passive:true});
+      section.addEventListener('keydown',e=>{
+        if(!e.isComposing&&['ArrowUp','ArrowDown','Home','End','PageUp','PageDown',' '].includes(e.key))newIntent();
+      },true);
       sheet.addEventListener('close',cancelSwitch);
       win.addEventListener('pagehide',cancelSwitch);
       win.addEventListener('paper-note-scope-changed',cancelSwitch);
