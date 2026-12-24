@@ -51,3 +51,11 @@ html.paper-immersive:not([data-rule-layout="unavailable"]) #reader-rule-loading{
 .paper-immersive body[data-minimal-reader] :is(.reader-header,.reading-tools,.reader-footer,.gesture-feedback) { display:none !important; }
 
 .pcz-button svg{width:19px;height:19px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* A failed save is not an optional gesture hint. It cannot intercept the next tap. */
+#reader-save-warning {
+  position:fixed;z-index:2147483646;pointer-events:none;left:50%;transform:translateX(-50%);
+  bottom:calc(16% + env(safe-area-inset-bottom,0px));width:max-content;max-width:min(82vw,30em);
+  box-sizing:border-box;padding:9px 14px;color:#fffaf2;background:#44362ef5;
+  border-radius:8px;font:15px/1.55 system-ui,sans-serif;text-align:center;overflow-wrap:anywhere;
+}

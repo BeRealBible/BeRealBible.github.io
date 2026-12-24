@@ -47,7 +47,22 @@
   let watchingShortcuts=false,visibleFrame=null;
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
-  storage?.onPositionWarning?.(feedback);
+  // The minimal reader hides ordinary gesture hints. Persistence failures
+  // must survive the next navigation message, including in flowing mode.
+  let warningTimer;
+  function storageWarning(message){
+    let warning=$('reader-save-warning');
+    if(!warning){
+      warning=document.createElement('div');
+      warning.id='reader-save-warning';
+      warning.setAttribute('role','status');
+      document.body.append(warning);
+    }
+    warning.textContent=message;
+    clearTimeout(warningTimer);
+    warningTimer=setTimeout(()=>warning.remove(),4800);
+  }
+  storage?.onPositionWarning?.(storageWarning);
   ({saved,spread,readingSide}=core.initialPosition({saved,first:FIRST_SPREAD,last:MAX_SPREAD,
     delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
@@ -122,7 +137,7 @@
     const position=core.bookmark({spread,readingSide,last:LAST_PAGE,pose:capturePose(),
       bookName:currentBook().name,location:readingLocation(),precise:preciseRef,edition:D.edition});
     try{storage?.setItem('paper-bible-position-v1',JSON.stringify(position));}
-    catch{feedback('未能保存阅读位置，重新打开时可能回到之前的位置');}
+    catch{storageWarning('未能保存阅读位置，重新打开时可能回到之前的位置');}
   }
   function feedback(text,delay=2200){
     clearTimeout(feedbackTimer);$('gesture-feedback').textContent=text;$('gesture-feedback').classList.remove('idle');
@@ -1071,7 +1086,7 @@
       if(table)table.navigate({...entry,id});
       else jump(page,null,id,entry,id);
     }});
-  selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,crossPage:true,memory,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
+  selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,storageWarning,crossPage:true,memory,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
     onBegin:compare.clearSelection,onMarksChange:compare.refreshHighlights,
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
   if(onWriteNote)window.addEventListener('paper-note-scope-changed',()=>{

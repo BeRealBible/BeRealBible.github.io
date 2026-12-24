@@ -786,4 +786,5 @@
   if(!flatTouch)coverZoom?.openOnce();
   new ResizeObserver(resize).observe(stage);window.addEventListener('resize',resize);
   save();
+  stage.dataset.readerBound='true';
 })();

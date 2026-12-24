@@ -438,7 +438,7 @@
       return {x,y:center-height/2,width:right-x,height};
     }),...mergeRects(unknown)];
   }
-  function create({stage,papers,getPage,commands,storage,feedback=()=>{},crossPage=false,onFloat,onBegin,onMarksChange,scripture,memory,onStudy,hasStudy,onWriteNote}){
+  function create({stage,papers,getPage,commands,storage,feedback=()=>{},storageWarning=feedback,crossPage=false,onFloat,onBegin,onMarksChange,scripture,memory,onStudy,hasStudy,onWriteNote}){
     const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map(),focusMarks=new Set();
     const inkNodes={focus:new Set(),selected:new Set()};
     let detachBar=null;
@@ -802,7 +802,9 @@
       if(!active?.count||active.chapters.size)return;
       const remove=allSaved();
       const durable=writeMarks(active.highlights,!remove);
-      reset();changedMarks();feedback((remove?'已取消高亮':'已高亮')+(durable?'':'（仅本次阅读）'));
+      reset();changedMarks();
+      const message=remove?'已取消高亮':'已高亮';
+      if(durable)feedback(message);else storageWarning(message+'（仅本次阅读）');
     }
     function toggle(t){
       serial++;
