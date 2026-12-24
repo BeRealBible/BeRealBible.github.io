@@ -48,6 +48,7 @@
   let watchingShortcuts=false,visibleFrame=null;
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
   try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
+  storage?.onPositionWarning?.(feedback);
   if(saved&&Number.isFinite(saved.spread))spread=clamp(saved.spread&~1,FIRST_SPREAD,MAX_SPREAD);
   // Keep a saved camera; only the physical spread comes from the very same
   // resolved/clamped location that was loaded by the progressive boot.

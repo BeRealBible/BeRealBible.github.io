@@ -749,8 +749,18 @@
     function writeMarks(entries,value){
       let durable=true;
       for(const {key,id} of entries){
-        try{storage.setItem(key+'~used','1');storage.setItem(unitKey(key,id),value?'1':'0');session.get(key)?.delete(id);}
-        catch{durable=false;if(!session.has(key))session.set(key,new Map());session.get(key).set(id,value);}
+        try{
+          const k=unitKey(key,id);
+          // Never leave a persisted mark without its page flag. A failed
+          // flag may read as "1" from RAM and still needs a retry.
+          const flag=key+'~used',ready=storage.getItem(flag)==='1'&&!storage.isPending?.(flag);
+          if((ready||storage.setItem(flag,'1')!==false)&&storage.setItem(k,value?'1':'0')!==false){
+            session.get(key)?.delete(id);continue;
+          }
+        }catch{/* A plain Storage implementation throws instead of returning false. */}
+        durable=false;
+        if(!session.has(key))session.set(key,new Map());
+        session.get(key).set(id,value);
       }
       return durable;
     }

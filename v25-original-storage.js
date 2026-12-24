@@ -5,7 +5,25 @@
  window.makeV25PhysicalStorage=function(raw,d,legacy){
   const suffix=':'+d.edition,ram=new Map(),prev=[':rules-3',':rules-2',':rules-1',''];
   const get=k=>{try{return ram.has(k)?ram.get(k):raw?.getItem(k)??null}catch{return null}};
-  const write=(k,v)=>{ram.set(k,v);try{raw?.setItem(k,v);if(raw)ram.delete(k)}catch{}};
+  // RAM keeps the current book usable. A read through this adapter alone
+  // cannot prove that another session will see a write.
+  function write(k,v){
+   ram.set(k,v);
+   try{
+    if(!raw||raw.setItem(k,v)===false)return false;
+    ram.delete(k);return true;
+   }catch{return false;}
+  }
+  let warnPosition,positionFailed=false;
+  function setItem(k,v){
+   const saved=write(k+suffix,String(v));
+   if(k===position){
+    const first=!saved&&!positionFailed;
+    positionFailed=!saved;
+    if(first)warnPosition?.('未能保存阅读位置，重新打开时可能回到之前的位置');
+   }
+   return saved;
+  }
   const parse=r=>{try{return JSON.parse(r)}catch{return null}},position='paper-bible-position-v1',trail='paper-bible-reading-history-v1';
   const find=(code,ref)=>{const n=window.V25OriginalData.lookup(code,ref);return Number.isInteger(n)&&n>=1?n:null};
   const book=b=>d.books.find(v=>v.code===b||v.name===b);
@@ -72,6 +90,7 @@
    }
    write('v25-notes:'+d.edition+':'+window.V25OriginalData.sha,String(changed));
   }
-  return {migrateNoteHighlightIds,getItem:read,setItem:(k,v)=>write(k+suffix,String(v)),removeItem:k=>write(k+suffix,'null'),migrateHighlights};
+  return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,
+   isPending:k=>ram.has(k+suffix),onPositionWarning:fn=>{warnPosition=fn;}};
  };
 })();
