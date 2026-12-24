@@ -680,8 +680,10 @@
         if(item)showKind(item.kind||kinds[0]);
         paintTimes(editTimes,editing.noteId);
         const blank=!!seenText.trim()&&!field.value.trim();
-        const placeholder=blank?'空白不会覆盖原文。':'在这里写笔记…';
-        if(field.placeholder!==placeholder){field.placeholder=placeholder;hint.hidden=blank;}
+        const placeholder=readOnly?'本机笔记只读':blank?'空白不会覆盖原文。':'在这里写笔记…';
+        if(field.placeholder!==placeholder)field.placeholder=placeholder;
+        hint.hidden=!!readOnly||blank;
+        if(readOnly&&compose.firstChild!==status)compose.prepend(status);
         const info=blank?'已保留上次内容。要删除，请在笔记详情中操作。'+(warn?text:''):text;
         status.dataset.unsaved=String(warn||blank);if(status.textContent!==info)status.textContent=info;
       }
