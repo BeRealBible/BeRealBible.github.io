@@ -111,6 +111,7 @@
   const backing=accountStorage?{getItem:k=>migrationKey(k)?null:accountStorage.getItem(k),
     setItem(k,v){if(!migrationKey(k))return accountStorage.setItem(k,v);},
     isPending:k=>!migrationKey(k)&&accountStorage.isPending?.(k)===true,
+    persistedInk:()=>accountStorage.persistedInk(),
     key:i=>accountStorage.key(i),get length(){return accountStorage.length;}}:raw;
   // Older entry points still supply this script. A fresh reader should
   // neither request it nor execute it from cache. Fail before any migration

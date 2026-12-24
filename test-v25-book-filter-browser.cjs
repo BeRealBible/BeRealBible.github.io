@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const dir=fs.realpathSync(process.argv[2]||__dirname),origin='http://127.0.0.1:37219';
-const android=fs.existsSync(path.join(dir,'v25/memory-fold.js')),key='paper:v25:memory:1:guest';
+const android=fs.existsSync(path.join(dir,'android-host.js')),key='paper:v25:memory:1:guest';
 const seed=['GEN','JHN','EXO','ROM','JHN','GEN','REV','EXO','MAL','MAT','ACT'].map((code,i)=>({code,ref:'1:'+(i+1),count:0}));
 const shots=process.env.BOOK_FILTER_SHOTS;
 const api='https://book-filter-test.supabase.co',user={id:'27426463-0000-0000-0000-000000000001',email:'book@example.test'};
@@ -251,7 +251,7 @@ async function seedGuest(page){
     assert.deepEqual(await noteTexts(),expected([4]),'a secondary association counts once');
     await library.open();await grid(library,library.book('JHN'));await library.dismiss();
     await rows.first().tap();await tap('.nl-page [aria-label="编辑笔记"]');
-    await tap('.nl-page .study-notes__anchor-head .study-notes__search-toggle');
+    await tap('.nl-page .study-notes__chips .study-notes__search-toggle');
     await $('.nl-page .study-notes__ref-input').fill('太初有道');await tap('.nl-page .study-notes__keyword');
     const related=directory('#note-library #vf-scopes','#note-library #vf-groups');
     await related.opener.waitFor();await related.state();await related.open();
@@ -264,7 +264,7 @@ async function seedGuest(page){
     assert.equal(await $('#vf-input').inputValue(),'太初有道');
     await tap('#vf-close');
     assert.equal(await $('.nl-page .study-notes__ref-input').inputValue(),'太初有道');
-    await tap('.nl-page .study-notes__anchor-head .study-notes__search-toggle');
+    await tap('.nl-page .study-notes__chips .study-notes__search-toggle');
     await back();await $('.nl-page .study-notes__view').waitFor();await back();
     await library.opener.waitFor();await library.state('约翰福音');
     assert.deepEqual(await noteTexts(),expected([4]));

@@ -103,11 +103,13 @@ const data=examples.map(([text,...refs],i)=>{
   }
   if(!android){
     const desktop=await browser.newContext({viewport:{width:550,height:780},reducedMotion:'reduce',serviceWorkers:'block'});
-    await desktop.route('**/*',route);
+    await desktop.route('**/*',route);await desktop.routeWebSocket('**/*',ws=>ws.close());
     const pc=await desktop.newPage();await pc.goto(origin+'/');
     await pc.waitForSelector('html[data-pc-finder]',{state:'attached'});
     assert.equal(await pc.locator('#note-library').count(),0);
-    assert.equal(await pc.locator('#memory-more button').count(),1);
+    assert.equal(await pc.locator('#memory-more button').count(),2);
+    assert.equal(await pc.locator('#memory-more [aria-controls="memory-deck"]').count(),1);
+    assert.equal(await pc.locator('#memory-more [data-highlights]').count(),1);
     await desktop.close();
   }
   await boot(android?390:680,true);await enter();
@@ -175,7 +177,7 @@ const data=examples.map(([text,...refs],i)=>{
   await shot('list');
   assert.equal(await $('.nl-index .nl-actions button').count(),android?3:2);
   assert.equal(await $('.nl-actions [data-more]').count(),android?1:0);
-  assert.equal(await $('.nl-tools .nl-kind,.nl-tools .nl-stars').count(),2);
+  assert.equal(await $('.nl-tools .nl-kind,.nl-tools .nl-stars,.nl-tools .nl-tag').count(),3);
   assert.equal(await $('.nl-passages').count(),0);
   await order('walk',5,'.nl-count');
   const ids=()=>$('.nl-row').evaluateAll(rows=>rows.map(n=>n.dataset.noteId));
@@ -280,7 +282,8 @@ const data=examples.map(([text,...refs],i)=>{
   await require('./tools/check-v25-reading-preview.cjs')(page,$(preview),[812,390,640,1024,390,812],844);
   assert.equal(await $(preview+'.compare-slip__address').innerText(),'3:16');
   assert.deepEqual(await $(preview+'.compare-slip__tools button:visible').evaluateAll(nodes=>
-    nodes.map(b=>b.dataset.action||b.getAttribute('aria-label'))),['jump','pin','关闭经文浮窗']);
+    nodes.map(b=>b.dataset.action||b.getAttribute('aria-label'))),['copy','jump','pin','收起经文浮窗','关闭经文浮窗']);
+  assert.equal(await $(preview+'[data-quote-copy]').getAttribute('aria-label'),'复制经文正文');
   await shot('fold-citation');
   await $(preview+'.compare-slip__scroll').press('Shift+Space');
   await $(preview+'[data-note]').waitFor();await shot('selection');
@@ -308,7 +311,7 @@ const data=examples.map(([text,...refs],i)=>{
   await back();assert.equal(await body(),data[1].text);
   await tap('.nl-page [aria-label="编辑笔记"]');
   // Android recreates the page during the fold handoff below.
-  const toggle=()=>$('.nl-page .study-notes__anchor-head strong + .study-notes__search-toggle');
+  const toggle=()=>$('.nl-page .study-notes__chips > .study-notes__search-toggle');
   const plusPath=await toggle().locator('path').getAttribute('d');
   await toggle().tap();
   assert.equal(await toggle().locator('path').getAttribute('d'),plusPath);
@@ -324,24 +327,43 @@ const data=examples.map(([text,...refs],i)=>{
   await page.setViewportSize({width:320,height:640});await page.waitForTimeout(150);
   const field=$('.nl-page .study-notes__field');assert.equal(await field.inputValue(),data[1].text);assert.equal(writes.length,0);
   assert.deepEqual(await $('.nl-page .study-notes__kinds button').allInnerTexts(),['感动','备注','摘抄','其他']);
+  const save=$('.nl-page .study-notes__save'),badge=$('.nl-page .study-notes__draft');
+  assert.ok(await save.isDisabled()&&await badge.isHidden());
   await $('.nl-page .study-notes__kinds button').nth(2).tap();
-  assert.ok(await $('.nl-page .study-notes__toolbar').evaluate(bar=>{
-    const choices=bar.querySelector('.study-notes__kinds'),box=bar.getBoundingClientRect();
-    return choices.previousElementSibling===bar.firstElementChild&&box.height<=46&&
-      [...choices.children].every(b=>b.clientHeight>=32&&b.scrollWidth<=b.clientWidth+1&&b.getBoundingClientRect().right<=box.right+1);
-  }),'compact single row at 320px');
-  assert.equal(await $('.nl-page .study-notes__chips > .study-notes__search-toggle').count(),0);
-  assert.ok(await toggle().isVisible());
+  assert.ok(await $('.nl-page .study-notes__toolbar').evaluate(bar=>
+    bar.getBoundingClientRect().height<=46&&bar.scrollWidth<=bar.clientWidth+1),'compact toolbar at 320px');
+  assert.ok(await $('.nl-page .study-notes__kinds').evaluate(choices=>{
+    const box=choices.getBoundingClientRect();
+    return box.height<=46&&[...choices.children].every(b=>b.clientHeight>=32&&
+      b.scrollWidth<=b.clientWidth+1&&b.getBoundingClientRect().right<=box.right+1);
+  }),'all four kinds fit on a separate row at 320px');
+  assert.ok(await toggle().evaluate(el=>el.previousElementSibling.matches('.study-notes__chip')));
+  assert.ok(await badge.isVisible()&&await save.isEnabled(),'changing just the kind is a draft');
+  const edited='#祷告 #查经 '+data[1].text+' 记得。';
+  await field.fill(edited);await page.waitForTimeout(300);
+  assert.equal(await badge.innerText(),'草稿');
+  assert.equal(writes.length,0);assert.deepEqual(privateKinds,{},'no body or kind uploads before Save');
   await shot('edit');
-  await field.fill(data[1].text+' 记得。');await page.waitForTimeout(300);
-  await back();assert.ok((await body()).endsWith('记得。'));await back();
+  if(android)await save.tap();
+  else {
+    await Promise.all([page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/paper_v25_note_write')),
+      page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/paper_v25_sync')&&
+        r.request().postDataJSON().edition_key==='note-kinds-v1'&&Object.keys(r.request().postDataJSON().changes).length),
+      save.tap()]);
+    assert.deepEqual(writes.map(n=>n.note_body),[edited]);assert.deepEqual(Object.values(privateKinds),['2']);
+  }
+  assert.ok(await badge.isHidden()&&await save.isDisabled());
+  await back();assert.equal(await body(),edited);await back();
   assert.equal(await $('.nl-query').inputValue(),'爱不是');
   await tap('.nl-kind');await tap('.nl-choices [data-value="摘抄"]');assert.equal(await $('.nl-row').count(),1);
   assert.equal(await $('.nl-meta small').innerText(),'摘抄');
+  assert.deepEqual(await $('.nl-list .nl-note-tag').allTextContents(),['#祷告','#查经']);
+  await tap('.nl-tag');await tap('.nl-choices [data-value="#祷告"]');
   await books('JHN');await shot('types');assert.equal(await $('.nl-row').count(),1);
   await tap('.nl-stars');assert.equal(await $('.nl-row').count(),0);
   await tap('.nl-stars');await all();
   await tap('.nl-kind');await shot('kind-menu');await tap('.nl-choices [data-value=""]');
+  await tap('.nl-tag');await tap('.nl-choices [data-value=""]');
   await $('.nl-query').fill('');await books('JHN');
   await walk();const first=await body();await shot('walk');
   const progress=await $('.nl-read output').innerText();
@@ -373,7 +395,7 @@ const data=examples.map(([text,...refs],i)=>{
   await back();assert.equal(await $('.nl-row').count(),4);
   await $('.nl-row').first().tap();await tap('.nl-page .study-notes__trash');await back();
   assert.equal(await $('.nl-page .study-notes__view:visible').count(),1);
-  await tap('.nl-page .study-notes__trash');await tap('.nl-page .study-notes__delete-confirm');await $('.nl-row').first().waitFor();
+  await tap('.nl-page .study-notes__trash');await tap('.nl-page .study-notes__view .study-notes__delete-confirm');await $('.nl-row').first().waitFor();
   assert.equal(await $('.nl-row').count(),3);assert.equal(writes.length,android?0:2);
   await back();assert.equal(await $('#note-library[open]').count(),0);
   await enter();await tap('.nl-stars');
@@ -389,7 +411,7 @@ const data=examples.map(([text,...refs],i)=>{
       return panel.scrollTop===0&&document.activeElement===panel.querySelector('.study-notes__field')&&
         b.hasAttribute('data-at-limit')&&r.top>=panel.querySelector('.study-material__header').getBoundingClientRect().bottom
         &&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-    }),'add button stays beside the heading, clear of the sticky toolbar');
+    }),'add button stays with the chips, clear of the sticky toolbar');
   }
   await shot('ten');
   await toggle().tap();

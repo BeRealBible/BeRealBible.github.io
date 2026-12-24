@@ -438,6 +438,13 @@
       return {x,y:center-height/2,width:right-x,height};
     }),...mergeRects(unknown)];
   }
+  const bandBounds=b=>({x:b.x-.7,y:b.y-.18*b.height,width:b.width+1.4,height:1.36*b.height,rx:1.3});
+  function savedBands(words,rows){
+    return verseBands(words.map(c=>{
+      const r=rows.get(c.index);
+      return {x:c.x,y:c.y,width:c.w,height:c.h,row:r?.key??'line',rowCenter:r?.center,rowHeight:r?.height};
+    })).map(bandBounds);
+  }
   function create({stage,papers,getPage,commands,storage,feedback=()=>{},storageWarning=feedback,crossPage=false,onFloat,onBegin,onMarksChange,scripture,memory,onStudy,hasStudy,onWriteNote}){
     const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map(),focusMarks=new Set();
     const inkNodes={focus:new Set(),selected:new Set()};
@@ -779,8 +786,101 @@
       if(stage.dataset.foldProgress===undefined&&stage.dataset.jumpState!=='running'&&stage.dataset.foldState!=='dragging')refresh();
       onMarksChange?.();
     }
+    // The list is a projection of the reader's durable marks, not the
+    // transient focus, selection or failed writes in pageMarks(). Resolve
+    // legacy page arrays and independent overrides before loading any ink.
+    function inkIndex(){
+      const ink=storage.persistedInk(),pages=new Map();
+      for(const [k,v] of ink){
+        const sep=k.indexOf('~mark~'),key=sep<0?k:k.slice(0,sep);
+        if(k.endsWith('~used')||sep>=0&&v!=='1')continue;
+        let ids;
+        if(sep>=0)ids=[k.slice(sep+6)];
+        else try{ids=JSON.parse(v);}catch{continue;}
+        if(!Array.isArray(ids))continue;
+        for(const id of ids){
+          if(typeof id!=='string')continue;
+          const override=ink.get(unitKey(key,id));
+          if(override!=null&&override!=='1')continue;
+          if(!pages.has(key))pages.set(key,new Set());
+          pages.get(key).add(id);
+        }
+      }
+      return pages;
+    }
+    function physicalPages(index){
+      const ids=new Set();
+      for(const key of index.keys()){
+        const match=/^paper-bible-highlights-v1:([A-Z0-9]{3}):(\d+):/.exec(key);
+        if(match&&printedPage(+match[2],match[1])?.key===key)ids.add(+match[2]);
+      }
+      return [...ids];
+    }
+    // Called only on explicit entry to the highlights desk. Paper packs are
+    // shared with the reader. Loading doesn't create any temporary marks.
+    async function prepareHighlights(){
+      const delivery=win.V25PaperDelivery;
+      if(delivery)await delivery.ensure(physicalPages(inkIndex()));
+    }
+    function savedFragments(wanted){
+      const pages=inkIndex(),fragments=[];
+      if(win.V25PaperDelivery&&!win.V25PaperDelivery.ready(physicalPages(pages)))
+        throw Error('高亮已更新，请重新读取。');
+      for(const [key,ids] of pages){
+        const fallback=/^paper-bible-highlights-v1:library:([A-Z0-9]{3})\.(\d{1,3}:\d{1,3})$/.exec(key);
+        if(fallback){
+          const [row]=scripture.resolve({code:fallback[1],ref:fallback[2]});
+          if(row&&ids.has('verse')&&fallbackTarget(row).key===key&&(!wanted||wanted.has(row.id)))
+            fragments.push({...fallbackTarget(row),row});
+          continue;
+        }
+        const m=/^paper-bible-highlights-v1:([A-Z0-9]{3}):(\d+):/.exec(key);
+        if(!m||printedPage(+m[2],m[1])?.key!==key)continue;
+        // Check the actual unit fingerprint, not just its verse number:
+        // superseded OCR identifiers may still coexist with a newer removal.
+        for(const id of ids){
+          const ref=/^verse:(\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?)@\d+:[a-z0-9]+$/.exec(id)?.[1];
+          if(!ref)continue;
+          for(const row of scripture.resolve({code:m[1],ref})){
+            if(wanted&&!wanted.has(row.id))continue;
+            if(printedTargets(+m[2],m[1],row.id).some(u=>u.id===id))fragments.push({key,id,row});
+          }
+        }
+      }
+      return fragments;
+    }
+    // Build runs only after resolving the actual print units and duplicate
+    // fragments. Neither page boundaries nor the five-verse card rule apply.
+    function savedRows(){
+      const runs=[];
+      for(const row of scripture.from(savedFragments().map(f=>f.row),true)){
+        const run=runs.at(-1),last=run?.at(-1);
+        if(last?.code===row.code&&last.ch===row.ch&&last.hi+1===row.lo)run.push(row);
+        else runs.push([row]);
+      }
+      return runs.map(rows=>{
+        const a=rows[0],b=rows.at(-1),ref=scripture.label(a,b);
+        return {id:a.code+'.'+ref,code:a.code,ref,ch:a.ch,lo:a.lo,hi:b.hi,label:a.name+' '+ref,rows};
+      });
+    }
+    function inkSelection(locations,chapters){
+      const whole=chapters.flatMap(({code,ch})=>scripture.index(code)?.chunks.find(c=>c.chapter===ch)?.rows||[]);
+      return scripture.from([...locations,...whole],true);
+    }
     const verseHighlights=scripture&&{
-      reader:verseMarksReader,
+      reader:verseMarksReader,prepare:prepareHighlights,selection:inkSelection,savedRows,
+      // A sync may already have removed all or some of a verse. Never
+      // toggle it back on; clear only live fragments, including library ink.
+      remove(rows){
+        if(!rows.length)return null;
+        try{
+          const found=savedFragments(new Set(rows.flatMap(item=>item.rows||[item]).map(row=>row.id)));
+          if(!found.length)return {remove:true,durable:true};
+          const written=writeMarks(found,false),ink=storage.persistedInk();
+          changedMarks();
+          return {remove:true,durable:written&&found.every(({key,id})=>ink.get(unitKey(key,id))==='0')};
+        }catch{return {remove:true,durable:false};}
+      },
       toggle(rows){
         if(!rows.length)return null;
         const remove=rows.every(verseMarksReader()),entries=new Map();
@@ -988,5 +1088,5 @@
     win.addEventListener?.('paper-account-data',accountChanged);
     return {selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){reset();stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);}};
   }
-  return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,makeEnginePicker,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,FLOAT_ICON};
+  return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,makeEnginePicker,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,savedBands,FLOAT_ICON};
 });

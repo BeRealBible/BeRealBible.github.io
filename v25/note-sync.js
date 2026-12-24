@@ -1,4 +1,4 @@
-/* Ordered, per-input sync journal. No debounce; server acknowledgements are distinct from local persistence. */
+/* Ordered, explicit-save sync journal; server acknowledgements are distinct from local persistence. */
 (function(root,factory){
   const api=factory(typeof module==='object'&&module.exports?require('./note-refs.js'):root.V25NoteRefs);
   if(typeof module==='object'&&module.exports)module.exports=api;else root.V25NoteSync=api;
@@ -40,15 +40,20 @@
     const identified=(desc,noteId)=>({...desc,noteId});
     let durable=true,refreshing=null,loaded=false;
     function persist(){
+      let stored=false;
       try{
         if(!storage)throw Error();
         const journal=[...states.values()].filter(s=>s.pending.length).map(({baseDesc,revision,base,pending,blocked})=>({noteId:baseDesc.noteId,refs:refsOf(baseDesc),revision,base,pending,blocked}));
-        if(journal.length)storage.setItem(storageKey,JSON.stringify(journal));
+        if(journal.length){
+          if(storage.setItem(storageKey,JSON.stringify(journal))===false)throw Error('Note journal rejected');
+          stored=true;
+        }
         storage.removeItem(legacyKey);
         if(spansEnabled)storage.removeItem(linksKey);
         if(!journal.length)storage.removeItem(storageKey);
         durable=true;
       }catch{durable=false;}
+      return durable||stored;
     }
     // A failed body scan is not an empty collection. Check again after
     // awaiting the network: another writer can invalidate this cache.
@@ -210,7 +215,14 @@
     }
     function setKind(key,kind,source){
       if(disposed||!active()||!validId(key)||removing(states.get(key))||!model.get(key))return false;
-      if(model.get(key).kind===kind)return true;
+      const item=model.get(key);
+      // Same value in RAM is not a durable receipt. Leave the editor dirty
+      // until an explicit retry has restored the body cache for kind sync.
+      if(!model.isDurable(key))return false;
+      if(item.kind===kind){
+        if(item.kindPending)syncKinds(true);
+        return true;
+      }
       if(!model.setKind(key,kind,source,model.noteKinds?id():undefined))return false;
       syncKinds(true);return true;
     }
@@ -380,23 +392,42 @@
       const cached=model.get(key),base=cached?.text||'',start=identified(cached?descriptor(cached.anchorObjects??cached.refs):desc,key);
       const s={desc:start,baseDesc:start,base,text:base,revision:0,pending:[],running:false,blocked:false,failed:false};states.set(key,s);return s;
     }
-    function write(desc,text,source,seen){
+    function write(desc,text,source,seen,expectedKey){
       const key=desc.noteId??desc.key;
       if(!active()||!validDesc(desc)||!validId(key)||typeof text!=='string'||text.length>TEXT_LIMIT)return false;
       const s=init(desc,key);
-      if(removing(s))return false;
-      if(s.text!==text){
+      // Explicit editor commit: check the original version before queuing
+      // either change. A single revision carries the text AND its anchors.
+      if(removing(s)||expectedKey!==undefined&&(s.blocked||s.text!==seen||s.desc.key!==expectedKey))return false;
+      const move=expectedKey!==undefined&&desc.key!==s.desc.key;
+      if(s.text!==text||move){
+        if(expectedKey!==undefined&&model.readable?.()===false)return false;
+        const prior={desc:s.desc,text:s.text,removeRejected:s.removeRejected,durable};
         s.removeRejected=false;
         if(seen!==undefined&&s.text!==seen)s.blocked=true;
         const at=Date.now(),created=model.get(key)?.times?.created??(!s.revision&&!s.text?at:null);
         const item=model.get(key),edit={id:id(),change:delta(s.text,text),at,created};
+        if(move){edit.refs=refsOf(desc);s.desc=identified(desc,key);}
         const first=!item&&model.KINDS?.includes(desc.kind);
         if(model.noteKinds&&first&&(desc.kind!==model.KINDS[0]||s.revision))edit.kind=desc.kind;
         if(model.noteKinds&&!text.trim()&&item&&(item.kindPending||item.kind!==model.KINDS[0]))edit.resetKind=true;
-        s.pending.push(edit);s.text=text;persist();
+        s.pending.push(edit);s.text=text;
+        // An explicit editor still has its own private draft. A rejected
+        // journal write must neither advance the cursor nor start a send.
+        if(!persist()&&expectedKey!==undefined){
+          s.pending.pop();s.text=prior.text;s.desc=prior.desc;
+          s.removeRejected=prior.removeRejected;durable=prior.durable;
+          if(!item&&!s.revision&&!s.pending.length)states.delete(key);
+          return false;
+        }
         model.write(first?{...s.desc,kind:desc.kind,kindPending:edit.kind?edit.id:undefined}:s.desc,text,source,at);
+      }else if(expectedKey!==undefined&&!model.isDurable(key)){
+        // Retry ONLY the cached copy. No second journal edit, RPC or clock.
+        const item=model.get(key);
+        if(!item||item.text!==text||descriptor(item.anchorObjects??item.refs).key!==expectedKey||
+           !model.write(s.desc,text,source))return false;
       }
-      process(s);notify(key,source);return durable;
+      process(s);notify(key,source);return expectedKey!==undefined||durable;
     }
     function reanchor(key,next,source,expected){
       if(!active()||!validId(key)||!validDesc(next))return false;

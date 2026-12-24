@@ -3,6 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const origin=process.env.V25_NOTES_TEST_ORIGIN||'http://127.0.0.1:37136',api='https://v25-note-test.supabase.co';
 const liveAssets=process.env.V25_NOTES_LIVE_ASSETS==='1';
+const assets=path.resolve(process.env.V25_NOTES_TEST_ASSETS||__dirname);
+assert.ok(!liveAssets||assets===__dirname,'local asset comparisons must not request the network');
 const previous=origin+'/v25-test-back-previous';
 const target=origin+'/?v=index-25&curl=off',enableLinks=process.env.V25_NOTES_LEGACY_API!=='1';
 const enableSpans=enableLinks&&process.env.V25_NOTES_NO_SPANS!=='1';
@@ -17,7 +19,7 @@ const shots=process.env.V25_NOTES_SCREENSHOTS;
 async function chapterQuestions(reader,code,ch){
   const revision=await reader.page.locator('#study-qa').getAttribute('data-revision');
   const data=liveAssets?await (await reader.ctx.request.get(new URL('data/study-qa.json?v='+revision,target).href,
-    {failOnStatusCode:true})).json():JSON.parse(await fs.readFile(path.join(__dirname,'data/study-qa.json'),'utf8'));
+    {failOnStatusCode:true})).json():JSON.parse(await fs.readFile(path.join(assets,'data/study-qa.json'),'utf8'));
   const ids=data.items.filter(item=>item.refs.some(([b,n])=>b===code&&n===ch)).map(item=>item.id);
   assert.ok(ids.length>0&&new Set(ids).size===ids.length,'the Q&A fixture needs distinct, non-empty references');
   return ids.sort();
@@ -30,8 +32,9 @@ async function snapshot(reader,name){
 let releaseSend,hold=new Promise(r=>{releaseSend=r;});
 async function visit(browser,width,holdNotes,ref='2SA.3:1'){
   const mobile=width<550;
-  const ctx=await browser.newContext({viewport:{width,height:850},isMobile:mobile,hasTouch:mobile,reducedMotion:'reduce',
+  const ctx=await browser.newContext({viewport:{width,height:850},isMobile:mobile,hasTouch:mobile,reducedMotion:'reduce',serviceWorkers:'block',
     ...(mobile?{userAgent:'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0 Mobile Safari/537.36 EdgA/145.0'}:{})});
+  await ctx.routeWebSocket('**/*',ws=>ws.close());
   await ctx.addInitScript(mobile=>{
     localStorage.setItem('paper:v25:first-guide:1','seen');
     const systemClipboard=navigator.clipboard;
@@ -98,8 +101,8 @@ async function visit(browser,width,holdNotes,ref='2SA.3:1'){
     if(u.pathname==='/v25/account-config.js')return route.fulfill({contentType:'text/javascript',body:
       `window.V25_ACCOUNT_CONFIG=${JSON.stringify({url:api,publishableKey:'sb_publishable_demo',notesOrigin:origin,pagesIsolationVerified:true,noteReanchorEnabled:enableLinks,noteSpanEnabled:enableSpans,noteTimesEnabled:enableSpans})};`});
     if(liveAssets)return route.continue(); // Still use the intercepted fake account service, never real notes.
-    const f=path.resolve(__dirname,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
-    if(!f.startsWith(__dirname+path.sep))return route.abort();
+    const f=path.resolve(assets,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
+    if(!f.startsWith(assets+path.sep))return route.abort();
     try{await route.fulfill({status:200,body:await fs.readFile(f),contentType:mime[path.extname(f)]});}
     catch{await route.fulfill({status:404,body:'Not found'});}
   });
@@ -146,6 +149,55 @@ async function visit(browser,width,holdNotes,ref='2SA.3:1'){
 }
 async function until(cond){for(let i=0;i<100;i++){if(cond())return;await new Promise(r=>setTimeout(r,30));}assert.ok(cond(),'timed out waiting for request');}
 // A short, fully intercepted run: no clipboard reads, native writes or real accounts.
+async function checkPaperTags(browser){
+  assert.ok(!liveAssets&&enableLinks);
+  for(const [i,body] of ['#祷告 #查经　第一篇 #只作正文 ','#祷告 第二篇','#祷告事项 第三篇'].entries()){
+    const id='N:'+String(10+i).padStart(32,'0');
+    cloud.set('a:'+id,{owner:'a',note_key:id,refs:[['2SA',4,i+1,i+1]],body,revision:1});
+  }
+  for(const width of [1280,375]){
+    const reader=await visit(browser,width,null,'2SA.4:1');
+    const {page,dialog,select,login,ctx,err}=reader;
+    page.setDefaultTimeout(7000);
+    try{
+      const activate=el=>width<550?el.tap():el.click();
+      await activate((await select('4:1')).getByRole('button',{name:'写笔记'}));await login('a');
+      const field=dialog.locator('.study-notes__field'),menu=dialog.locator('.study-notes__tag-options');
+      await field.waitFor();
+      await field.fill('#祷');await menu.waitFor();
+      const choice=menu.locator('button[data-note-tag="#祷告"]');
+      assert.equal(await menu.locator('button').count(),2);
+      assert.match(await choice.textContent(),/2 篇/);
+      await snapshot(reader,'paper-suggest-'+width);
+      await activate(choice);assert.equal(await field.inputValue(),'#祷告 ');
+      await page.keyboard.insertText('临时文字 #正文 ');assert.equal(await menu.isVisible(),false);
+      assert.deepEqual(writes,[],'suggesting and inserting tags must stay in a draft');
+      assert.match(await dialog.locator('.study-notes__editor .study-notes__status').textContent(),/尚未保存|草稿/);
+      await activate(dialog.getByRole('button',{name:'返回笔记列表'}));
+      await activate(dialog.locator('.study-notes__discard-confirm'));
+      const item=dialog.locator('.study-notes__item').filter({hasText:'第一篇'});
+      const badge=item.locator('.study-notes__text .study-notes__tag');
+      await badge.first().waitFor();assert.deepEqual(await badge.allTextContents(),['#祷告','#查经']);
+      for(const detail of [false,true]){
+        if(detail)await activate(item.locator('.study-notes__open'));
+        const links=detail?dialog.locator('.study-notes__view-text .study-notes__tag'):badge;
+        if(detail)assert.equal(await dialog.locator('.study-notes__view-text').textContent(),'#祷告 #查经　第一篇 #只作正文 ');
+        await activate(links.first());
+        const results=page.locator('#note-library[open] .nl-row');
+        await results.nth(1).waitFor();
+        assert.equal(await results.count(),2,'exact tag across different verses, no partial matches');
+        assert.equal(await page.locator('.nl-tag span').innerText(),'#祷告');
+        await snapshot(reader,'paper-index-'+width);
+        if(width===1280)await page.keyboard.press('Escape');
+        else await activate(page.locator('#note-library .nl-exit'));
+        await page.locator('#note-library').waitFor({state:'hidden'});
+        assert.ok(await links.first().isVisible(),'return to original paper surface');
+      }
+      assert.deepEqual(err,[]);assert.deepEqual(writes,[]);
+      console.log('PASS paper',width,'suggestions, discard, tag links in list and detail, exact results, return, no writes');
+    }finally{await ctx.close();}
+  }
+}
 async function checkAddressInput(browser){
   assert.ok(!liveAssets&&enableLinks);
   for(const method of ['Escape','history','reader']){
@@ -191,14 +243,19 @@ async function checkAddressInput(browser){
         {key:'Escape',keyCode:229,bubbles:true,cancelable:true}))), 'IME Escape stays with the keyboard');
       await back();
       assert.ok(!await query.isVisible()&&await field.isVisible(),'second Back closes only the lookup');
-      // The same keys in the pencil input must still reject an ambiguous
-      // address and accept exactly one explicit replacement in this draft.
-      await activate(button('修改关联：撒母耳记下 4:1'));
-      const pencil=dialog.getByRole('textbox',{name:'修改关联经文'});
-      await pencil.fill('创316');await pencil.press('Enter');
-      assert.ok(await pencil.isVisible()&&await button('查看关联经文：撒母耳记下 4:1').isVisible());
-      await pencil.fill('创3:16');await pencil.press('Enter');
-      assert.ok(!await pencil.isVisible()&&await button('查看关联经文：创世记 3:16').isVisible());
+      // Removing the only place is a draft operation. Even a non-blank
+      // note cannot be saved until the replacement is confirmed.
+      await field.fill('#检验 单条关联');
+      assert.equal(await button('保存').count(),1);
+      assert.ok(await button('保存').isEnabled());
+      assert.equal(await dialog.getByRole('button',{name:/修改关联/}).count(),0);
+      await activate(button('移除关联：撒母耳记下 4:1'));
+      assert.equal(await dialog.locator('.study-notes__chip').count(),0);
+      assert.ok(await dialog.locator('.study-notes__save').isDisabled());
+      await activate(button('添加关联经文'));await query.fill('创3:16');
+      await activate(button('选择：创世记 3:16'));await activate(button('确认插入经文'));
+      assert.ok(await button('查看关联经文：创世记 3:16').isVisible());
+      assert.ok(await button('保存').isEnabled());
       assert.deepEqual(writes,[]);assert.deepEqual(err,[]);
       console.log('PASS '+method+': staged verses → original query → note, no writes');
     }finally{await ctx.close();}
@@ -208,6 +265,7 @@ async function checkAddressInput(browser){
   const browser=await chromium.launch({executablePath:process.env.BROWSER_EXE,headless:true});
   try{
     if(process.argv.includes('--address-input'))return await checkAddressInput(browser);
+    if(process.argv.includes('--paper-tags'))return await checkPaperTags(browser);
     const desk=await visit(browser,1280),bar=await desk.select('4:1');
     const count=(reader,ch,kind)=>reader.page.locator(`#stage [data-chapter-total="2SA.${ch}"] [data-chapter-count="${kind}"]`).first();
     const questions=await chapterQuestions(desk,'2SA',4);
@@ -217,7 +275,14 @@ async function checkAddressInput(browser){
     await bar.getByRole('button',{name:'写笔记'}).click();await desk.login('a');
     const edit=desk.dialog.getByRole('textbox',{name:'笔记正文'}),status=desk.dialog.getByRole('status');
     await edit.waitFor();assert.ok(await edit.evaluate(el=>el===document.activeElement));
-    assert.equal(await desk.dialog.getByRole('button',{name:'保存',exact:true}).count(),0);
+    const saveButton=desk.dialog.getByRole('button',{name:'保存',exact:true});
+    const badge=desk.dialog.locator('.study-notes__draft');
+    const save=()=>saveButton.click();
+    const persisted=()=>desk.page.evaluate(()=>Object.keys(localStorage)
+      .filter(k=>k.startsWith('paper-bible-v25-private-notes-v1:')||k.startsWith('paper:v25:note-journal:'))
+      .sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(await saveButton.isVisible()&&await saveButton.isDisabled());
+    assert.ok(await badge.isHidden());
     const kinds=reader=>reader.dialog.getByRole('group',{name:'笔记类型',exact:true});
     const selectedKind=reader=>kinds(reader).getByRole('button',{pressed:true}).textContent();
     const chooseKind=(reader,name)=>kinds(reader).getByRole('button',{name,exact:true}).click();
@@ -225,20 +290,29 @@ async function checkAddressInput(browser){
     assert.deepEqual(await kinds(desk).getByRole('button').allTextContents(),['感动','备注','摘抄','其他']);
     assert.equal(await selectedKind(desk),'感动');assert.equal(await leading(edit),1.82);
     assert.equal(writes.length,0,'do not create a cloud record just by opening the editor');
+    const beforeInput=await persisted();
     await desk.page.keyboard.insertText('a');
+    await status.getByText(/尚未保存|草稿/).waitFor();
+    assert.equal(await badge.innerText(),'草稿');assert.ok(await badge.isVisible());
+    assert.deepEqual(await persisted(),beforeInput,'drafts do not touch the saved note store or sync queue');
+    assert.equal(writes.length,0,'typing must not queue an edit');
+    await save();
     await until(()=>writes.length===1);
     await status.getByText(/正在同步/).waitFor();
-    for(const key of ['b','c'])await desk.page.keyboard.insertText(key);
+    assert.ok(await badge.isHidden(),'the pending receipt is not an unsaved draft');
+    for(const key of ['b','c']){await edit.press('End');await desk.page.keyboard.insertText(key);await save();}
     assert.deepEqual(writes.map(x=>x.note_body),['a']);assert.equal(cloud.size,0);
     releaseSend();await status.getByText('已同步',{exact:true}).waitFor();
     assert.deepEqual(writes.map(x=>x.note_body),['a','ab','abc']);
     assert.equal(new Set(writes.map(x=>x.mutation_id)).size,3);
-    await edit.press('Backspace');await status.getByText('已同步',{exact:true}).waitFor();
+    await edit.press('Backspace');assert.equal(writes.length,3);await save();
+    await status.getByText('已同步',{exact:true}).waitFor();
     assert.deepEqual(writes.map(x=>x.note_body),['a','ab','abc','ab']);
     await edit.dispatchEvent('compositionstart',{data:''});
     await edit.evaluate(el=>{el.value='ab候';el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));});
     assert.equal(writes.length,4);
     await edit.evaluate(el=>{el.value='ab笔';el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'笔'}));});
+    assert.equal(writes.length,4,'IME commit is not the Save action');await save();
     await status.getByText('已同步',{exact:true}).waitFor();
     assert.deepEqual(writes.map(x=>x.note_body),['a','ab','abc','ab','ab笔']);
     assert.deepEqual(writes[0].anchors,[['2SA',4,1,1]]);
@@ -271,7 +345,7 @@ async function checkAddressInput(browser){
     assert.equal(await desk.dialog.locator('.study-notes__text').textContent(),'ab笔');
     let releasePhone;
     const phoneNotes=new Promise(resolve=>{releasePhone=resolve;});
-    const phone=await visit(browser,Number(process.env.V25_NOTES_MOBILE_WIDTH)||390,phoneNotes),phoneBar=await phone.select('4:1');
+    const phone=await visit(browser,Number(process.env.V25_NOTES_MOBILE_WIDTH)||390,phoneNotes,'2SA.4:1'),phoneBar=await phone.select('4:1');
     await phoneBar.getByRole('button',{name:'写笔记'}).tap();await phone.login('a');
     const field=phone.dialog.getByRole('textbox',{name:'笔记正文'});await field.waitFor();
     try{
@@ -284,17 +358,19 @@ async function checkAddressInput(browser){
       const box=button.getBoundingClientRect(),first=el.firstElementChild.getBoundingClientRect();
       return Math.abs(box.top-first.top)<1&&button.scrollWidth<=button.clientWidth+1&&box.height>=32;
     })),'four note types fit in one accessible row on a narrow screen');
-    assert.ok(await kinds(phone).evaluate(picker=>{
-      const back=picker.previousElementSibling,rect=picker.getBoundingClientRect(),arrow=back.getBoundingClientRect();
-      return picker.parentElement.matches('.study-notes__toolbar')&&back.matches('button.study-notes__icon')&&
-        rect.left>=arrow.right-1&&Math.abs(rect.top+rect.height/2-arrow.top-arrow.height/2)<1&&
-        picker.parentElement.scrollWidth<=picker.parentElement.clientWidth+1;
-    }),'the four choices share the existing back row');
+    assert.ok(await kinds(phone).evaluate(el=>el.closest('.study-notes__editor')&&el.scrollWidth<=el.clientWidth+1),
+      'the type controls fit within the editor');
+    assert.ok(await phone.dialog.locator('.study-material__bar').evaluate(el=>
+      el.contains(el.querySelector('[aria-label="返回笔记列表"]'))&&el.scrollWidth<=el.clientWidth+1));
     const before=await phone.dialog.boundingBox();
     await snapshot(phone,'phone-note');
     assert.ok(before.height>=400,'the initial material window has room to write');
     assert.ok((await field.boundingBox()).height>=215,'the initial editor displays roughly eight lines');
-    assert.ok((await phone.dialog.getByRole('tablist').boundingBox()).height<=32,'tabs leave room for text');
+    assert.ok(await phone.dialog.getByRole('tablist').evaluate(t=>{
+      const box=t.getBoundingClientRect(),bar=t.parentElement;
+      const fits=b=>{const r=b.getBoundingClientRect();return r.top<box.bottom&&r.bottom>box.top;};
+      return box.height<=45&&fits(bar.querySelector('.study-notes__save'))&&fits(bar.querySelector('.study-notes__icon'));
+    }),'tabs share one compact row with Back and Save');
     await field.evaluate(el=>{
       el.focus({preventScroll:true});el.value=Array(24).fill('测试软键盘下编辑内容').join('\n');
       el.setSelectionRange(el.value.length,el.value.length);el.scrollTop=el.scrollHeight;
@@ -324,11 +400,8 @@ async function checkAddressInput(browser){
       const query=phone.dialog.getByRole('textbox',{name:'经文关键词或地址'});
       assert.ok(!await query.isVisible(),'the note opens with verified links and plus only');
       const phonePlus=phone.dialog.getByRole('button',{name:'添加关联经文',exact:true});
-      assert.ok(await phonePlus.evaluate(el=>{
-        const label=el.previousElementSibling,box=el.getBoundingClientRect(),title=label.getBoundingClientRect();
-        return label.textContent==='关联经文'&&el.parentElement.matches('.study-notes__anchor-head')&&
-          box.left>=title.right-1&&box.top<=title.top&&box.bottom>=title.bottom;
-      }),'plus is next to the heading, independent of the association chips');
+      assert.ok(await phonePlus.evaluate(el=>el.previousElementSibling?.matches('.study-notes__chip')&&
+        el.parentElement.matches('.study-notes__chips')),'plus follows the last association');
       await phone.page.evaluate(()=>document.addEventListener('focusin',e=>{
         if(e.target.matches('.study-notes__ref-input'))window.noteRefFocusedInGesture=navigator.userActivation.isActive;
       }));
@@ -506,6 +579,7 @@ async function checkAddressInput(browser){
     }
     assert.equal(writes.length,5,'viewport tracking must not write notes');
     await returnToNotes(phone).tap();
+    await phone.dialog.locator('.study-notes__discard-confirm').tap();
     assert.equal(await phone.dialog.locator('.study-notes__text').textContent(),'ab笔');
     assert.ok(await addNote(phone).isVisible(),'returning from write always shows a plus');
     assert.equal(await phone.dialog.getByRole('button',{name:'编辑笔记',exact:true}).count(),0,'editing is not offered in the list');
@@ -552,9 +626,9 @@ async function checkAddressInput(browser){
       return el.textContent===''&&!!el.querySelector('svg')&&button.bottom<=field.top;
     }),'the editor arrow is above the field and icon-only');
     await field.fill('   ');await field.fill('');
-    assert.match(await field.getAttribute('placeholder'),/空白不会覆盖原文/);
-    assert.match(await phone.dialog.locator('.study-notes__editor .study-notes__status').textContent(),/已保留上次内容/);
-    await finishEdit(phone).tap();
+    assert.ok(await phone.dialog.locator('.study-notes__save').isDisabled());
+    assert.match(await phone.dialog.locator('.study-notes__editor .study-notes__status').textContent(),/空白不会覆盖原文/);
+    await finishEdit(phone).tap();await phone.dialog.locator('.study-notes__discard-confirm').tap();
     assert.ok(await readNote(phone).isVisible());assert.ok(!await field.isVisible());
     assert.equal(await readNote(phone).locator('.study-notes__view-text').textContent(),'ab笔');
     assert.equal(writes.length,5,'clearing an editor is not a deletion');
@@ -597,7 +671,8 @@ async function checkAddressInput(browser){
     await chooseKind(desk,'摘抄');
     assert.equal(await selectedKind(desk),'摘抄');
     assert.equal(writes.length,5,'selecting a type alone does not create a blank note');
-    await edit.fill('另一条独立笔记');await status.getByText('已同步',{exact:true}).waitFor();
+    await edit.fill('另一条独立笔记');assert.equal(writes.length,5);
+    await save();await status.getByText('已同步',{exact:true}).waitFor();
     const second=writes.at(-1).anchor_key;assert.notEqual(second,original);
     assert.deepEqual(writes.at(-1).anchors,[['2SA',4,1,1]]);
     await desk.page.waitForFunction(()=>document.querySelector('#stage [data-chapter-total="2SA.4"] [data-chapter-count="notes"]')?.textContent==='2');
@@ -613,7 +688,13 @@ async function checkAddressInput(browser){
     assert.equal(await edit.inputValue(),'另一条独立笔记');
     assert.equal(await selectedKind(desk),'摘抄');
     const beforeType=writes.length;
-    await chooseKind(desk,'备注');await finishEdit(desk).click();
+    await until(()=>Object.values(noteKinds.a).includes('2'));
+    const wasKind={...noteKinds.a},beforeTypeDisk=await persisted();
+    await chooseKind(desk,'备注');
+    assert.deepEqual(noteKinds.a,wasKind,'changing type must wait for Save');
+    assert.deepEqual(await persisted(),beforeTypeDisk,'unsaved types must not alter the stored record');
+    assert.match(await status.textContent(),/尚未保存|草稿/);
+    await save();await until(()=>Object.values(noteKinds.a).includes('1'));await finishEdit(desk).click();
     assert.equal(await readNote(desk).locator('.study-notes__kind').textContent(),'备注');
     await editNote(desk).click();
     assert.equal(await selectedKind(desk),'备注');
@@ -636,12 +717,11 @@ async function checkAddressInput(browser){
     const inlineConfirm=desk.dialog.getByRole('button',{name:'确认插入经文',exact:true});
     const inlineCancel=desk.dialog.getByRole('button',{name:'取消预选',exact:true});
     const collapse=desk.dialog.getByRole('button',{name:'收起关联选择',exact:true});
-    const stamp=()=>status.getByText('已同步',{exact:true}).waitFor();
+    const stamp=async()=>{await save();await status.getByText('已同步',{exact:true}).waitFor();};
     const typeRef=async(value,punct)=>{await refInput.fill(value);await desk.page.keyboard.insertText(punct);};
     assert.equal(await refInput.count(),0);
-    assert.ok(await remove('撒母耳记下 4:1').isDisabled());
-    await remove('撒母耳记下 4:1').evaluate(el=>el.click());
-    assert.equal(await chip('撒母耳记下 4:1').count(),1,'last link cannot be removed even on a forced click');
+    assert.ok(await remove('撒母耳记下 4:1').isEnabled());
+    assert.equal(await desk.dialog.getByRole('button',{name:/修改关联：/}).count(),0);
     await plus.click();
     assert.ok(await refInput.evaluate(el=>el===document.activeElement));
     await refInput.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true})));
@@ -673,9 +753,12 @@ async function checkAddressInput(browser){
     await pick('列王纪上 1:18').press('Space');
     assert.equal(await refInput.inputValue(),'列王纪上 1:15–16；\n列王纪上 1:18');
     assert.equal(writes.length,beforeBad,'tapping does not save any staged references');
-    await inlineConfirm.click();await stamp();
+    const beforeAnchorDisk=await persisted();
+    await inlineConfirm.click();
+    assert.deepEqual(await persisted(),beforeAnchorDisk,'confirmed selection updates a draft, not the stored anchors');
+    assert.equal(writes.length,beforeBad,'the picker only updates the draft');await stamp();
     assert.equal(await refInput.inputValue(),'');
-    assert.equal(writes.length,beforeBad+1,'one checkmark saves both discontinuous references together');
+    assert.equal(writes.length,beforeBad+1,'one save sends discontinuous references together');
     assert.deepEqual(writes.at(-1).anchors,[['2SA',4,1,1],['1KI',1,15,16],['1KI',1,18,18]],'an explicit continuous range is one association');
     await collapse.click();
     await chip('列王纪上 1:15–16').click();
@@ -879,23 +962,22 @@ async function checkAddressInput(browser){
     await editNote(desk).click();
     await edit.fill('另一条独立笔记');await stamp();
     await remove('诗篇 1章').click();await stamp();
-    await desk.dialog.getByRole('button',{name:'修改关联：撒母耳记下 4:1',exact:true}).click();
-    const modify=desk.dialog.getByRole('textbox',{name:'修改关联经文'});
-    assert.ok(!await forceFromNote.isVisible(),'the address-only pencil never offers keyword search');
     const beforeEdit=writes.length;
-    await modify.fill('撒下3:99');await modify.press('Enter');
-    assert.equal(await modify.getAttribute('aria-invalid'),'true');assert.equal(writes.length,beforeEdit);
-    assert.equal(await chip('撒母耳记下 4:1').count(),1,'invalid replacements leave the verified address alone');
-    await desk.dialog.getByRole('button',{name:'收起关联选择',exact:true}).click();
-    assert.equal(await chip('撒母耳记下 4:1').count(),1);assert.equal(writes.length,beforeEdit);
-    await desk.dialog.getByRole('button',{name:'修改关联：撒母耳记下 4:1',exact:true}).click();
-    await modify.fill('撒下3');await modify.press('Enter');await stamp();
+    await plus.click();await refInput.fill('撒下3:99');
+    assert.equal(await inlineConfirm.isVisible(),false,'invalid addresses cannot be confirmed');
+    await collapse.click();
+    assert.equal(await chip('撒母耳记下 4:1').count(),1,'invalid addresses leave the verified address alone');
+    await remove('撒母耳记下 4:1').click();assert.equal(writes.length,beforeEdit);
+    await plus.click();await refInput.fill('撒下3');
+    await pick('撒母耳记下 3章').click();await inlineConfirm.click();await collapse.click();
+    assert.equal(writes.length,beforeEdit,'replacement remains local until Save');
+    await stamp();
     assert.equal(writes.length,beforeEdit+1);
     assert.deepEqual(writes.at(-1).anchors.find(r=>r[0]==='2SA'),['2SA',3]);
     for(const name of ['列王纪上 1:15–16','列王纪上 1:18','撒母耳记上 1:15','哥林多前书 13:4','诗篇 23:1']){
       await remove(name).click();await stamp();
     }
-    assert.ok(await remove('撒母耳记下 3章').isDisabled());
+    assert.ok(await remove('撒母耳记下 3章').isEnabled());
     await status.getByText('已同步',{exact:true}).waitFor();
     assert.equal(writes.at(-1).anchor_key,second);assert.deepEqual(writes.at(-1).anchors,[['2SA',3]]);
     assert.equal(writes.at(-1).note_body,'另一条独立笔记');assert.equal(cloud.size,2);
@@ -934,17 +1016,17 @@ async function checkAddressInput(browser){
       assert.ok(visible.top>=-1&&visible.bottom<=visible.height,
         'lookup '+n+' shows its own target verse: '+JSON.stringify(visible));
       await target.click();await inlineConfirm.click();
-      await chip('创世记 '+n+':1').waitFor();await stamp();
+      await chip('创世记 '+n+':1').waitFor();
       assert.equal(await refInput.inputValue(),'');
-      assert.ok(await refInput.evaluate(el=>el===document.activeElement),'the same input remains ready for the next address');
+      assert.ok(await refInput.evaluate(el=>el===document.activeElement),'the same input remains ready for the next address');await stamp();
       assert.ok(!await finder.isVisible(),'clicking a known address does not enter keyword search');
     }
     assert.equal(writes.length,beforeLimit+8,'each confirmation adds exactly one link');
     await refInput.fill('创9:1');await pick('创世记 9:1').click();await inlineConfirm.click();await stamp();
     assert.equal(writes.at(-1).anchors.length,10);
     assert.equal(await desk.dialog.locator('.study-notes__chips > .study-notes__chip').count(),10);
-    assert.ok(await desk.dialog.locator('.study-notes__anchor-head > .study-notes__search-toggle[data-at-limit]').isVisible(),
-      'the plus stays beside the label after repeated additions, even at the limit');
+    assert.ok(await desk.dialog.locator('.study-notes__chips > .study-notes__search-toggle[data-at-limit]').isVisible(),
+      'the plus follows the chips at the limit');
     await typeRef('创10:1','。');await pick('创世记 10:1').click();
     await desk.dialog.getByText('每条笔记最多关联 10 处经文',{exact:true}).filter({visible:true}).waitFor();
     assert.ok(await inlineConfirm.isDisabled());
@@ -1040,7 +1122,7 @@ async function checkAddressInput(browser){
       await closeTop();await phoneQuery.waitFor({state:'hidden'});
       assert.ok(await field.isVisible(),'Back closes the reference picker, not the new note editor');
       await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===2);
-      await closeTop();await mobileAdd.waitFor();
+      await closeTop();await phone.dialog.locator('.study-notes__discard-confirm').tap();await mobileAdd.waitFor();
       assert.ok(!await field.isVisible(),'a note created from the list returns directly to the list');
       await phone.page.waitForFunction(()=>history.state?.paperV25OverlayBack===1);
       await closeTop();await phone.dialog.waitFor({state:'hidden'});

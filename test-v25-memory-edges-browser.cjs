@@ -80,7 +80,7 @@ async function check(browser,width){
       const animate=Element.prototype.animate;
       Element.prototype.animate=function(...args){
         const anim=animate.apply(this,args);
-        if(this.matches('.mw-leaf')&&anim.effect.getKeyframes().some(frame=>frame.clipPath)){
+        if(this.matches('.mw-leaf')&&anim.effect.getKeyframes().some(frame=>frame.transform||frame.clipPath)){
           const move={place:this.dataset.place,duration:anim.effect.getTiming().duration};
           window.cardMoves.push(move);
           anim.finished.then(()=>move.done=true,()=>move.cancelled=true);

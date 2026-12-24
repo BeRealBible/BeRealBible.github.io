@@ -118,7 +118,29 @@
    }
    write('v25-notes:'+d.edition+':'+window.V25OriginalData.sha,String(changed));
   }
-  return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,
+  // Enumerate the same adapter and edition as the reader. Never fall back
+  // to guest storage for a profile, or include this view's RAM-only changes.
+  function persistedInk(){
+   const entries=new Map(),ink=k=>k?.startsWith('paper-bible-highlights-v1:')&&k.endsWith(suffix);
+   const failed=()=>{throw Error('暂时无法完整读取已保存的高亮。');};
+   if(!raw)failed();
+   if(typeof raw.persistedInk==='function'){
+    for(const [k,v] of raw.persistedInk())if(ink(k))entries.set(k.slice(0,-suffix.length),v);
+   }else{
+    const seen=new Set(),n=raw.length;
+    for(let i=0;i<n;i++){
+     const k=raw.key(i);
+     if(k==null||seen.has(k))failed();
+     seen.add(k);
+     if(!ink(k))continue;
+     const value=raw.getItem(k);if(value==null)failed();
+     entries.set(k.slice(0,-suffix.length),value);
+    }
+    if(raw.length!==n)failed();
+   }
+   return entries;
+  }
+  return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,persistedInk,
    detach:()=>{raw=undefined;},isPending:k=>ram.has(k+suffix)||raw?.isPending?.(k+suffix)===true,
    profileRetains:(k,v)=>!ram.has(k+suffix)&&profileHas(k+suffix,v),
    onPositionWarning:fn=>{warnPosition=fn;},onHistoryWarning:fn=>{warnHistory=fn;}};

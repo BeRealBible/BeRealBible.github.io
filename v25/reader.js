@@ -1086,6 +1086,8 @@
   const hasStudy=study&&((locations,chapters)=>study.hasAny(studyObjects(locations,chapters)));
   const onWriteNote=study?.notesEnabled&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus,'write'));
   const memory=window.V25MemoryWeb?.mount({stage,paper,scripture,
+    onWriteEntry:rows=>study?.writeEntry(rows),
+    highlights:platform.native||document.documentElement.hasAttribute('data-highlight-cards')?()=>selection?.verseHighlights:null,
     openSettings:()=>study?.openSettings(),
     openPreview:(locs,options)=>compare.openPreview(locs,options),
     closePreview:reason=>compare.preview.close(reason),
@@ -1674,6 +1676,7 @@
     interrupt
   });
   study?.mountLibrary?.();
+  if(study?.recoverEditor)window.V25MemoryFold?.recover(study.recoverEditor);
   coverZoom?.sync(scale,fitScale,MAX_SCALE);
   // At this point the final SVG, saved ink, index and reading pose already
   // exist. Future on-page annotations belong inside these same .paper faces

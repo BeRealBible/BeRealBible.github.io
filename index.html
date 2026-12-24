@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-ink-stroke class="paper-immersive" data-reader-scene="reading" data-reader-chrome="hidden" data-paper-scene="reading" data-reader-build="index-25" data-requires-rules="true">
+<html lang="zh-CN" data-note-kinds data-deck-more data-highlight-cards data-ink-stroke class="paper-immersive" data-reader-scene="reading" data-reader-chrome="hidden" data-paper-scene="reading" data-reader-build="index-25" data-requires-rules="true">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -43,9 +43,10 @@
   <link rel="stylesheet" href="text-selection.css?v=index-25&h=da9b5a285a0f">
   <script src="v25/history.js?v=index-25&h=9f0e63d7af75" defer></script>
   <script src="v25/preferences.js?v=index-25&h=4a3d6c23f36a" defer></script>
-  <script defer src="v25/account-config.js?v=index-25&h=2759c93db66b"></script><script defer src="v25/account.js?v=index-25&h=eccdffdfbc37"></script>
+  <script defer src="v25/account-config.js?v=index-25&h=2759c93db66b"></script><script defer src="v25/account.js?v=index-25&h=f83faf65fe9f"></script>
+  <script defer src="v25/memory-fold.js?v=index-25&h=df359eb0cabc"></script>
   <script id="paper-question-inbox" data-enabled="true" src="v25/question-inbox.js?v=index-25&h=5b0837493275" defer></script>
-  <script src="text-selection.js?v=index-25&h=2f6d434021a3" defer></script>
+  <script src="text-selection.js?v=index-25&h=f52e40551675" defer></script>
   <link rel="stylesheet" href="book-desk.css?v=index-25&h=a4f58a5689e4">
   <script src="book-desk.js?v=index-25&h=214f33efde16" defer></script>
   <link rel="stylesheet" href="v25/pc-desk.css?v=index-25&h=12d85a00d278">
@@ -53,9 +54,9 @@
   <link rel="stylesheet" href="v25-footnote-targets.css?v=index-25&h=1e2b818c4b1a">
   <script src="footnote-passages.js?v=index-25&h=bddf30be2b8f" defer></script>
   <script src="v25/parallels.js?v=index-25&h=f101052e2bcd" defer></script><script src="v25/targets.js?v=index-25&h=3f76acdd6b8c" defer></script>
-  <script src="v25/overlay-back.js?v=index-25&h=abe3f7825e00" defer></script><script src="v25/paper-dock.js?v=index-25&h=e137745ab891" defer></script><script src="v25/words.js?v=index-25&h=478f9557b032" defer></script><script src="v25/scripture.js?v=index-25&h=5070bdf9c645" defer></script><script src="v25/footnote.js?v=index-25&h=6cfb203de805" defer></script>
-  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=282dc860e066">
-  <script src="v25-original-storage.js?v=index-25&h=f5ef7acbef05" defer></script><script src="v25-original-boot.js?v=index-25&h=8fded5b130c9" defer></script>
+  <script src="v25/overlay-back.js?v=index-25&h=274a318266c8" defer></script><script src="v25/paper-dock.js?v=index-25&h=e137745ab891" defer></script><script src="v25/words.js?v=index-25&h=478f9557b032" defer></script><script src="v25/scripture.js?v=index-25&h=5070bdf9c645" defer></script><script src="v25/footnote.js?v=index-25&h=6cfb203de805" defer></script>
+  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=2937d741857a">
+  <script src="v25-original-storage.js?v=index-25&h=9db84e0d149f" defer></script><script src="v25-original-boot.js?v=index-25&h=9d5034650978" defer></script>
   <script src="immersion.js?v=index-25&h=d341952868e4" defer></script>
 
   <script src="reader-release.js?v=index-25&h=6cd92751ded7" defer></script>
@@ -75,13 +76,15 @@
 <link rel="stylesheet" href="v25/guide.css?v=index-25&h=436284d53c7f"><script defer src="v25/guide.js?v=index-25&h=632cdb6d0840"></script>
 <link rel="stylesheet" href="v25/memory-cards.css?v=index-25&h=9e9c3bb0481e"><script defer src="v25/memory-cards.js?v=index-25&h=d271f246c5cb"></script>
 <script defer src="v25/memory-sync.js?v=index-25&h=47ef77411cf7"></script>
-<link rel="stylesheet" href="v25/memory-web.css?v=index-25&h=9ba94155b27c"><script defer src="v25/memory-web.js?v=index-25&h=f23679022f4b"></script>
+<link rel="stylesheet" href="v25/memory-web.css?v=index-25&h=67430deaafcd"><script defer src="v25/memory-web.js?v=index-25&h=38c05e125223"></script>
 <link rel="stylesheet" href="v25/memory-range.css?v=index-25&h=a6b515cda734"><script defer src="v25/memory-range.js?v=index-25&h=fdf60af717ee"></script>
-<link rel="stylesheet" href="v25/note-library.css?v=index-25&h=eabd5c44dbbb"><script defer src="v25/note-library.js?v=index-25&h=0b998252ebbe"></script>
+<link rel="stylesheet" href="v25/note-tag-editor.css?v=index-25&h=dbfa82c86560"><script defer src="v25/note-tag-editor.js?v=index-25&h=dece7382b039"></script>
+<script defer src="v25/note-core.js?v=index-25&h=099bd9189e2f"></script>
+<link rel="stylesheet" href="v25/note-library.css?v=index-25&h=1af9a2129179"><script defer src="v25/note-library.js?v=index-25&h=734622c7ca8e"></script>
 <script defer src="v25/float-selection.js?v=index-25&h=2430dcfe1835"></script>
 <link rel="stylesheet" href="v25/compare.css?v=index-25&h=99214ad0f6bb"><script defer src="v25/slip-core.js?v=index-25&h=91bb78703f0d"></script><script defer src="v25/compare.js?v=index-25&h=c2d26b0c0eb6"></script>
 <script defer src="v25/citation-links.js?v=index-25&h=e077d8934858"></script><link rel="stylesheet" href="v25/citation-links.css?v=index-25&h=aa3c65478250">
-<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=12b4ee0d8eac"><script defer src="v25/note-refs.js?v=index-25&h=30da1ef7289f"></script><script defer src="v25/notes.js?v=index-25&h=ca1751031e9d"></script><script defer src="v25/note-sync.js?v=index-25&h=24b91f40bded"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=cf2040ea9722"></script><script defer src="v25/study-qa.js?v=index-25&h=1962aabdb22d"></script>
+<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=fda92a373e9e"><script defer src="v25/note-refs.js?v=index-25&h=30da1ef7289f"></script><script defer src="v25/notes.js?v=index-25&h=4f61396f9bab"></script><script defer src="v25/note-sync.js?v=index-25&h=8fc8c750ffbe"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=d631e1fd5965"></script><script defer src="v25/study-qa.js?v=index-25&h=d0c486409b6a"></script>
 <link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824">
 <style>
 #v25-cold-cover{position:fixed;visibility:hidden;display:block;pointer-events:none}

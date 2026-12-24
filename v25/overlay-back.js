@@ -37,8 +37,18 @@
     if(!e.repeat)dismiss(item);
   },true);
 
+  // A same-document history.go from the dialog observer can cancel a
+  // pending profile reload. On cancellation the next real gesture (or a
+  // pageshow after navigation) re-arms the history guard, never a timer.
+  let leaving=false;
+  function navigate(open){
+    if(native)return open();
+    leaving=true;
+    try{return open();}
+    catch(error){leaving=false;schedule();throw error;}
+  }
   function sync(){
-    queued=false;if(native)return;
+    queued=false;if(native||leaving)return;
     const layers=stack(),top=layers.at(-1);
     // Native dialogs already watch close requests. Never let a watcher for
     // a background slip take their request instead.
@@ -81,7 +91,7 @@
   function watchInput(target){
     if(native)return;
     for(const event of ['pointerup','click','keyup'])target.addEventListener(event,e=>{
-      if(e.isTrusted){gesture++;needsGesture=false;schedule();}
+      if(e.isTrusted){leaving=false;gesture++;needsGesture=false;schedule();}
     },{capture:true,passive:true});
   }
   if(!native){
@@ -105,7 +115,7 @@
       schedule();
     });
     watchInput(win);
-    win.addEventListener('pageshow',schedule);
+    win.addEventListener('pageshow',()=>{leaving=false;schedule();});
   }
   new win.MutationObserver(changes=>{
     let changed=false;
@@ -128,5 +138,5 @@
     }
     schedule();
     return ()=>{entries.delete(entry);observer?.disconnect();schedule();};
-  },watchInput,sync:schedule,back:()=>dismiss(stack().at(-1))};
+  },watchInput,navigate,sync:schedule,back:()=>dismiss(stack().at(-1))};
 })();

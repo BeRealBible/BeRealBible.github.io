@@ -6,32 +6,7 @@
   const bookIcon=icon('M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14');
   const starIcon=icon('m12 3 2.9 5.8 6.4.9-4.7 4.6 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.6 6.4-.9Z');
   const walkIcon=icon('M4 17a2 2 0 1 0 .1 0M6 19h10a3.5 3.5 0 1 0 0-7H8a3.5 3.5 0 1 1 0-7h12m-3-3 3 3-3 3');
-  const compact=value=>value.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
-  // A space joins independent keywords, not adjacent characters. Keep
-  // coordinates like “约 3 16” together, including in “约 3 16 盼望”.
-  function searchParts(value,parser){
-    const raw=value.normalize('NFKC').trim();
-    if(!raw)return [];
-    function part(text){
-      return {key:compact(text),at:parser.anchorMatcher(text)};
-    }
-    const tokens=raw.split(/\s+/u);
-    if(tokens.length===1)return [part(raw)];
-    const coordinate=/^[\d〇零一二两兩三四五六七八九十百第章篇节節:至到–—-]+$/u;
-    if(tokens.some(t=>coordinate.test(t))||/[a-z]/iu.test(raw)){
-      const whole=part(raw);
-      if(whole.at)return [whole];
-    }
-    const parts=[];
-    for(let i=0;i<tokens.length;i++){
-      let end=i;
-      while(end+1<tokens.length&&coordinate.test(tokens[end+1]))end++;
-      const joined=end>i&&part(tokens.slice(i,end+1).join(' '));
-      if(joined?.at){parts.push(joined);i=end;}
-      else parts.push(part(tokens[i]));
-    }
-    return parts;
-  }
+  const {compact,searchParts}=window.V25NoteCore;
   const updated=item=>item.times?.updated||item.times?.created||0;
   function stamp(item,sort){
     const t=sort==='old'?item.times?.created:updated(item);
@@ -51,6 +26,9 @@
   function mount({finderOnly=false,stage,notes,scope,books,parser,openCitation,closeCitation,passages,render}){
     const more=document.getElementById('memory-more');
     if(!more)return;
+    // A host may still expose the original classification. It is orthogonal
+    // to tags, which are always derived from the unmodified body.
+    const showKinds=document.documentElement.hasAttribute('data-note-kinds');
     const entry=document.createElement('button'),dialog=document.createElement('dialog');
     entry.innerHTML=icon('M5 3h13a1 1 0 0 1 1 1v16H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1M4 18c0-1 .8-2 2-2h13M8 7h7m-7 4h4')+'我的笔记<span aria-hidden="true">›</span>';
     entry.setAttribute('aria-controls','note-library');
@@ -66,7 +44,8 @@
       '<button type="button" class="nl-clear" aria-label="清空搜索" hidden>'+icon('M7 7l10 10M17 7 7 17')+'</button></label>',
       '<button class="nl-cancel" hidden>取消</button></header>',
       '<div class="nl-tools"><div class="nl-scope"></div>',
-      '<button class="nl-kind" aria-label="笔记类型"><span>笔记类型</span></button>',
+      '<button class="nl-tag" aria-label="标签"><span>标签</span></button>',
+      showKinds?'<button class="nl-kind" aria-label="笔记类型">类型</button>':'',
       '<button class="nl-stars" aria-pressed="false" aria-label="仅看本机收藏">'+starIcon+'收藏</button></div>',
       '<div class="nl-results"><div class="nl-choices" hidden></div>',
       '<div class="nl-list" aria-label="笔记列表"></div>',
@@ -82,12 +61,32 @@
     document.body.append(dialog);
     window.PaperImmersion?.bindNotes?.(dialog);
     const $=sel=>dialog.querySelector(sel);
-    const starred=$('.nl-stars'),index=$('.nl-index'),list=$('.nl-list'),query=$('.nl-query'),kind=$('.nl-kind'),sort=$('.nl-sort'),
+    const starred=$('.nl-stars'),index=$('.nl-index'),list=$('.nl-list'),query=$('.nl-query'),tag=$('.nl-tag'),sort=$('.nl-sort'),
       expand=$('.nl-expand'),count=$('.nl-count'),find=$('.nl-find'),magnifier=$('.nl-search'),empty=$('.nl-empty'),clear=$('.nl-clear'),toast=$('.nl-toast'),read=$('.nl-read'),
       nav=$('nav'),prev=$('.nl-prev'),next=$('.nl-next'),counter=$('output');
     const rank=new Map(books.map((b,i)=>[b.code,i])),picker=window.V25BookFilter;
     const sorts=[['recent','最近编辑'],['old','最早写下'],['bible','经文顺序'],['walk','随机']];
-    const kinds=[['','全部类型'],...window.V25Notes.KINDS.map(k=>[k,k])];
+    const kind=showKinds?$('.nl-kind'):null,kinds=window.V25Notes.KINDS;
+    function setKindFilter(value){
+      if(!kind)return;
+      kind.value=kinds.includes(value)?value:'';
+      kind.title=kind.textContent=kind.value||'类型';
+      kind.toggleAttribute('data-filtered',!!kind.value);
+    }
+    const tags=[],tagSources=new Map();
+    function indexTags(){
+      // One count per saved note, before any search, scope, draw or page limit.
+      const untagged=items.reduce((n,item)=>n+Number(!window.V25Notes.tags(item.text).length),0);
+      const next=[['','全部标签',items.length],['none','无标签',untagged]];
+      tagSources.clear();
+      for(const {name,count,id,i} of window.V25Notes.tagIndex(items)){
+        tagSources.set(name,{id,i});next.push([name,name,count]);
+      }
+      if(tags.length===next.length&&next.every(([id,,n],i)=>tags[i][0]===id&&tags[i][2]===n))return;
+      if(tag.getAttribute('aria-expanded')==='true')filters.close(true);
+      tags.length=0;
+      for(const row of next)tags.push(row);
+    }
     const scrolls=new Map(),matchedPlace=new Map();
     let range='all',listAnchor=null;
     const choices=$('.nl-choices');
@@ -95,8 +94,14 @@
       onChange(value){range=value;filter();},
       onToggle(open){list.inert=empty.inert=open;}
     });
-    filters.menu({button:kind,label:'笔记类型',options:kinds,value:()=>kind.value,
-      onChange(value){kind.value=value;filter();}});
+    filters.menu({button:tag,label:'标签',options:tags,value:()=>tag.value,
+      render(button,[,name,n]){
+        const text=document.createElement('span'),count=document.createElement('small');
+        text.textContent=name;count.textContent=n+' 篇';button.append(text,count);
+      },
+      onChange(value){tag.value=value;filter();}});
+    if(kind)filters.menu({button:kind,label:'笔记类型',options:[['','全部类型'],...kinds.map(k=>[k,k])],
+      value:()=>kind.value,onChange(value){setKindFilter(value);filter();}});
     const orderMenu=window.V25MemoryWeb.menu(index,()=>filter(),()=>filter(true,true),()=>filters.close(),{
       trigger:sort,count,orders:sorts,canDeal:d=>total>1&&(d.order==='walk'||d.limit>0&&d.limit<total)
     });
@@ -119,19 +124,20 @@
       count.textContent=short?(sort.value==='walk'?total+' 篇 · 随机 '+matches.length:
         (offset+1)+'–'+(offset+matches.length)+' / '+total):total+' 篇';
       count.disabled=expand.disabled=!total;
-      count.hidden=magnifier.hidden=!model||!items.length&&!query.value;
+      count.hidden=magnifier.hidden=incomplete||!model||!items.length&&!query.value;
       count.title=sort.title='选择顺序和数量';
       expand.setAttribute('aria-pressed',String(full));
       expand.innerHTML=full?icon('M5 12h14M8 5l4 4 4-4m-4 4V2M8 19l4-4 4 4m-4-4v7')+'收起全文':
         icon('M5 12h14M8 6l4-4 4 4M12 2v6M8 18l4 4 4-4m-4 4v-6')+'展开全文';
       list.toggleAttribute('data-full',full);
-      kind.querySelector('span').textContent=kind.value||'笔记类型';
-      kind.toggleAttribute('data-filtered',!!kind.value);
-      kind.title=kind.querySelector('span').textContent;
+      tag.querySelector('span').textContent=tag.value==='none'?'无标签':tag.value||'标签';
+      tag.toggleAttribute('data-filtered',!!tag.value);
+      tag.toggleAttribute('data-named',tag.value.startsWith('#'));
+      tag.title=tag.querySelector('span').textContent;
     }
     let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false;
     let full=false,total=0,offset=0,sequence=[];
-    let refreshFrame,toastTimer,failed=false,listTop=0,returnId=null,swipe,login=false;
+    let refreshFrame,toastTimer,failed=false,incomplete=false,listTop=0,returnId=null,login=false;
     // Only a host offering the cross-library menu supplies showFor. Move one
     // trigger between list and detail; the viewer hides its group in edit mode.
     let switcher;
@@ -172,7 +178,7 @@
       }
       update();
       star.onclick=()=>{
-        if(profile!==scope()||!model.get(id))return;
+        if(!dialog.open||profile!==scope()||!model?.get(id))return;
         try{
           if(favorite(id))localStorage.removeItem(keyFor(id));else localStorage.setItem(keyFor(id),'1');
           update();
@@ -225,18 +231,24 @@
       for(const b of empty.querySelectorAll('button'))b.hidden=!b.classList.contains(button);
     }
     function reload(){
-      items=model?model.ids().map(id=>model.get(id)).filter(Boolean):[];
+      // Use one complete scan for rows and all counts. A refused read is
+      // not a real zero, even when this profile previously finished syncing.
+      const ids=model?model.ids({requireComplete:true}):[];
+      incomplete=ids===null;
+      items=(ids||[]).map(id=>model.get(id)).filter(Boolean);
+      indexTags();
       if(!read.hidden){
-        if(!editing&&!model.get(current))back();
+        if(!incomplete&&!editing&&!model.get(current))back();
         return;
       }
       filter(false);
     }
     function schedule(id,source){
+      if(!dialog.open||profile!==scope())return;
       if(source==='removed'||source==='cloud'&&id&&!model?.get(id)){
         try{localStorage.removeItem(keyFor(id));}catch{}
       }
-      if(!dialog.open||refreshFrame)return;
+      if(refreshFrame)return;
       refreshFrame=requestAnimationFrame(()=>{
         refreshFrame=null;
         if(dialog.open&&scope()===profile&&!editing)reload();
@@ -244,10 +256,10 @@
     }
     function load(){
       failed=false;reload();
-      if(!model||model.local||model.ready())return;
-      const session=model;
-      session.refresh().then(ok=>{
-        if(session!==model||!dialog.open)return;
+      if(incomplete||!model||model.local||model.ready())return;
+      const session=unlisten;
+      model.refresh().then(ok=>{
+        if(session!==unlisten||profile!==scope()||!dialog.open)return;
         failed=!ok;schedule();
       });
     }
@@ -262,9 +274,9 @@
       }
       return cached;
     }
-    function paintSnippet(preview,item,terms){
-      const text=item.text.trim();
-      const body=terms.length&&searchKey(item).body;
+    function paintSnippet(preview,item,terms,skip=0){
+      const text=item.text.slice(skip).trim();
+      const body=terms.length&&(skip?compact(text):searchKey(item).body);
       if(!body||!terms.some(term=>body.includes(term)))preview.textContent=text.slice(0,320);
       else{
         // Offset mapping is only needed for visible snippets, never for
@@ -286,10 +298,29 @@
     function row(item){
       const el=document.createElement('article');
       el.className='nl-entry';el.dataset.noteId=item.id;
-      el.innerHTML='<div class="nl-meta"><button class="nl-ref"><strong></strong></button><small></small><span></span></div>'+
-        '<button class="nl-row"><span class="nl-text"></span></button>';
-      const meta=el.firstChild,content=el.lastChild,preview=content.firstChild;
-      content.dataset.noteId=item.id;content.title='打开笔记详情';
+      el.innerHTML='<div class="nl-meta"><button class="nl-ref"><strong></strong></button><span></span></div>'+
+        '<div class="nl-text"></div>';
+      const meta=el.firstChild,content=el.lastChild;
+      // Sibling controls let the prefix and the rest of the sentence flow
+      // together without nesting buttons or making the whole note a tag.
+      const tokens=window.V25Notes.tagTokens(item.text),skip=tokens.at(-1)?.next||0;
+      for(const {name,end,next} of tokens){
+        const link=document.createElement('button');
+        link.type='button';link.className='nl-note-tag';link.title=name;
+        link.setAttribute('aria-label','查看标签 '+name+' 的笔记');
+        window.V25Words.paint(link,name,terms);
+        link.onclick=()=>openTag(name);
+        content.append(link,item.text.slice(end,next));
+      }
+      const preview=document.createElement(tokens.length?'span':'button');
+      preview.className='nl-row';preview.dataset.noteId=item.id;preview.title='打开笔记详情';
+      if(tokens.length){
+        preview.setAttribute('role','button');preview.tabIndex=0;
+        preview.onkeydown=e=>{
+          if(!e.isComposing&&(e.key==='Enter'||e.key===' ')){e.preventDefault();preview.click();}
+        };
+      }
+      content.append(preview);
       const refs=(item.anchorObjects||item.refs),first=matchedPlace.get(item.id)??0;
       function link(button,i){
         const ref=window.V25NoteRefs.decode(refs[i]);
@@ -300,10 +331,14 @@
         return ref;
       }
       const primary=link(meta.firstChild,first);
-      meta.querySelector('small').textContent=item.kind||kinds[1][0];
+      if(kind){
+        const label=document.createElement('small');
+        label.textContent=item.kind||kinds[0];meta.firstChild.after(label);
+      }
       meta.querySelector('span').textContent=stamp(item,sort.value);
       meta.append(favoriteButton(item.id,true));
-      const text=item.text.trim();
+      const text=item.text.slice(skip).trim();
+      if(!text)preview.setAttribute('aria-label','打开笔记详情');
       if(full){
         const passagesBox=document.createElement('div');
         passagesBox.className='nl-passages';
@@ -330,7 +365,7 @@
         if(terms.length)window.V25Words.paint(preview,text,terms);else preview.textContent=text;
         return el;
       }
-      paintSnippet(preview,item,terms);
+      paintSnippet(preview,item,terms,skip);
       return el;
     }
     // Match and count the entire collection, but only build a screenful
@@ -373,7 +408,7 @@
     function filter(reset=true,nextGroup=false){
       if(reset)list.scrollTop=0;
       const end=reset?batch:Math.max(batch,list.childElementCount);
-      const savedOnly=onlyStars(),type=kind.value,order=sort.value;
+      const savedOnly=onlyStars(),selectedTag=tag.value,type=kind?.value,order=sort.value;
       const parts=searchParts(query.value,parser);
       terms=parts.map(part=>part.key);lastQuery=query.value;
       const target=n=>(n.anchorObjects||n.refs)[matchedPlace.get(n.id)??0];
@@ -383,7 +418,11 @@
       }
       matchedPlace.clear();
       matches=items.filter(n=>{
-        if(type&&(n.kind||kinds[1][0])!==type)return false;
+        if(type&&(n.kind||kinds[0])!==type)return false;
+        if(selectedTag){
+          const own=window.V25Notes.tags(n.text);
+          if(selectedTag==='none'?own.length:!own.includes(selectedTag))return false;
+        }
         const hit=matchIndex(n,parts,range);
         if(hit<0||savedOnly&&!favorite(n.id))return false;
         if(hit>0)matchedPlace.set(n.id,hit);
@@ -418,8 +457,8 @@
       }
       if(limit)matches=matches.slice(offset,offset+limit);
       clear.hidden=!query.value;
-      const filtered=!!(parts.length||range!=='all'||type||savedOnly);
-      $('.nl-tools').hidden=$('.nl-actions').hidden=!model||(!items.length&&!filtered);
+      const filtered=!!(parts.length||range!=='all'||selectedTag||type);
+      $('.nl-tools').hidden=$('.nl-actions').hidden=incomplete||!model||(!items.length&&!filtered&&!savedOnly);
       updateTools();
       list.hidden=!total;empty.hidden=!!total;
       list.replaceChildren();visibleRow=null;
@@ -428,6 +467,8 @@
       if(!model){
         if(window.V25Account?.openDialog)message('登录后查看笔记','在这里查找和回顾你写过的读经笔记。','nl-login');
         else message('当前预览不支持账号笔记','请在正式站登录后查看。');
+      }else if(incomplete){
+        message('无法读取本机笔记','请检查本机存储，稍后重试。','nl-retry');
       }else if(!model.ready()&&items.length){
         const retry=failed||!navigator.onLine;
         message('本机没有匹配的笔记',retry?'暂未同步，请检查网络和登录状态。':'正在同步其他笔记…',retry?'nl-retry':'nl-reset');
@@ -435,12 +476,13 @@
         if(model.local)message('无法读取本机笔记','请检查本机存储，稍后重新打开。');
         else if(failed||!navigator.onLine)message('暂时无法读取笔记','请检查网络和登录状态后重试。','nl-retry');
         else message('正在读取笔记…','');
-      }else if(parts.length||range!=='all'||type)message('没有匹配的笔记','试试减少关键词，或调整筛选条件。','nl-reset');
+      }else if(filtered)message('没有匹配的笔记','试试减少关键词，或调整筛选条件。','nl-reset');
       else if(onlyStars())message('还没有收藏','打开一篇笔记，点星标即可收藏到本机。','nl-reset');
       else message('还没有笔记','读经时长按经文，点「写笔记」。'+(model.local?'当前笔记只保存在本机。':''));
     }
     function reset(){
-      starred.setAttribute('aria-pressed','false');kind.value='';filters.set(range='all');query.value='';searching(false);filter();
+      setKindFilter('');
+      starred.setAttribute('aria-pressed','false');tag.value='';filters.set(range='all');query.value='';searching(false);filter();
     }
     $('.nl-reset').onclick=reset;$('.nl-retry').onclick=load;
     // Android IMEs may report the last replacement only as composing
@@ -449,14 +491,14 @@
     for(const event of ['input','compositionend','search','change'])query.addEventListener(event,search);
     query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){search();query.blur();}};
     clear.onclick=e=>{e.preventDefault();query.value='';filter();query.focus();};
-    $('.nl-exit').onclick=()=>dialog.close();
+    $('.nl-exit').onclick=()=>tagTrail.length?returnFromTag():dialog.close();
     $('.nl-login').onclick=()=>{login=true;dialog.close();window.V25Account.openDialog();};
     document.getElementById('paper-account-dialog')?.addEventListener('close',()=>{
       if(!login)return;
       login=false;if(scope())enter();
     });
     function disposePage(){
-      swipe=null;
+      peers.cancel();
       if(!page)return;
       placeSwitcher();
       reflow.disconnect();closeCitation(page);detail?.dispose();page.remove();page=detail=null;
@@ -507,7 +549,57 @@
       }
       listWidth=list.clientWidth;rememberRow();
     }).observe(list);
-    let fromFinder=false;
+    let fromFinder=false,fromPaper=false;
+    const tagTrail=[];
+    function labelExit(){
+      $('.nl-exit').setAttribute('aria-label',tagTrail.length?'返回上一级':fromPaper?'返回原位置':'返回读经');
+    }
+    // Following a tag is a temporary visit, not a change to the caller's
+    // search or walk. The trail stays in memory and dies on account change.
+    function pushTagVisit(visit){
+      // A disposed detail used to own its own Back step above the list.
+      // Reserve both steps while the linked results replace those surfaces.
+      const layers=visit.state.current?2:1;
+      const release=Array.from({length:layers},()=>window.V25OverlayBack.register(index,{
+        layer:0,active:()=>dialog.open,dismiss:returnFromTag
+      }));
+      tagTrail.push({visit,dispose:()=>release.forEach(fn=>fn())});
+    }
+    function showTag(name){
+      setKindFilter('');
+      query.blur();query.value='';searching(false);orderMenu.close();
+      starred.setAttribute('aria-pressed','false');filters.set(range='all');
+      tag.value=name;sequence=[];offset=0;orderMenu.set('recent',0);scrolls.clear();
+      disposePage();current=round=returnId=listAnchor=null;listTop=0;
+      fromFinder=false;index.hidden=false;read.hidden=true;labelExit();
+      list.scrollTop=0;reload();tag.focus({preventScroll:true});
+      return true;
+    }
+    function openTag(name){
+      if(!dialog.open||!model||profile!==scope()||editing||dialog.querySelector('dialog[open],.compare-slip:not([hidden])'))return false;
+      if(!current&&tag.value===name&&!kind?.value&&!query.value&&range==='all'&&!onlyStars()&&!orderMenu.limit)return true;
+      pushTagVisit({state:snapshot(),query:query.value,searching:!find.hidden,scrolls:new Map(scrolls),
+        tag:tag.value,fromFinder,terms,hit:matchedPlace.get(current)});
+      return showTag(name);
+    }
+    function openPaperTag(name){
+      if(dialog.open||!notes())return false;
+      showLibrary();fromPaper=true;return showTag(name);
+    }
+    function returnFromTag(){
+      if(!tagTrail.length||!dialog.open||profile!==scope()||!read.hidden)return;
+      const {visit,dispose}=tagTrail.pop();
+      dispose();labelExit();orderMenu.close();filters.close();scrolls.clear();
+      query.value='';searching(false);tag.value=visit.tag;
+      if(visit.fromFinder){
+        const {current:id,fraction}=visit.state;
+        if(!model.get(id))return dialog.close();
+        fromFinder=true;terms=visit.terms;matchedPlace.set(id,visit.hit);
+        open(id);resume(fraction);return;
+      }
+      restore(visit.state,visit);
+      if(read.hidden)tag.focus({preventScroll:true});
+    }
     function back(){
       if(fromFinder){dialog.close();return;}
       disposePage();editing=false;current=round=null;read.hidden=true;index.hidden=false;
@@ -520,7 +612,7 @@
       nav.hidden=!round||editing;
       if(nav.hidden)return;
       const label=range==='all'?'':range.startsWith('book:')?books[rank.get(range.slice(5))]?.name:range;
-      const context=label||kind.value||(onlyStars()?'收藏':query.value?'搜索结果':'');
+      const context=label||(tag.value==='none'?'无标签':tag.value)||kind?.value||(onlyStars()?'收藏':query.value?'搜索结果':'');
       counter.textContent=(context?context+' · ':'')+(at+1)+' / '+round.length;
       prev.disabled=at===0;
       next.innerHTML=at<round.length-1?'下一篇'+icon('M9 5l7 7-7 7'):round.length>1?'再走一轮'+walkIcon:'返回列表';
@@ -530,8 +622,13 @@
       const body=page.querySelector('.study-notes__view-text');
       let target;
       if(terms.length&&body){
-        const text=body.textContent;
-        body.replaceChildren();window.V25Words.paint(body,text,terms);
+        // Mark runs of text, not the container: a tag may be an active link.
+        const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT),nodes=[];
+        while(walker.nextNode())nodes.push(walker.currentNode);
+        for(const node of nodes){
+          const fragment=document.createDocumentFragment();
+          window.V25Words.paint(fragment,node.data,terms);node.replaceWith(fragment);
+        }
         target=body.querySelector('mark');
       }
       if(!target&&matchedPlace.get(current)>0)
@@ -543,18 +640,18 @@
         fraction=page.scrollTop/(extent()||1);
       }
     }
-    function open(id){
-      if(!model?.get(id)||profile!==scope())return back();
+    function open(id,quick=null){
+      if(!quick&&!model?.get(id)||profile!==scope())return back();
       disposePage();
       current=id;fraction=0;index.hidden=true;read.hidden=false;
       page=document.createElement('div');page.className='nl-page';read.prepend(page);
       const heading=document.createElement('h2');heading.tabIndex=-1;
-      detail=render(page,model,{id,dialog,heading,back,notice,star:favoriteButton(id),
+      detail=render(page,model,{id,dialog,heading,back,notice,quick,openTag,star:quick?document.createDocumentFragment():favoriteButton(id),
         screen(screen){
-          editing=screen==='edit';heading.textContent=editing?'编辑笔记':round?'随机漫步':'笔记详情';
+          editing=screen==='edit';heading.textContent=quick?'记笔记':editing?'编辑笔记':round?'随机漫步':'笔记详情';
           progress();handoff?.changed();
         },
-        preview:(reference,options)=>openCitation(reference,{...options,portal:dialog,leaveLibrary})});
+        preview:(reference,options)=>openCitation(reference,{...options,portal:dialog,leaveLibrary:editing?null:leaveLibrary})});
       placeSwitcher(page);
       restoredTop=null;readingWidth=innerWidth;reflow.observe(page);
       const view=page.querySelector('.study-notes__view');if(view)reflow.observe(view);
@@ -577,7 +674,7 @@
       if(button&&(!full||window.getSelection()?.isCollapsed!==false))begin(button.dataset.noteId);
     };
     function step(direction,explicit=false){
-      if(!round||editing||dialog.querySelector('.compare-slip,dialog[open]'))return;
+      if(!dialog.open||profile!==scope()||!round||editing||dialog.querySelector('.compare-slip,dialog[open]'))return;
       const remaining=round.filter(id=>model.get(id));
       at=remaining.indexOf(current);round=remaining;
       if(at<0)return back();
@@ -591,40 +688,39 @@
       }else at+=direction;
       open(round[at]);
     }
-    prev.onclick=()=>step(-1);next.onclick=()=>step(1,true);
-    read.addEventListener('pointerdown',e=>{
-      swipe=null;
-      if(!round||editing||!e.isPrimary||e.pointerType!=='touch'||e.target.closest('.study-material__header,summary,nav')||
-          e.clientX<24||e.clientX>innerWidth-24)return;
-      swipe={id:e.pointerId,x:e.clientX,y:e.clientY};
+    const peers=window.V25PeerMotion.bind({
+      host:read,sticky:true,surface:()=>page?.querySelector('.study-material__panel:not([hidden])'),
+      index:()=>at,count:()=>round?.length||0,
+      accept:target=>round&&!editing&&profile===scope()&&!dialog.querySelector('.compare-slip,dialog[open]')&&
+        !target.closest('.study-material__header,summary,nav,button,a,input,textarea,select,[contenteditable]'),
+      preview(i){return {node:detail.peekNote(round[i]),ratio:scrolls.get(round[i])||0};},
+      choose(i){step(i-at);}
     });
-    // Avoid a horizontal fling swallowing the next tap. Keep native vertical
-    // scrolling and text selection, including on a long chapter.
-    read.addEventListener('touchmove',e=>{
-      if(!swipe||!e.cancelable||e.touches.length!==1)return;
-      const touch=e.touches[0],dx=Math.abs(touch.clientX-swipe.x);
-      if(dx>12&&dx>1.65*Math.abs(touch.clientY-swipe.y))e.preventDefault();
-    },{passive:false});
-    read.addEventListener('pointercancel',()=>{swipe=null;});
-    read.addEventListener('pointerup',e=>{
-      const start=swipe;swipe=null;
-      if(!start||start.id!==e.pointerId||!window.getSelection()?.isCollapsed)return;
-      const dx=e.clientX-start.x,dy=e.clientY-start.y;
-      if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.65)step(dx<0?1:-1);
-    });
+    prev.onclick=()=>peers.go(at-1);
+    next.onclick=()=>at+1===round?.length?step(1,true):peers.go(at+1);
     read.addEventListener('keydown',e=>{
       if(!round||editing||e.isComposing||!['ArrowLeft','ArrowRight'].includes(e.key))return;
-      e.preventDefault();step(e.key==='ArrowLeft'?-1:1);
+      e.preventDefault();peers.go(at+(e.key==='ArrowLeft'?-1:1));
     });
-    function enter(found){
+    function showLibrary(){
+      // close events are asynchronous; a fast reopen must not inherit the
+      // old detail, tag trail, pending animation or model subscription.
+      if(model)clearSession();
       profile=scope();model=notes();unlisten=model?.listen(schedule);
-      starred.setAttribute('aria-pressed','false');query.value='';kind.value='';
+      setKindFilter('');incomplete=false;
+      starred.setAttribute('aria-pressed','false');query.value='';tag.value='';
       full=false;sequence=[];offset=0;orderMenu.set('recent',0);searching(false);
       filters.set(range='all');listTop=0;returnId=listAnchor=null;scrolls.clear();
       read.hidden=true;index.hidden=false;
       window.PaperImmersion?.hideChrome();dialog.showModal();
       viewport();
-      if(found){
+    }
+    function enter(found,quick=null){
+      showLibrary();
+      if(quick){
+        // Keep the live deck under this editor, including its exact reading position.
+        fromFinder=true;open(null,quick);
+      }else if(found){
         // Open only the requested detail, without rendering a second list.
         fromFinder=true;terms=found.terms;matchedPlace.set(found.item.id,found.hit);
         open(found.item.id);
@@ -633,9 +729,15 @@
     entry.onclick=()=>{more.close();enter();};
     dialog.addEventListener('change',()=>handoff?.changed());
     function clearSession(){
-      fromFinder=false;
+      if(refreshFrame)cancelAnimationFrame(refreshFrame);
+      refreshFrame=null;setKindFilter('');
+      while(tagTrail.length)tagTrail.pop().dispose();
+      fromPaper=fromFinder=false;labelExit();
       unlisten?.();unlisten=null;disposePage();editing=false;model=current=returnId=round=null;
       items=matches=[];terms=[];keys=new WeakMap();lastQuery=query.value='';
+      tags.length=0;tagSources.clear();tag.value='';tag.title=tag.firstElementChild.textContent='标签';
+      counter.textContent='';tag.removeAttribute('data-named');tag.removeAttribute('data-filtered');
+      choices.replaceChildren();
       filters.close();orderMenu.close();sequence=[];visibleRow=null;list.replaceChildren();
       listAnchor=null;scrolls.clear();matchedPlace.clear();
       clearTimeout(toastTimer);toast.textContent='';
@@ -645,55 +747,75 @@
       clearSession();
       if(!document.querySelector('dialog[open]')&&!document.activeElement?.closest('.compare-slip'))stage.focus({preventScroll:true});
     });
+    let accountEpoch=0;
     window.addEventListener('paper-note-scope-changed',()=>{
-      if(dialog.open){dialog.close();clearSession();}
+      accountEpoch++;keys=new WeakMap();
+      if(dialog.open)dialog.close();
+      if(model||unlisten)clearSession();
     });
     function snapshot(){
-      return model&&{current,round,onlyStars:onlyStars(),range,kind:kind.value,sort:sort.value,full,offset,limit:orderMenu.limit,sequence,
+      return model&&{current,round,onlyStars:onlyStars(),range,kind:kind?.value,tagSource:tagSources.get(tag.value),untagged:tag.value==='none',sort:sort.value,full,offset,limit:orderMenu.limit,sequence,
         listTop:page?listTop:list.scrollTop,listAnchor:page?listAnchor:locateList(),
         fraction:page&&!editing?page.scrollTop/(extent()||1):0};
     }
     function reopen(state,session){
       if(!notes()||!state||dialog.open)return false;
-      enter();
+      // Apply the saved filters before the first load, not after a default list.
+      showLibrary();
+      fromPaper=!!session?.fromPaper;
+      for(const visit of session?.trail||[])pushTagVisit(visit);
+      labelExit();
+      return restore(state,session);
+    }
+    function restore(state,session){
+      setKindFilter(state.kind);
       starred.setAttribute('aria-pressed',String(!!state.onlyStars));
       if(picker.valid(state.range))filters.set(range=state.range);
       if(sorts.some(([v])=>v===state.sort))orderMenu.set(state.sort,[3,5,10].includes(state.limit)?state.limit:0);
       full=!!state.full;offset=Number.isSafeInteger(state.offset)&&state.offset>0?state.offset:0;
       if(Array.isArray(state.sequence))sequence=[...new Set(state.sequence)];
-      if(kinds.some(([v])=>v===state.kind))kind.value=state.kind;
+      // Never store a tag (private body text) in a library return ticket.
+      const source=state.tagSource&&model.get(state.tagSource.id);
+      if(session?.tag!==undefined)tag.value=session.tag;
+      else if(state.untagged)tag.value='none';
+      else if(source)tag.value=window.V25Notes.tags(source.text)[state.tagSource.i]||'';
       if(session){
         query.value=session.query;
-        if(query.value){find.hidden=$('.nl-cancel').hidden=false;index.toggleAttribute('data-search',true);magnifier.setAttribute('aria-expanded','true');}
+        if(query.value||session.searching){find.hidden=$('.nl-cancel').hidden=false;index.toggleAttribute('data-search',true);magnifier.setAttribute('aria-expanded','true');}
         for(const [id,pos] of session.scrolls)scrolls.set(id,pos);
       }
-      filter(false);listTop=Number(state.listTop)||0;listAnchor=state.listAnchor;restoreList();
-      if(state.current&&model.get(state.current)){
+      const hasDetail=state.current&&model.get(state.current);
+      // An in-session search needs its highlighted terms now. A cold
+      // detail doesn't need to build hidden rows until the first Back.
+      if(!hasDetail||session)load();
+      listTop=Number(state.listTop)||0;listAnchor=state.listAnchor;
+      if(hasDetail){
         round=Array.isArray(state.round)?[...new Set(state.round.filter(id=>model.get(id)))]:null;
         at=round?.indexOf(state.current)??0;
         if(at<0)round=null;
         returnId=round?null:state.current;
         open(state.current);resume(state.fraction);
+        if(!session)load();
         if(session?.editing){
           page.querySelector('[aria-label="编辑笔记"]')?.click();
-          const field=page.querySelector('textarea');
+          const field=page.querySelector('.study-notes__field');
           if(field){field.setSelectionRange(session.start,session.end);field.scrollTop=session.top;}
         }
-      }
+      }else restoreList(); // A detail restores its list anchor on back().
       return true;
     }
     // Only this in-memory return ticket holds the current search and cursor.
     // Expired by the same chapter, page and account rules as the memory deck.
     function leaveLibrary(){
-      const state=snapshot(),owner=profile,field=editing&&page.querySelector('textarea');
-      const session={query:query.value,scrolls:new Map(scrolls),editing,
+      const state=snapshot(),owner=profile,epoch=accountEpoch,field=editing&&page.querySelector('.study-notes__field');
+      const session={query:query.value,scrolls:new Map(scrolls),editing,trail:tagTrail.map(t=>t.visit),fromPaper,
         start:field?.selectionStart,end:field?.selectionEnd,top:field?.scrollTop};
       dialog.close();
-      return ()=>{if(owner===scope())reopen(state,session);};
+      return ()=>{if(epoch===accountEpoch&&owner===scope())reopen(state,session);};
     }
     // An explicit personal search stays in memory; don't create a library
     // restore point or a second copy of the user's notes for the finder.
-    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>fromFinder?null:snapshot(),state=>reopen(state),'notes');
+    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>fromFinder||fromPaper||tagTrail[0]?.visit.fromFinder?null:snapshot(),state=>reopen(state),'notes');
     function findNotes(value,within,changed,countOnly=false){
       const store=notes(),rows=[];
       if(!store)return {rows,login:true};
@@ -724,7 +846,17 @@
       dialog.addEventListener('close',done,{once:true});
       enter(found);return true;
     }
-    return {...handoff,findNotes,openFound,paintSnippet};
+    function writeEntry(description,draft){
+      if(!notes()||dialog.open)return false;
+      enter(null,{description,draft});return true;
+    }
+    function recoverEditor(state){
+      if(!notes()?.get(state.id))return false;
+      if(!dialog.open)enter();
+      if(current!==state.id)open(state.id);
+      return !!detail?.resumeDraft(state);
+    }
+    return {...handoff,findNotes,openFound,openTag:openPaperTag,paintSnippet,recoverEditor,writeEntry};
   }
   window.V25NoteLibrary={mount};
 })();

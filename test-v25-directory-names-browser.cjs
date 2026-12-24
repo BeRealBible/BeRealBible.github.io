@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=fs.realpathSync(process.argv[2]),out=path.resolve(process.argv[3]),origin='http://127.0.0.1:37512';
-const android=fs.existsSync(path.join(root,'v25/memory-fold.js')),key='paper:v25:directory-names:1';
+const android=fs.existsSync(path.join(root,'android-host.js')),key='paper:v25:directory-names:1';
 const profiles=[[320,690,true],[844,390,true]];
 if(!android)profiles.push([1280,840,false],[520,570,false]);
 fs.mkdirSync(out,{recursive:true});

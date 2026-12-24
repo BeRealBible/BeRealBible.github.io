@@ -2,7 +2,7 @@
 (function(win){
   'use strict';
   win.V25NoteRefEditor=({doc,parser,books,editable,spansEnabled,preview,closePreview,openSearch,closeSearch,excerpt,browse,change})=>{
-    const {key,label,lookupLabel,covers,MAX_PLACES,allowsPlaces,ending}=win.V25NoteRefs,names=new Map(books.map(b=>[b.code,b]));
+    const {key,label,lookupLabel,covers,MAX_PLACES,allowsPlaces}=win.V25NoteRefs,names=new Map(books.map(b=>[b.code,b]));
     const limitText='每条笔记最多关联 '+MAX_PLACES+' 处经文';
     const title=(ref,short=false)=>label(names.get(ref.code)?.[short?'short':'name']||ref.code,ref);
     const make=(tag,cls,text)=>{
@@ -17,7 +17,7 @@
       svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 24 24');ink.setAttribute('d',path);
       svg.append(ink);el.append(svg);return ink;
     };
-    const root=make('section','study-notes__anchors'),head=make('div','study-notes__anchor-head');
+    const root=make('section','study-notes__anchors');
     root.setAttribute('aria-label','关联经文');
     const plus=button('','study-notes__link study-notes__search-toggle','添加关联经文');
     icon(plus,'M12 4v16M4 12h16');
@@ -25,7 +25,7 @@
     const nonce='note-ref-'+win.crypto.randomUUID();chooser.id=nonce;
     chooser.hidden=true;plus.setAttribute('aria-controls',nonce);plus.setAttribute('aria-expanded','false');
     const tally=make('span','study-notes__tally');
-    head.append(make('strong','','关联经文'),plus,tally);root.append(head,chips,chooser);
+    root.append(chips,chooser);
 
     const field=make('div','study-notes__lookup'),input=make('textarea','study-notes__ref-input');
     input.rows=1;input.wrap='off';input.maxLength=24000;input.spellcheck=false;input.autocomplete='off';
@@ -50,7 +50,7 @@
     input.setAttribute('aria-describedby',feedback.id);
     chooser.append(field,feedback,output);root.append(chipFeedback);
 
-    let refs=[],shown='',editing=null,restore=null,pasted=false,composing=false,idle=0,entered=false,
+    let refs=[],shown=null,pasted=false,composing=false,idle=0,entered=false,
       matches=[],rendered=[],listed=0,browseTarget=null,browseRange=null,browseAt=null,
       addressChoice=null,picks=[],guide=null;
     const toggle=(items,ref)=>parser.togglePick(items,ref,{crossChapter:spansEnabled});
@@ -72,7 +72,7 @@
     function clearIdle(){win.clearTimeout(idle);idle=0;}
     function armIdle(){
       clearIdle();
-      if(chooser.hidden||editing||entered||composing)return;
+      if(chooser.hidden||entered||composing)return;
       idle=win.setTimeout(()=>{
         idle=0;
         if(!chooser.hidden&&!entered&&!composing&&!input.value)close(chooser.contains(doc.activeElement));
@@ -81,11 +81,11 @@
     chooser.addEventListener('pointerdown',armIdle,{passive:true});
     chooser.addEventListener('keydown',armIdle,true);
     function syncKeyword(){
-      keyword.hidden=!!editing||!!picks.length||!input.value.trim();
+      keyword.hidden=!!picks.length||!input.value.trim();
     }
     keyword.onclick=search;
     function search(){
-      if(editing||picks.length||composing)return;
+      if(picks.length||composing)return;
       const query=input.value.trim();if(!query)return;
       clearIdle();entered=true;
       input.blur();closePreview(root);
@@ -95,7 +95,7 @@
         label:row=>title(row,true),
         error:items=>pickProblem(items,refs),
         confirm(items){
-          if(!root.isConnected||chooser.hidden||editing||!items.length||pickProblem(items,refs))return false;
+          if(!root.isConnected||chooser.hidden||!items.length||pickProblem(items,refs))return false;
           return apply([...refs,...items]);
         }
       }});
@@ -113,42 +113,35 @@
         const chip=make('span','study-notes__chip'),name=title(ref);
         chip.append(previewButton(title(ref,true),ref,'study-notes__ref-link','查看关联经文：'+name));
         if(editable){
-          const modify=button('','study-notes__chip-control','修改关联：'+name);
-          icon(modify,'m4 16-.5 4.5L8 20 19 9l-4-4L4 16Zm9-9 4 4');
-          modify.onclick=()=>open(ref,modify);
           const remove=button('×','study-notes__chip-control','移除关联：'+name);
-          if(refs.length===1){remove.setAttribute('aria-disabled','true');remove.title='至少保留一处关联经文';}
           remove.onclick=()=>{
-            if(refs.length<=1)return;
             const at=refs.findIndex(item=>key(item)===key(ref));if(at<0)return;
             if(!apply(refs.filter((_,i)=>i!==at)))return;
-            if(editing===key(ref))close();
-            (chips.children[at]||chips.lastElementChild)?.firstElementChild.focus({preventScroll:true});
+            (chips.children[at]?.querySelector('button')||plus).focus({preventScroll:true});
           };
-          chip.append(modify,remove);
+          chip.append(remove);
         }
         return chip;
-      }));
+      }),plus,tally);
       tally.textContent=refs.length+' / '+MAX_PLACES;
       tally.title=limitText;
       plus.toggleAttribute('data-at-limit',refs.length>=MAX_PLACES);
       decorateResults();updateAction();
     }
     function apply(next){
-      if(!editable||!next.length)return false;
+      if(!editable)return false;
       if(!allowsPlaces(next.length,refs.length)){message(limitText,true);return false;}
       if(!spansEnabled&&next.some(ref=>ref.endCh>ref.ch)){message('此版本的账号服务还不支持保存跨章关联。',true);return false;}
       if(!change(next)){message('未能更改关联。请检查同步状态，或缩小经文范围。',true);return false;}
       return true;
     }
     function decorateResults(){
-      const existing=refs.filter(ref=>key(ref)!==editing);
       for(const {ref,el,name} of rendered){
-        const used=existing.some(other=>covers(other,ref));
+        const used=refs.some(other=>covers(other,ref));
         const active=selected(picks,ref);
         el.setAttribute('aria-disabled',String(used));
         el.setAttribute('aria-label',(used?'已关联：':'选择：')+name);
-        if(!editing)el.setAttribute('aria-pressed',String(active));
+        el.setAttribute('aria-pressed',String(active));
         if(el.classList.contains('study-notes__verse'))el.toggleAttribute('data-selected-verse',active);
       }
     }
@@ -182,7 +175,6 @@
     }
     function pick(ref){
       if(composing||chooser.hidden)return;
-      if(editing){insert([ref]);return;}
       if(!selected(picks,ref)&&selected(refs,ref))return;
       if(!guide)guide={value:input.value,start:input.selectionStart,end:input.selectionEnd,pasted,
         top:results.scrollTop,spot:browseStream.snapshot()};
@@ -195,13 +187,9 @@
     }
     function insert(items){
       if(!items.length||!root.isConnected||chooser.hidden||composing)return;
-      if(editing&&!refs.some(ref=>key(ref)===editing)){
-        message('原关联已变更，请重新选择要修改的经文。',true);return;
-      }
-      const base=refs.filter(ref=>key(ref)!==editing),error=pickProblem(items,base);
+      const error=pickProblem(items,refs);
       if(error){message(error,true);return;}
-      if(!apply([...base,...items]))return;
-      if(editing){close(true);return;}
+      if(!apply([...refs,...items]))return;
       input.value='';resetPicks();clearIdle();entered=true;pasted=false;message();clearResults();
       // Do not raise the phone keyboard merely because a link was inserted.
       if(win.matchMedia('(pointer:coarse)').matches)plus.focus({preventScroll:true});
@@ -210,16 +198,9 @@
     const unstage=()=>cancelPicks(true);
     cancel.onclick=unstage;
     done.onclick=()=>insert(picks);
-    const parsed=()=>parser.parse(input.value,{pasted});
-    const suggested=()=>parser.finder(input.value,{pasted,editing:!!editing});
+    const suggested=()=>parser.finder(input.value,{pasted});
     const unique=found=>found.length===1&&!found[0].partial?found[0]:null;
     const heading=result=>lookupLabel(names.get(result.anchors[0].code)?.name||result.anchors[0].code,result);
-    function showInvalid(){
-      const raw=input.value.trim().replace(ending,'');
-      message(raw.length>160?'没有识别到出处，请补写书卷和章节。':
-        /^\d{1,3}\s*[:：]/u.test(raw.normalize('NFKC'))?'请在地址前写上书名。':
-        parser.inspect(raw).error,true);
-    }
     function bindOption(el,ref,name=title(ref)){
       el.onclick=()=>pick(ref);
       rendered.push({ref,el,name});
@@ -321,16 +302,8 @@
       choose:chooseAddress,enter
     });
     function enter(){
-      if(!editing){
-        if(matches.some(result=>result.addressInput)){if(browseStream.active)focusContext();return;}
-        search();return;
-      }
-      // The pencil field is address-only; Enter is equivalent to picking
-      // its exact address, never an inferred/ambiguous candidate.
-      const found=parsed(),quick=unique(matches);
-      if(found?.length===1)insert(found);
-      else if(quick?.addressInput)insert([quick.span||quick.chapter||quick.anchors[0]]);
-      else if(!matches.length)showInvalid();
+      if(matches.some(result=>result.addressInput)){if(browseStream.active)focusContext();return;}
+      search();
     }
     input.addEventListener('paste',()=>{pasted=true;});
     input.addEventListener('input',e=>{
@@ -355,25 +328,24 @@
     more.onclick=appendResults;
     function close(focus=false){
       clearIdle();closeSearch(root);closePreview(chooser);
-      chooser.hidden=true;editing=null;input.value='';pasted=false;composing=false;entered=false;
+      chooser.hidden=true;input.value='';pasted=false;composing=false;entered=false;
       resetPicks();clearResults();message();
       plus.setAttribute('aria-expanded','false');setLabel(plus,'添加关联经文');
-      if(focus)(restore?.isConnected?restore:plus).focus({preventScroll:true});
-      restore=null;
+      if(focus)plus.focus({preventScroll:true});
     }
-    function open(ref=null,source=plus){
+    function open(){
       clearIdle();entered=false;
       closeSearch(root);
-      closePreview(chips);editing=ref?key(ref):null;restore=source;
-      input.value=ref?title(ref,true):'';pasted=false;composing=false;chooser.hidden=false;
+      closePreview(chips);
+      input.value='';pasted=false;composing=false;chooser.hidden=false;
       resetPicks();message();
-      input.setAttribute('aria-label',ref?'修改关联经文':'经文关键词或地址');
+      input.setAttribute('aria-label','经文关键词或地址');
       plus.setAttribute('aria-expanded','true');setLabel(plus,'收起关联选择');
-      input.placeholder=ref?'输入新的经文地址':'输入经文坐标或搜索关键词';
-      input.setAttribute('enterkeyhint',ref?'done':'search');run();
+      input.placeholder='输入经文坐标或搜索关键词';
+      input.setAttribute('enterkeyhint','search');run();
       // Keep focus within the trusted + click. Deferring to a frame, timeout,
       // or async render can focus the field without opening the iOS keyboard.
-      input.focus({preventScroll:true});if(ref)input.select();
+      input.focus({preventScroll:true});
       armIdle();
     }
     plus.onclick=()=>{

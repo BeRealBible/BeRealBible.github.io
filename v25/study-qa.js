@@ -306,7 +306,9 @@
       win.setInterval(pull,5000);pull();
       $('paper-account-dialog')?.addEventListener('close',()=>{
         const pending=pendingWrite;pendingWrite=null;
-        if(pending&&scope())open(pending.next,pending.restore,'write');
+        if(pending&&scope()){
+          if(pending.entry)writeEntry(pending.entry);else open(pending.next,pending.restore,'write');
+        }
       });
     }
     let inventory=null,pending=null,observer=null,frame=null;
@@ -397,26 +399,28 @@
       const header=make('div','study-material__header'),bar=make('div','study-material__bar'),tabs=make('div','study-material__tabs');
       tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','经文资料');
       const slip=library?.dialog||scroll.closest('.compare-slip'),owner=slip.id,parts={};
-      for(const [key,label] of [['notes','笔记'],['qa','问答']]){
+      const tabLabels=[['notes','笔记'],['qa','问答']],order=tabLabels.map(([key])=>key);
+      const adjacent=(from,by)=>order[Math.max(0,Math.min(order.length-1,order.indexOf(from)+by))];
+      for(const [key,label] of tabLabels){
         const button=make('button','study-material__tab',label),panel=make('div','study-material__panel');
         button.type='button';button.id=owner+'-tab-'+key;panel.id=owner+'-pane-'+key;
         button.setAttribute('role','tab');button.setAttribute('aria-controls',panel.id);
         panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);
-        button.addEventListener('click',()=>show(key));tabs.append(button);parts[key]={button,panel,top:0};
+        button.addEventListener('click',()=>peers.go(order.indexOf(key)));tabs.append(button);parts[key]={button,panel,top:0};
       }
       tabs.addEventListener('keydown',e=>{
         if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-        const next=e.key==='Home'?'notes':e.key==='End'?'qa':active==='notes'?'qa':'notes';
-        e.preventDefault();parts[next].button.focus({preventScroll:true});show(next);
+        const next=e.key==='Home'?order[0]:e.key==='End'?order.at(-1):adjacent(active,e.key==='ArrowLeft'?-1:1);
+        e.preventDefault();parts[next].button.focus({preventScroll:true});peers.go(order.indexOf(next));
       });
       const addSlot=make('div','study-notes__add-slot'),add=make('button','study-notes__add','+');add.type='button';
       add.setAttribute('aria-label','新增笔记');add.title='新增笔记';
-      addSlot.append(add);bar.append(addSlot,tabs);header.append(bar);scroll.append(header,parts.notes.panel,parts.qa.panel);
+      addSlot.append(add);bar.append(addSlot,tabs);header.append(bar);scroll.append(header,...order.map(key=>parts[key].panel));
       const listing=make('div','study-notes__list'),compose=make('div','study-notes__editor');
       const field=make('textarea','study-notes__field');
-      field.setAttribute('aria-label','笔记正文');field.placeholder='在这里写笔记…';field.rows=8;
+      field.setAttribute('aria-label','笔记正文');field.placeholder='在这里输入笔记。可在开头写 #祷告 #查经 ，再写正文（最多 3 个标签）。';field.rows=8;
       field.spellcheck=false;field.autocomplete='off';field.maxLength=win.V25Notes.LIMIT;
-      const hint=make('p','study-notes__sync-hint','输入会自动同步到当前账号。');
+      const hint=make('p','study-notes__sync-hint','点「保存」后同步到当前账号。草稿仅在当前标签页保留。');
       const status=make('p','study-notes__status');status.setAttribute('role','status');
       const button=(label,cls='study-notes__link')=>{const el=make('button',cls,label);el.type='button';return el;};
       const labelButton=(el,label)=>{el.setAttribute('aria-label',label);el.title=label;};
@@ -472,14 +476,57 @@
           return first?{rows:book.rows,at:first.order}:null;
         },change:nextRefs=>{
           if(!editing||profile!==scope())return false;
-          const next=describe(nextRefs),{noteId:id,key}=editing;
-          if(!next.key||!grammar.allowsPlaces(next.objects.length,editing.objects.length)||
-            next.refs?.length>grammar.MAX||((model.descriptor(id)||model.get(id))&&!model.reanchor(id,next,compose,key)))return false;
-          editing={...next,noteId:id};refEditor.setRefs(editing.objects);statusText();return true;
+          const next=describe(nextRefs),{noteId:id}=editing;
+          if(nextRefs.length&&!next.key||!grammar.allowsPlaces(next.objects.length,editing.objects.length)||
+            next.refs?.length>grammar.MAX)return false;
+          editing={...next,noteId:id};refEditor.setRefs(editing.objects);paintRelated();checkpoint();statusText();return true;
         }});
+      const related=make('section','study-notes__related');
+      const relatedList=make('div','study-notes__related-list');
+      relatedList.tabIndex=0;relatedList.setAttribute('role','region');relatedList.setAttribute('aria-label','相关笔记');
+      related.append(make('h3','study-notes__refs-title','相关笔记'),relatedList);
+      // Keep the original text, including exactly the original spaces. Tags
+      // inside an editor's related-note preview never navigate away from it.
+      function taggedText(node,body,interactive=true){
+        let at=0;
+        const content=doc.createDocumentFragment();
+        for(const {name,start,end} of win.V25Notes.tagTokens(body)){
+          if(start>at)content.append(body.slice(at,start));
+          const chip=interactive?button(name,'study-notes__tag'):make('span','study-notes__related-tag',name);
+          if(interactive){
+            chip.setAttribute('aria-label','查看标签 '+name+' 的笔记');
+            chip.onclick=()=>{
+              if(editing||profile!==scope()||signal.aborted)return;
+              (library||mountLibrary(true))?.openTag(name);
+            };
+          }
+          content.append(chip);at=end;
+        }
+        content.append(body.slice(at));node.replaceChildren(content);
+        return node;
+      }
+      function paintRelated(){
+        const items=editing&&profile===scope()?win.V25Notes.related(model,editing):[];
+        const top=relatedList.scrollTop;
+        related.hidden=!items.length;
+        relatedList.replaceChildren(...items.map(item=>{
+          const article=make('article','study-notes__related-note');
+          article.append(make('strong','study-notes__address',item.label),taggedText(make('p'),item.text,false));
+          return article;
+        }));
+        relatedList.scrollTop=top;
+      }
+      const save=button('保存','study-notes__save');
+      if(library)noteBar.append(save);
+      else{addSlot.append(back);bar.append(save);}
+      const discard=make('dialog','study-qa study-notes__delete-prompt'),stay=button('继续编辑'),
+        leave=button('放弃草稿','study-notes__delete-confirm study-notes__discard-confirm'),
+        choices=make('div','study-notes__delete-actions');
+      stay.autofocus=true;choices.append(stay,leave);discard.append(make('h3','','要放弃未保存的修改吗？'),choices);
+      header.append(discard);
       const kinds=win.V25Notes.KINDS,kindPicker=make('div','study-notes__kinds');
       kindPicker.setAttribute('role','group');kindPicker.setAttribute('aria-label','笔记类型');
-      let kind;
+      let kind,originalKind,typeRetry=false;
       function showKind(next){
         if(kind===next)return;
         kind=next;
@@ -490,16 +537,14 @@
         option.addEventListener('mousedown',e=>{if(doc.activeElement===field&&!composing)e.preventDefault();});
         option.addEventListener('click',()=>{
           if(!editing||profile!==scope()||kind===name)return;
-          // A new, empty note has no record yet. Keep its type on this editor only.
-          const id=editing.noteId;
-          if(model.get(id)&&!model.setKind(id,name,compose)){notice('未能保存笔记类型，请稍后重试。');return;}
-          showKind(name);
+          showKind(name);checkpoint();statusText();
         });
         kindPicker.append(option);
       }
-      back.after(kindPicker);
+      const badge=make('span','study-notes__draft','草稿');
+      badge.hidden=true;save.before(badge);
       const notebook=make('div','study-notes__box');notebook.append(refEditor.root,field);
-      compose.append(notebook,hint,status,editTimes);parts.notes.panel.append(listing,viewer,compose);
+      compose.append(kindPicker,notebook,status,hint,editTimes,related);parts.notes.panel.append(listing,viewer,compose);
       let active=null,viewing=null,editing=null,editReturn=null,listTop=0,renderedRefs=null,deleteTarget=null;
       let qaRendered=false,seenText='',composing=false,copyTimer=0;
       if(library){
@@ -526,10 +571,11 @@
       function syncHeader(){
         add.hidden=active!=='notes'||listing.hidden;
         noteBar.hidden=active!=='notes'||!listing.hidden;actions.hidden=viewer.hidden;
-        kindPicker.hidden=compose.hidden;
+        back.hidden=noteBar.hidden;save.hidden=compose.hidden||active!=='notes';
+        badge.hidden=save.hidden||!changed();
         manualCopy.hidden=noteBar.hidden||viewer.hidden;
         if(manualCopy.hidden)clearCopyToast();
-        labelButton(back,editing&&editReturn?'返回笔记详情':'返回笔记列表');
+        labelButton(back,library?.quick?'返回原条目':editing&&editReturn?'返回笔记详情':'返回笔记列表');
       }
       function showNoteScreen(screen){
         library?.screen(screen);
@@ -548,8 +594,8 @@
         if(add.hidden)return;
         if(model)newNote();else open(description.objects,add,'write');
       });
-      function listNotes(){
-        if(library||editing||viewing||active!=='notes')return;
+      function listNotes(peek=false){
+        if(library||editing||viewing||!peek&&active!=='notes')return;
         const matches=model?.query(description.objects)||[],frag=doc.createDocumentFragment();
         if(!model){frag.append(make('p','study-notes__empty','登录后可查看自己的云端笔记。'));listing.replaceChildren(frag);return;}
         const focusedId=doc.activeElement?.dataset.noteId;
@@ -559,13 +605,13 @@
           const excerpt=item.text.trim().replace(/\s+/g,' '),name=excerpt.length>60?excerpt.slice(0,60)+'…':excerpt;
           const type=item.kind||kinds[0],meta=make('span','study-notes__meta');
           meta.append(make('span','study-notes__address',item.label),make('span','study-notes__kind',type));
-          openNote.dataset.noteId=item.id;openNote.setAttribute('aria-label','查看笔记：'+name+'，'+item.label+'，'+type);
+          openNote.dataset.noteId=item.id;openNote.setAttribute('aria-label','查看笔记：'+name+'，'+item.label);
           openNote.addEventListener('click',()=>startViewing(item.id));
-          openNote.append(meta,make('span','study-notes__text',item.text));
-          article.append(openNote);frag.append(article);
+          openNote.append(meta);
+          article.append(openNote,taggedText(make('span','study-notes__text'),item.text));frag.append(article);
         }
         listing.replaceChildren(frag);
-        if(focusedId)(noteButton(focusedId)||add).focus({preventScroll:true});
+        if(!peek&&focusedId)(noteButton(focusedId)||add).focus({preventScroll:true});
       }
       function passage(anchor){
         const card=make('div','study-notes__passage'),book=scripture.index(anchor.code);
@@ -596,11 +642,11 @@
       }
       function paintViewing(){
         const desc=currentDescriptor(viewing),body=model.body(viewing),{text,warn,removing,pending}=model.status(viewing);
+        viewKind.textContent=model.get(viewing)?.kind||kinds[0];
         const content=body.trim()?body:'这条笔记还没有正文。';
-        if(viewBody.textContent!==content)viewBody.textContent=content;
+        if(viewBody.textContent!==content)taggedText(viewBody,content);
         const warning=warn||removing?text:'';
         if(viewStatus.textContent!==warning)viewStatus.textContent=warning;
-        viewKind.textContent=model.get(viewing)?.kind||kinds[0];
         paintTimes(viewTimes,viewing);
         const key=desc?.key||'';
         if(renderedRefs!==key){
@@ -613,105 +659,174 @@
       function startViewing(id,top=0,focus=library?.heading||refsTitle){
         if(profile!==scope())return;
         if(!editing&&!viewing)listTop=scroll.scrollTop;
-        editing=null;editReturn=null;refEditor.reset();viewing=id;
+        forget();editing=null;editReturn=null;refEditor.reset();viewing=id;
         paintViewing();showNoteScreen('view');scroll.scrollTop=top;
         focus.focus({preventScroll:true});
       }
       function show(key){
         if(active===key)return;
+        peers?.cancel();
         if(active)parts[active].top=scroll.scrollTop;
-        if(key!=='notes')refEditor.suspend();
+        if(key!=='notes'){refEditor.suspend();tagEditor.close();}
         active=key;
         syncHeader();
         for(const [id,{button,panel}] of Object.entries(parts)){
           button.setAttribute('aria-selected',String(key===id));button.tabIndex=key===id?0:-1;panel.hidden=key!==id;
         }
         if(key==='notes')listNotes();
-        else if(!qaRendered){qaRendered=true;renderQA(parts.qa.panel,description.objects);}
+        else if(!qaRendered){qaRendered=true;renderQA(parts.qa.panel,description.objects,signal);}
         scroll.scrollTop=parts[key].top;
       }
       const swipeEvents=new win.AbortController(),signal=swipeEvents.signal;
-      let swipe=null,ignoreTabClick=false;
-      const tabTarget=target=>!!target.closest?.('.study-material__tabs');
-      function travel(event){
-        const x=event.clientX-swipe.x,y=event.clientY-swipe.y;
-        if(!swipe.horizontal&&Math.hypot(x,y)>=13){
-          if(Math.abs(x)<Math.abs(y)*1.35||win.performance.now()-swipe.time>420){swipe=null;return null;}
-          swipe.horizontal=true;
+      let catalog=null;
+      const tagEditor=win.V25NoteTagEditor.mount({field,container:notebook,signal,
+        active:()=>!!editing&&active==='notes'&&!compose.hidden&&profile===scope()&&!signal.aborted,
+        catalog(){
+          if(!model||profile!==scope()||signal.aborted)return [];
+          if(catalog)return catalog;
+          const ids=model.ids({requireComplete:true});
+          if(!ids)return [];
+          return catalog=win.V25Notes.tagIndex(ids.map(id=>model.get(id)).filter(Boolean));
+        }});
+      const peers=library?null:win.V25PeerMotion.bind({
+        host:scroll,signal,sticky:true,surface:()=>parts[active]?.panel,index:()=>order.indexOf(active),count:()=>order.length,
+        accept:target=>active&&!composing&&(target.closest('.study-material__tabs')||
+          !target.closest('button:not(.study-notes__open),[role=button],a,textarea,input,select,[contenteditable],.study-notes__box')),
+        preview(i){
+          const key=order[i],part=parts[key];
+          if(key==='notes')listNotes(true);
+          else if(!qaRendered){qaRendered=true;renderQA(part.panel,description.objects,signal);}
+          return {node:part.panel.cloneNode(true),top:part.top};
+        },
+        choose(i,swiped){
+          const focus=swiped&&scroll.contains(doc.activeElement)&&doc.activeElement!==scroll;
+          show(order[i]);
+          if(focus)parts[active].button.focus({preventScroll:true});
         }
-        return {x,y};
+      });
+      // The walk can reveal the next paper without opening a second editor,
+      // subscribing to its model, taking focus, or registering a back layer.
+      function peekNote(id){
+        const node=parts.notes.panel.cloneNode(false),article=viewer.cloneNode(false);
+        const meta=viewMeta.cloneNode(true),refs=references.cloneNode(false);
+        const verses=passages.cloneNode(false),desc=currentDescriptor(id);
+        verses.append(...(desc?.objects||[]).map(passage));
+        refs.hidden=!desc?.key;refs.append(refsTitle.cloneNode(true),verses);
+        paintTimes(meta.querySelector('.study-notes__times'),id);
+        article.append(refs,meta,taggedText(make('p','study-notes__view-text'),model.body(id),false));
+        node.append(article);return node;
       }
-      doc.addEventListener('pointerdown',event=>{
-        ignoreTabClick=false;
-        if(swipe&&event.pointerId!==swipe.id)swipe=null;
-      },{capture:true,passive:true,signal});
-      scroll.addEventListener('pointerdown',event=>{
-        const target=event.target;
-        if(library||event.pointerType!=='touch'||!event.isPrimary||!active||
-          (!tabTarget(target)&&target.closest?.('button:not(.study-notes__open),[role=button],a,textarea,input,select,[contenteditable]')))return;
-        swipe={id:event.pointerId,x:event.clientX,y:event.clientY,time:win.performance.now(),from:active,horizontal:false};
-      },{passive:true,signal});
-      scroll.addEventListener('pointermove',event=>{
-        if(swipe?.id===event.pointerId)travel(event);
-      },{passive:true,signal});
-      scroll.addEventListener('pointerup',event=>{
-        if(swipe?.id!==event.pointerId)return;
-        const start=swipe,offset=travel(event);
-        swipe=null;
-        if(!offset||active!==start.from||Math.abs(offset.x)<48||Math.abs(offset.x)<Math.abs(offset.y)*1.5)return;
-        const next=offset.x<0?'qa':'notes';
-        ignoreTabClick=true;
-        if(next===active)return;
-        const focus=scroll.contains(doc.activeElement)&&doc.activeElement!==scroll;
-        show(next);
-        if(focus)parts[next].button.focus({preventScroll:true});
-      },{passive:true,signal});
-      scroll.addEventListener('pointercancel',event=>{if(swipe?.id===event.pointerId)swipe=null;},{passive:true,signal});
-      scroll.addEventListener('click',event=>{
-        if(!ignoreTabClick||!event.detail)return;
-        // Suppress only a compatibility click from this swipe; a new pointer
-        // down (including a quick next tap) already cleared the flag.
-        ignoreTabClick=false;event.preventDefault();event.stopPropagation();
-      },{capture:true,signal});
+      let originalKey='',newEntry=false,unsafe=false,committed=false,slot=null;
+      const changed=()=>!!editing&&(field.value!==seenText||editing.key!==originalKey||kind!==originalKind);
       function statusText(){
         if(!editing)return;
-        const {text,warn,readOnly}=model.status(editing.noteId),item=model.get(editing.noteId);
+        const {text,warn,readOnly}=model.status(editing.noteId);
         field.readOnly=!!readOnly;
-        if(item)showKind(item.kind||kinds[0]);
+        hint.hidden=!!readOnly;
+        if(readOnly){
+          field.placeholder='本机笔记只读';
+          if(compose.firstChild!==status)compose.prepend(status);
+        }
         paintTimes(editTimes,editing.noteId);
-        const blank=!!seenText.trim()&&!field.value.trim();
-        const placeholder=readOnly?'本机笔记只读':blank?'空白不会覆盖原文。':'在这里写笔记…';
-        if(field.placeholder!==placeholder)field.placeholder=placeholder;
-        hint.hidden=!!readOnly||blank;
-        if(readOnly&&compose.firstChild!==status)compose.prepend(status);
-        const info=blank?'已保留上次内容。要删除，请在笔记详情中操作。'+(warn?text:''):text;
-        status.dataset.unsaved=String(warn||blank);if(status.textContent!==info)status.textContent=info;
+        const blank=!field.value.trim(),dirty=changed();
+        badge.hidden=save.hidden||!dirty;
+        save.disabled=!!readOnly||composing||blank||!editing.key||!dirty;
+        const info=readOnly?text:unsafe?'本机草稿存储不可用，请勿关闭。':!editing.key?'请至少添加一处经文再保存。':
+          blank&&seenText?'空白不会覆盖原文。':dirty?(typeRetry?'草稿 · 类型尚未保存，请检查存储后重试。':'草稿 · 尚未保存'):text;
+        status.dataset.unsaved=String(dirty||warn||unsafe);if(status.textContent!==info)status.textContent=info;
       }
-      function startEditing(desc,id,fromView=false){
+      const fold=win.V25MemoryFold;
+      function checkpoint(){
+        if(!editing||!slot||profile!==scope()||!fold||composing||signal.aborted)return;
+        if(committed&&!changed()){unsafe=!fold.draft(slot,null,profile);return;}
+        const d={slot,id:editing.noteId,newEntry,source:library?.quick?'quick':library?'library':'paper',
+          origin:description.objects.map(grammar.encode),refs:editing.objects.map(grammar.encode),
+          text:field.value,seen:seenText,originalKey,kind,originalKind,listTop,editReturn,tab:active,
+          start:field.selectionStart,end:field.selectionEnd,direction:field.selectionDirection,
+          top:field.scrollTop,page:scroll.scrollTop,focus:doc.activeElement===field};
+        unsafe=!fold.draft(slot,d,profile);
+      }
+      function forget(){
+        tagEditor.close();catalog=null;
+        if(slot&&profile===scope())fold?.draft(slot,null,profile);
+        slot=null;
+        if(discard.open)discard.close();
+      }
+      function startEditing(desc,id,fromView=false,draft=null){
         if(profile!==scope())return;
         if(!editing&&!viewing&&active==='notes')listTop=scroll.scrollTop;
-        editReturn=fromView?{id,top:scroll.scrollTop}:null;
+        editReturn=draft?draft.editReturn:fromView?{id,top:scroll.scrollTop}:null;
+        slot=fold?(draft?.slot||win.crypto.randomUUID()):null;
+        committed=false;newEntry=draft?.newEntry??!fromView;originalKey=draft?.originalKey??desc.key;
+        typeRetry=false;originalKind=draft?.originalKind??model.get(id)?.kind??kinds[0];
+        showKind(draft?.kind??originalKind);
         viewing=null;editing={...desc,noteId:id};showNoteScreen('edit');
-        refEditor.reset();composing=false;field.value=seenText=model.body(id);
-        showKind(model.get(id)?.kind||kinds[0]);statusText();syncHeader();
-        refEditor.setRefs(desc.objects);
-        show('notes');
-        scroll.scrollTop=0;
-        field.focus({preventScroll:true});field.setSelectionRange(field.value.length,field.value.length);
+        refEditor.reset();composing=false;seenText=draft?.seen??model.body(id);field.value=draft?.text??seenText;
+        refEditor.setRefs(desc.objects);paintRelated();
+        show('notes');syncHeader();
+        listTop=draft?.listTop??listTop;
+        scroll.scrollTop=draft?.page||0;
+        if(!draft||draft.focus)field.focus({preventScroll:true});
+        field.setSelectionRange(draft?.start??field.value.length,draft?.end??field.value.length,draft?.direction);
+        field.scrollTop=draft?.top||0;
+        if(!library&&draft?.tab==='qa')show('qa');
+        tagEditor.update();
+        checkpoint();statusText();
+      }
+      function resumeDraft(d){
+        if(!model||!d||profile!==scope()||!Array.isArray(d.refs)||typeof d.text!=='string'||
+            typeof d.id!=='string'||typeof d.seen!=='string'||d.text.length>field.maxLength)return false;
+        const refs=d.refs.map(grammar.decode);
+        if(!refs.every(Boolean))return false;
+        startEditing(describe(refs),d.id,!d.newEntry,d);
+        return true;
       }
       function record(e){
-        if(editing&&profile===scope()&&!e.isComposing&&!composing){
-          const text=field.value;
-          // Only the explicit confirmation may send an empty body (a deletion).
-          if(text.trim()){model.write({...editing,kind},text,compose,seenText);seenText=text;}
-          statusText();syncHeader();
-        }
+        if(editing&&profile===scope()&&!e.isComposing&&!composing){checkpoint();statusText();}
       }
-      // Never save IME candidates. Commit nonblank edits immediately, without a debounce.
       field.addEventListener('input',record);
-      field.addEventListener('compositionstart',()=>{composing=true;});
+      field.addEventListener('compositionstart',()=>{composing=true;save.disabled=true;});
       field.addEventListener('compositionend',e=>{composing=false;record(e);});
+      for(const event of ['select','scroll','focus','blur','keyup','pointerup'])field.addEventListener(event,checkpoint);
+      scroll.addEventListener('scroll',checkpoint,{passive:true,signal});
+      if(fold){
+        win.addEventListener('pagehide',checkpoint,{signal});
+        doc.addEventListener('visibilitychange',checkpoint,{signal});
+        win.addEventListener('paper-draft-unavailable',()=>{unsafe=true;statusText();},{signal});
+      }
+      save.onclick=async()=>{
+        if(!editing||composing||profile!==scope()||save.disabled||signal.aborted)return;
+        const {noteId:id,key}=editing,text=field.value;
+        const expected=newEntry?key:originalKey;
+        if(!key||!text.trim()||!changed())return;
+        const was=model.get(id),typeChanged=kind!==originalKind;
+        const conflict=newEntry?!!was:!was||currentDescriptor(id)?.key!==expected||
+          typeChanged&&(was.kind||kinds[0])!==originalKind&&was.kind!==kind;
+        if(conflict||model.body(id)!==seenText||!model.write({...editing,kind},text,compose,seenText,expected)){
+          checkpoint();status.dataset.unsaved='true';
+          status.textContent=unsafe?'未能保存，请复制草稿并检查本机存储。':'未能保存，请检查存储或原笔记是否已变更。草稿已保留。';return;
+        }
+        // Body and anchors share a revision; the legacy kind has a separate
+        // receipt. Retrying that receipt must not append a second revision.
+        newEntry=false;seenText=text;originalKey=key;
+        if(typeChanged&&!model.setKind(id,kind,compose)){
+          typeRetry=true;checkpoint();statusText();return;
+        }
+        originalKind=kind;typeRetry=false;committed=true;
+        checkpoint();
+        statusText();
+      };
+      function guard(proceed){
+        if(!changed())return false;
+        if(!discard.open){
+          leave.onclick=()=>{discard.close();if(profile===scope()){forget();proceed();}};
+          stay.onclick=()=>discard.close();
+          discard.showModal();
+        }
+        return true;
+      }
       function returnToList(){
+        forget();
         if(library)return library.back();
         const id=viewing;
         editing=null;viewing=null;editReturn=null;refEditor.reset();showNoteScreen('list');listNotes();
@@ -719,8 +834,9 @@
         if(active==='notes')(noteButton(id)||parts.notes.button).focus({preventScroll:true});
       }
       edit.addEventListener('click',()=>{const desc=currentDescriptor(viewing);if(desc?.key)startEditing(desc,viewing,true);});
-      function backOne(){
-        if(editReturn)startViewing(editReturn.id,editReturn.top,edit);
+      function backOne(){if(!guard(goBack))goBack();}
+      function goBack(){
+        if(editReturn&&model.get(editReturn.id))startViewing(editReturn.id,editReturn.top,edit);
         else returnToList();
       }
       back.addEventListener('click',backOne);
@@ -730,6 +846,9 @@
         active:()=>inView()&&!noteBar.hidden&&active==='notes'&&!!(viewing||editReturn),dismiss:backOne});
       const detachEdit=win.V25OverlayBack.register(compose,{parent,layer:2,
         active:()=>inView()&&!noteBar.hidden&&active==='notes'&&!!editing,dismiss:backOne});
+      const detachTags=win.V25OverlayBack.register(tagEditor.options,{parent,layer:3,
+        active:()=>inView()&&!tagEditor.options.hidden&&active==='notes'&&!!editing,dismiss:()=>tagEditor.close()});
+      signal.addEventListener('abort',detachTags,{once:true});
       copy.addEventListener('click',async()=>{
         if(!viewing||profile!==scope())return;
         const id=viewing,desc=currentDescriptor(id),tools=win.PaperTextSelection;
@@ -755,17 +874,15 @@
         if(!model.remove(target.desc,target.body,viewer))notice('笔记已变更或仍在同步，请稍后重试。');
       });
       const off=model?.listen((key,source)=>{
-        if(key&&(key===viewing||key===editing?.noteId)&&source==='removed'){
+        catalog=null;
+        if(key&&key===viewing&&source==='removed'){
           returnToList();notice('笔记已删除');return;
         }
-        if(editing&&key==null){statusText();return;}
-        if(editing&&key===editing.noteId){
-          const latest=model.descriptor(key);
-          if(latest){editing=latest;refEditor.setRefs(latest.objects);}
-          if(source==='cloud'&&!composing&&field.value===seenText){
-            const a=field.selectionStart,z=field.selectionEnd;
-            field.value=seenText=model.body(key);field.setSelectionRange(a,z);
-          }
+        if(profile!==scope())return;
+        // Cloud changes must never replace an in-progress draft.
+        if(editing){
+          if(key!==editing.noteId)paintRelated();
+          if(!composing)tagEditor.update();
           statusText();
         }else if(viewing){if(key==null||key===viewing){
           if(source==='cloud'&&!model.body(viewing).trim()&&!model.get(viewing))returnToList();
@@ -773,26 +890,34 @@
         }}
         else listNotes();
       });
+      win.addEventListener('paper-note-scope-changed',()=>{
+        catalog=null;tagEditor.close();
+        relatedList.replaceChildren();related.hidden=true;
+      },{signal});
       showNoteScreen('list');
       const request=mode=>{
         // A scripture address is a shared association, never a note identity.
+        if(editing){show('notes');field.focus({preventScroll:true});return;}
         if(mode==='write')newNote();
         else if(mode==='chapter-notes'||mode==='chapter-qa'){
           if(editing||viewing)returnToList();
-          show(mode==='chapter-notes'?'notes':'qa');
+          show(mode.slice(8));
         }
         else if(!active)show(availability.hasAny(description.objects)?'qa':'notes');
         else if(editing)returnToList();
       };
-      if(library){show('notes');startViewing(library.id);}
+      if(library?.quick){
+        show('notes');
+        if(library.quick.draft)resumeDraft(library.quick.draft);else newNote();
+      }else if(library){show('notes');startViewing(library.id);}
       else request(initial);
-      return {request,dispose(){if(deletePrompt.open)deletePrompt.close();clearCopyToast();swipeEvents.abort();refEditor.dispose();detachEdit();detachView();off?.();}};
+      return {guard,resumeDraft,request,peekNote,dispose(){forget();if(deletePrompt.open)deletePrompt.close();clearCopyToast();swipeEvents.abort();refEditor.dispose();detachEdit();detachView();off?.();}};
     }
-    function open(next,restore,mode='view'){
+    function open(next,restore,mode='view',draft=null){
       // A contiguous reader selection starts as one range; only addresses
       // confirmed individually inside a note stay separate.
       const selection=describeSelection(next,paper.books),{objects,key,title,fullTitle}=selection,model=notes(),profile=scope();
-      if(!key||mode==='write'&&!notesEnabled||mode!=='write'&&!availability.hasAny(objects)&&!model?.query(objects).length)return false;
+      if(!key||mode==='write'&&!notesEnabled||mode!=='write'&&!hasMaterial(objects,model))return false;
       if(mode==='write'&&objects.length>grammar.MAX_PLACES){feedback('所选超过 '+grammar.MAX_PLACES+' 处，请减少后再写笔记。');return false;}
       if(mode==='write'&&!model){
         if(win.V25Account?.openDialog){pendingWrite={next,restore};win.V25Account.openDialog();}
@@ -801,8 +926,8 @@
       }
       let content;
       return openWindow({key,title,fullTitle,restore,material:notesEnabled,mode,focus:mode!=='write',
-        render(scroll){if(!notesEnabled)renderQA(scroll,objects);else content=renderMaterial(scroll,selection,model,profile,mode);},
-        onReopen(nextMode){content?.request(nextMode);},onDispose(){content?.dispose();}});
+        render(scroll){if(!notesEnabled){const controller=new win.AbortController();content={dispose:()=>controller.abort(),guard:()=>false,request:()=>{}};renderQA(scroll,objects,controller.signal);}else {content=renderMaterial(scroll,selection,model,profile,draft?'view':mode);if(draft)content.resumeDraft(draft);}},
+        guard:proceed=>content?.guard(proceed),onReopen(nextMode){content?.request(nextMode);},onDispose(){content?.dispose();}});
     }
     function openChapterBadge(badge,clientY){
       if(!badge?.isConnected||!stage.contains(badge))return false;
@@ -966,18 +1091,43 @@
       win.addEventListener('storage',e=>{if(e.key===KEY||e.key===null)setMarking(e.newValue!=='0');});
       let markPreference=null;try{markPreference=win.localStorage.getItem(KEY);}catch{}setMarking(markPreference!=='0');
     }
+    function hasMaterial(objects,model){
+      return availability.hasAny(objects)||!!model?.query(objects).length;
+    }
     let library;
     function mountLibrary(fromFinder=false){
       const finderOnly=!root.hasAttribute('data-phone-finder');
       if(!notesEnabled||finderOnly&&!fromFinder)return;
       return library??=win.V25NoteLibrary?.mount({finderOnly,stage,notes,scope,books:paper.books,parser,openCitation,closeCitation,passages:anchor=>passageRows(anchor,scripture,parser),
         render(scroll,model,library){
+          if(library.quick)return renderMaterial(scroll,library.quick.description,model,scope(),null,library);
           const item=model.get(library.id);
           return renderMaterial(scroll,fromNote(item),model,scope(),null,library);
         }});
     }
     function fromNote(item){return describe((item.anchorObjects||item.refs).map(grammar.decode));}
-    return {open,openChapterBadge,notesEnabled,mountLibrary,hasAny:objects=>availability.hasAny(objects)||!!notes()?.query(objects).length,
+    function writeEntry(rows,draft){
+      if(!notesEnabled||!rows?.length)return false;
+      if(!notes()){
+        if(win.V25Account?.openDialog){pendingWrite={entry:rows};win.V25Account.openDialog();}
+        return false;
+      }
+      const selection=describeSelection(rows,paper.books);
+      if(!selection.key||selection.objects.length>grammar.MAX_PLACES)return false;
+      return mountLibrary(true)?.writeEntry(selection,draft);
+    }
+    function recoverEditor(state){
+      if(!notes()||!state||!Array.isArray(state.origin))return false;
+      const refs=state.origin.map(grammar.decode);
+      if(state.source==='library'){
+        const library=mountLibrary(true);
+        // Even if a sync has removed the cached row, let its owner copy
+        // the draft. The expected-key guard still refuses to recreate it.
+        return library?.recoverEditor(state)||refs.every(Boolean)&&library?.writeEntry(describe(refs),state);
+      }
+      return refs.length>0&&refs.every(Boolean)&&(state.source==='quick'?writeEntry(refs,state):open(refs,null,'write',state));
+    }
+    return {open,writeEntry,recoverEditor,openChapterBadge,notesEnabled,mountLibrary,hasAny:objects=>hasMaterial(objects,notes()),
       openSettings(){if(!settings.open)settings.showModal();}};
   }
   return {buildAvailability,createAvailability,createReferenceIndex,createIndex,chapterOf,paperCueLine,chapterCountBox,describeSelection,noteStarts,formatNoteCopy,mount};

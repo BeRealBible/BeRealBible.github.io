@@ -1,0 +1,38 @@
+/* The real textarea always paints its text and IME. Decorate only the
+   prefix, without a second row, editable DOM, or extra keyboard stops. */
+.study-notes__tag-stack{position:relative;isolation:isolate}
+/* The shared reduced-motion rule still gives transforms a transition.
+   The ink and the suggestions must track native scrolling on the same frame. */
+.study-notes__tag-paint,.study-notes__tag-clip,.study-notes__tag-options{transition-property:none}
+.study-notes__tag-clip{
+  position:absolute;inset:1px;overflow:hidden;pointer-events:none;mix-blend-mode:screen;
+  user-select:none;-webkit-user-select:none;text-size-adjust:none;-webkit-text-size-adjust:none
+}
+.study-notes__tag-paint{box-sizing:border-box;white-space:pre-wrap;overflow-wrap:break-word}
+.study-notes__tag-paint :is(.study-notes__tag,.study-notes__tag-query){
+  /* Tint the native ink, not a second set of glyphs. Even if a fallback
+     font rounds a width differently, the reader never sees double text. */
+  padding:.16em 0;border:none;font:inherit;overflow-wrap:inherit;
+  color:var(--note-tag-ink,#22628b);-webkit-text-fill-color:transparent;background:#00417a
+}
+.study-notes__tag-options[hidden]{display:none!important}
+.study-notes__tag-options{
+  position:fixed;inset:auto;box-sizing:border-box;z-index:2000;margin:0;padding:4px;
+  background:#fffdf6;color:var(--note-tag-ink,#22628b);border:1px solid #c8b99e;
+  border-radius:10px;box-shadow:0 5px 18px #4a351f26;
+  font:16px/1.4 var(--ui,system-ui,sans-serif);overflow:auto;
+  overscroll-behavior:contain;touch-action:pan-y pinch-zoom;scrollbar-width:thin
+}
+.study-notes__tag-options button[data-note-tag]{
+  display:flex;align-items:center;gap:.7em;justify-content:space-between;padding:7px 11px;
+  width:100%;min-height:44px;box-sizing:border-box;cursor:pointer;
+  text-align:left;font:inherit;color:inherit;background:transparent;border:0;border-radius:6px
+}
+.study-notes__tag-options button span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.study-notes__tag-options button small{flex:none;color:#6f665b;font-size:13px;font-variant-numeric:tabular-nums}
+.study-notes__tag-options button[data-note-tag]:is([aria-selected=true],:active){background:#dcebf4}
+@media(hover:hover){.study-notes__tag-options button[data-note-tag]:hover{background:#edf3f6}}
+@media(forced-colors:active){
+  .study-notes__tag-clip{visibility:hidden}
+  .study-notes__tag-options button[aria-selected=true]{outline:2px solid Highlight}
+}

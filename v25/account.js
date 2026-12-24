@@ -159,6 +159,12 @@
       getItem:k=>!attached()?null:KIND.test(k)?load().data[k]??null:read(store,k),
       setItem(k,value){return attached()&&(KIND.test(k)?put(k,String(value)):store?.setItem(k,String(value)));},
       isPending(k){return attached()&&!!volatile&&changed(load(),cached,k);},
+      // Cards project the last committed snapshot, not unsaved RAM ink.
+      persistedInk(){
+        if(!attached())throw Error('阅读档已切换');
+        requireReadable();
+        return Object.entries(cached.data).filter(([k])=>k.startsWith('paper-bible-highlights-v1:'));
+      },
       get length(){return attached()?Object.keys(load().data).length:0;},key:i=>attached()?Object.keys(load().data)[i]??null:null,
     };
     return {adapter,cacheKey,importable,changes,receive,requireReadable,protectLatest,
@@ -273,7 +279,8 @@
   function mount(win){
     const features={};
     const account=mountReader(win,features);
-    return account&&Object.assign(account,features);
+    // Preserve live getters: availability can change after bootstrap.
+    return account&&Object.defineProperties(account,Object.getOwnPropertyDescriptors(features));
   }
   function mountReader(win,features){
     const config=configFor(win.location,win.V25_ACCOUNT_CONFIG),doc=win.document;
@@ -327,9 +334,14 @@
     }
     // The physical reader captures its backing once. Once initialization
     // fails, keep this instance isolated until a fresh launch, never as guest.
+    Object.defineProperty(features,'identityReady',{
+      get:()=>!paused&&!detached&&!storageDenied&&!vault.unavailable
+    });
     features.readerUnavailable=()=>{
       paused=true;active=false;profile=null;clearTimeout(timer);
       if(!session)detached=true;
+      // Unknown is not a change of owner; freeze drafts, do not delete them.
+      win.dispatchEvent(new CustomEvent('paper-reader-paused'));
       // If the identity itself is known, never strand a signed-in user on
       // a shared device. Only logout remains available, not sync or consent.
       $('sync').hidden=true;$('open').hidden=!session;
@@ -349,7 +361,8 @@
     }
     function reopen(){
       const url=cleanRoute();
-      if(url.href===win.location.href)win.location.reload();else win.location.replace(url.href);
+      const open=()=>url.href===win.location.href?win.location.reload():win.location.replace(url.href);
+      if(win.V25OverlayBack?.navigate)win.V25OverlayBack.navigate(open);else open();
     }
     function reconcile(forLogout=false){
       if(detached)return false;

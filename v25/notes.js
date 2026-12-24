@@ -134,5 +134,54 @@
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
       invalidate(key){if(key==null||key.startsWith(prefix)){snapshot=null;notify();}}};
   }
-  return {enabled,createStore,LIMIT,times,KINDS};
+  // Derive tags, never migrate the body or add fields to backups / sync.
+  // Count tokens, not unique values: a repeated prefix still uses a slot.
+  const TAG_LIMIT=3;
+  function tagTokens(text){
+    const token=/(#[^\s#]+)[ \u3000]+/uy,found=[];
+    for(let i=0;i<TAG_LIMIT;i++){
+      const match=token.exec(text);
+      if(!match)break;
+      const [,name]=match,start=match.index;
+      found.push({name,start,end:start+name.length,next:token.lastIndex});
+    }
+    return found;
+  }
+  function tags(text){
+    return [...new Set(tagTokens(text).map(token=>token.name))];
+  }
+  // Only the text to the left of a collapsed caret participates. Adding a
+  // prefix before existing prose must not consume the first word of the note.
+  function pendingTag(text,caret,end){
+    if(caret!==end||caret<1||caret>text.length)return null;
+    const prefix=text.slice(0,caret),tokens=tagTokens(prefix);
+    if(tokens.length===TAG_LIMIT)return null;
+    const start=tokens.at(-1)?.next||0;
+    if(prefix[start]!=='#')return null;
+    const query=prefix.slice(start+1);
+    if(/[\s#]/u.test(query))return null;
+    return {start,end:caret+Number(text[caret]===' '||text[caret]==='\u3000'),query};
+  }
+  // Build only from the active model. A return ticket can point to (id,i)
+  // without copying private tag names to reader history.
+  function tagIndex(items){
+    const index=new Map();
+    for(const {id,text} of items)tags(text).forEach((name,i)=>{
+      const row=index.get(name);
+      if(row)row.count++;
+      else index.set(name,{name,count:1,id,i});
+    });
+    return [...index.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'));
+  }
+  // query() deliberately keeps whole-chapter and verse-level cues distinct.
+  // Here a whole chapter intersects every verse; split cross-chapter anchors
+  // into their canonical ranges before querying once per candidate chapter.
+  function related(model,desc){
+    const refs=desc.refs??desc.objects.map(grammar.encode);
+    if(!refs.length)return [];
+    const chapters=refs.map(([code,ch])=>({code,ch}));
+    return model.query(chapters).filter(item=>item.id!==desc.noteId&&item.refs.some(a=>
+      refs.some(b=>a[0]===b[0]&&a[1]===b[1]&&(a.length===2||b.length===2||a[2]<=b[3]&&b[2]<=a[3]))));
+  }
+  return {enabled,createStore,LIMIT,times,KINDS,tags,tagTokens,pendingTag,tagIndex,related};
 });
