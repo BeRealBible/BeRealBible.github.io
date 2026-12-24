@@ -33,23 +33,52 @@
   }
   function createProfile(store,{prefix,id,edition,onDirty=()=>{},onChange=()=>{},onVolatile=()=>{},nonce=()=>globalThis.crypto.randomUUID()}){
     const cacheKey=PROFILE+prefix+':'+id+':'+edition;
-    let volatile=null,cachedText,cached;
+    let volatile=null,cachedText,cached={data:{},pending:{}},readable=false;
+    const rejected=new Set(),sentFrom=new WeakMap();
+    const changed=(a,b,k)=>a.data[k]!==b.data[k]||a.pending[k]!==b.pending[k];
     function load(){
-      if(volatile)return volatile;
-      const serialized=read(store,cacheKey);
-      if(cached&&serialized===cachedText)return cached;
-      const record=parse(serialized);
-      const data=values(record?.data,edition),pending=Object.fromEntries(Object.entries(object(record?.pending)?record.pending:{}).filter(([key,token])=>Object.hasOwn(data,key)&&typeof token==='string'));
-      cachedText=serialized;return cached={data,pending};
+      // Never treat a locked or malformed cache as permission to replace it.
+      let serialized;
+      try{serialized=store.getItem(cacheKey)??null;}
+      catch{readable=false;return volatile||cached;}
+      if(serialized===cachedText){readable=true;return volatile||cached;}
+      const record=serialized===null?{data:{}}:parse(serialized);
+      if(!object(record?.data)){readable=false;return volatile||cached;}
+      const data=values(record.data,edition);
+      const pending=Object.fromEntries(Object.entries(object(record.pending)?record.pending:{}).filter(([key,token])=>Object.hasOwn(data,key)&&typeof token==='string'));
+      const disk={data,pending};
+      if(volatile){
+        // Another tab may have saved a different key while we were full.
+        // Carry only our unpersisted delta, never the obsolete whole profile.
+        const keep=Object.keys(volatile.data).filter(k=>changed(volatile,cached,k)&&!changed(disk,cached,k));
+        const merged={data:{...data},pending:{...pending}};
+        for(const k of keep){
+          merged.data[k]=volatile.data[k];
+          if(volatile.pending[k])merged.pending[k]=volatile.pending[k];else delete merged.pending[k];
+        }
+        volatile=keep.length?merged:null;
+      }
+      readable=true;cachedText=serialized;cached=disk;
+      return volatile||cached;
     }
     function persist(record,required=false){
-      try{if(!store)throw Error();const next=JSON.stringify(record);if(next!==cachedText)store.setItem(cacheKey,next);cachedText=next;cached=record;volatile=null;}
-      catch{if(required)throw Error('此浏览器无法保存账户记录。同步未开启，请允许网站存储后重试。');volatile=record;onVolatile();}
+      try{
+        const next=JSON.stringify(record);
+        if(!readable||(next!==cachedText&&store.setItem(cacheKey,next)===false))throw Error();
+        cachedText=next;cached=record;volatile=null;return true;
+      }catch{
+        if(required)throw Error('此浏览器无法保存账户记录。同步未开启，请允许网站存储后重试。');
+        volatile=record;onVolatile();return false;
+      }
     }
     function put(key,value){
-      if(!eligible(key,edition)||value.length>131072)return;
-      const record=load();if(record.data[key]===value)return;
-      persist({data:{...record.data,[key]:value},pending:{...record.pending,[key]:nonce()}});onDirty();
+      if(!eligible(key,edition))return false;
+      if(value.length>131072){rejected.add(key);onDirty();return false;}
+      rejected.delete(key);
+      const record=load();
+      if(record.data[key]===value)return volatile?persist(record):true;
+      const saved=persist({data:{...record.data,[key]:value},pending:{...record.pending,[key]:nonce()}});
+      onDirty();return saved;
     }
     function importable(){
       const guest={};
@@ -60,26 +89,38 @@
       return values(guest,edition);
     }
     function changes(){
-      const {data,pending}=load();
-      return {pending:{...pending},patch:Object.fromEntries(Object.keys(pending).map(k=>[k,data[k]]))};
+      const record=load(),pending={...record.pending};
+      // Keep the immutable local snapshot with this request, never in the RPC.
+      sentFrom.set(pending,record);
+      return {pending,patch:Object.fromEntries(Object.keys(pending).map(k=>[k,record.data[k]]))};
     }
     function receive(remote,sent={},required=false){
       if(!object(remote))throw Error('服务器未返回可识别的同步记录。');
-      const old=load(),next=values(remote,edition),pending={...old.pending};
-      for(const [k,token] of Object.entries(old.pending)){
-        if(sent[k]!==token)next[k]=old.data[k];else delete pending[k];
+      const old=load(),next=values(remote,edition),pending={...old.pending},before=sentFrom.get(sent);
+      // paper_v25_sync returns the complete row, including every submitted value.
+      // Check it before changing either the cache or the retry tokens.
+      if(Object.keys(remote).some(k=>KIND.test(k)&&!Object.hasOwn(next,k))||
+         Object.keys(sent).some(k=>!Object.hasOwn(next,k)||next[k]!==(before||old).data[k])||
+         (before&&Object.keys(before.data).some(k=>!Object.hasOwn(next,k))))
+        throw Error('服务器未确认完整阅读记录，请重试。');
+      for(const k of Object.keys(old.data)){
+        if(sent[k]&&sent[k]===pending[k])delete pending[k];
+        else if(pending[k]||sent[k]||(before&&changed(before,old,k)))next[k]=old.data[k];
       }
-      persist({data:next,pending},required);
+      const saved=persist({data:next,pending},required);
       for(const k of new Set([...Object.keys(old.data),...Object.keys(next)]))if(old.data[k]!==next[k])onChange(k);
+      return saved;
     }
     // Display preferences have their own account-scoped registry. Annotation
     // keys never fall through to the guest profile, even for older migrations.
     const adapter={
       getItem:k=>KIND.test(k)?load().data[k]??null:read(store,k),
-      setItem(k,value){if(KIND.test(k))put(k,String(value));else store?.setItem(k,String(value));},
+      setItem(k,value){return KIND.test(k)?put(k,String(value)):store?.setItem(k,String(value));},
+      isPending(k){return !!volatile&&changed(load(),cached,k);},
       get length(){return Object.keys(load().data).length;},key:i=>Object.keys(load().data)[i]??null,
     };
-    return {adapter,cacheKey,importable,changes,receive};
+    return {adapter,cacheKey,importable,changes,receive,
+      unconfirmed:()=>!!(rejected.size||Object.keys(load().pending).length)};
   }
   function validSession(s){
     return object(s)&&UUID.test(s.id)&&typeof s.email==='string'&&typeof s.access==='string'&&!!s.access&&
@@ -201,7 +242,12 @@
     }
     function makeProfile(){
       if(!session||!edition)return null;
-      return createProfile(store,{prefix,id:session.id,edition,onDirty:()=>schedule(),onVolatile:()=>{volatile=true;},onChange:key=>{
+      return createProfile(store,{prefix,id:session.id,edition,onDirty:()=>{
+        if(!active)return;
+        if(message.startsWith('已同步'))message='';
+        if(syncStatus?.textContent?.startsWith('已同步'))syncStatus.textContent='';
+        notice='阅读记录待同步。';schedule();
+      },onVolatile:()=>{volatile=true;},onChange:key=>{
         if(active)win.dispatchEvent(new CustomEvent('paper-account-data',{detail:{key}}));
       }});
     }
@@ -288,7 +334,8 @@
         const {patch,pending}=target.changes();
         const result=await client.exchange(access,edition,patch,importGuest?target.importable():{});
         if(!reconcile()||session?.id!==id||profile!==target||epoch!==stamp)return;
-        target.receive(result,pending,activating);
+        volatile=!target.receive(result,pending,activating);
+        if(target.unconfirmed())throw Error('仍有修改未确认，请重试。');
         lastSync=Date.now();notice=volatile?'浏览器存储受限；离线时的修改可能无法保留。':'已同步 · '+new Date(lastSync).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
         return true;
       })().catch(e=>{notice=e.status===401||e.status===403?'同步未授权，请确认登录和后台配置。':e.message;throw Error(notice);})
@@ -339,6 +386,8 @@
         return Promise.allSettled(tasks.map(([,f])=>Promise.resolve().then(f)));
       });allFlight=work;render();
       try{const results=await work,errors=results.flatMap((r,i)=>r.status==='rejected'?[tasks[i][0]+'（'+r.reason.message+'）']:[]);
+        if(enabled&&!errors.length&&profile?.unconfirmed())errors.push('阅读记录（有新的修改待同步）');
+        if(enabled&&volatile)errors.push('阅读记录（本机存储受限，离线修改可能无法保留）');
         status(errors.length?'未全部同步：'+errors.join('、')+'。':'已同步：'+tasks.map(([k])=>k).join('、')+'。');
       }catch(e){status('未同步：'+e.message);}
       finally{if(allFlight===work)allFlight=null;render();}

@@ -46,7 +46,6 @@
   let columnShortcut=null,columnShortcutTimer=0,columnOffer=null,columnGeometry=null,columnReading=null;
   let watchingShortcuts=false,visibleFrame=null;
   let adaptButton=null,adaptTimer=0,adaptRightEdge=null;
-  try{storage=window.PAPER_READER_STORAGE||window.localStorage;saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');}catch{}
   // The minimal reader hides ordinary gesture hints. Persistence failures
   // must survive the next navigation message, including in flowing mode.
   let warningTimer;
@@ -62,24 +61,41 @@
     clearTimeout(warningTimer);
     warningTimer=setTimeout(()=>warning.remove(),4800);
   }
+  try{
+    storage=window.PAPER_READER_STORAGE||window.localStorage;
+    saved=JSON.parse(storage?.getItem('paper-bible-position-v1')||'null');
+  }catch{storageWarning('未能读取上次阅读位置，请检查本机存储');}
   storage?.onPositionWarning?.(storageWarning);
+  storage?.onHistoryWarning?.(storageWarning);
   ({saved,spread,readingSide}=core.initialPosition({saved,first:FIRST_SPREAD,last:MAX_SPREAD,
     delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
-  const delivery=window.V25PaperDelivery;let paperIntent=0;
+  const delivery=window.V25PaperDelivery;
+  let inkWait=null;
+  function cancelInk(){
+    if(!inkWait)return;
+    clearTimeout(inkWait.timer);
+    inkWait=null;
+  }
   // Older/cancelled network replies must not move the bookmark. Stay on the
   // current, readable spread until all actual ink used by THIS action is ready.
   function waitInk(ids,continueAction){
     if(!delivery||delivery.ready(ids))return false;
-    const ticket=++paperIntent,from=spread;
-    const current=()=>ticket===paperIntent&&from===spread&&!document.hidden;
-    const note=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
-    delivery.ensure(ids).then(()=>{clearTimeout(note);if(current())continueAction();},
-      ()=>{clearTimeout(note);if(current())feedback('书页未能载入，请再试一次');});
+    cancelInk();
+    const ticket=inkWait={from:spread};
+    const current=()=>ticket===inkWait&&ticket.from===spread&&!document.hidden;
+    ticket.timer=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
+    function settle(action){
+      if(ticket!==inkWait)return;
+      const apply=current();
+      cancelInk();
+      if(apply)action();
+    }
+    delivery.ensure(ids).then(()=>settle(continueAction),()=>settle(()=>feedback('书页未能载入，请再试一次')));
     return true;
   }
-  window.addEventListener('pagehide',()=>{paperIntent++;});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)paperIntent++;});
+  window.addEventListener('pagehide',cancelInk);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInk();});
   let warmEpoch=0,warmTimer=0,warmIdle=0,lastTurnDirection=1;
   function warmNeighbour(){
     if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback)return;
@@ -976,14 +992,14 @@
   }
   function turn(direction,count=1,source='control'){
     if(jumpState||chapters?.isOpen())return;
-    paperIntent++;
+    cancelInk();
     clearHold();
     if(fold){if(fold.settling&&queuedTurns.length<8)queuedTurns.push([direction,count,source]);return;}
     if(startFold(direction,count,source))settleFold();
   }
   function interrupt(keepSelection=false){
     table?.cancel();
-    paperIntent++;
+    cancelInk();
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
     clearHold();queuedTurns=[];if(keepSelection!==true){selection?.reset({keepFocus:true});compare?.clearSelection();}
     pointers.clear();gesture=null;stage.classList.remove('dragging','curl-dragging');
@@ -1263,7 +1279,7 @@
     if(e.target.closest?.('.pd-more'))return;
     if(!pointers.size&&e.button===0)table?.cancel();
     const changing=!!(table&&!fold&&!jumpState&&!pointers.size&&e.button===0&&table.hit(e.target));
-    paperIntent++;
+    cancelInk();
     if(!pointers.size&&e.button<=0){refreshReadingFrame();stopCoast();}
     let target=e.target;
     const exact=e.pointerType==='touch'?document.elementFromPoint(e.clientX,e.clientY):null;

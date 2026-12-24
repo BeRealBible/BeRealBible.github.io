@@ -675,7 +675,8 @@
       },{capture:true,signal});
       function statusText(){
         if(!editing)return;
-        const {text,warn}=model.status(editing.noteId),item=model.get(editing.noteId);
+        const {text,warn,readOnly}=model.status(editing.noteId),item=model.get(editing.noteId);
+        field.readOnly=!!readOnly;
         if(item)showKind(item.kind||kinds[0]);
         paintTimes(editTimes,editing.noteId);
         const blank=!!seenText.trim()&&!field.value.trim();

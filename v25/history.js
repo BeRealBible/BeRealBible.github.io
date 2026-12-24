@@ -59,7 +59,7 @@
       if(current&&!find(current))current=null;
     }
     function save(){
-      const encoded=JSON.stringify(state);if(encoded===raw)return;
+      const encoded=JSON.stringify(state);if(encoded===raw&&!storage?.isPending?.(key))return;
       try{if(storage?.setItem){storage.setItem(key,encoded);raw=encoded;}}catch{/* private/locked stores still work for this session */}
     }
     let openIds=new Set();
@@ -212,6 +212,7 @@
     }
     track.setAttribute('role','group');track.setAttribute('aria-label','最近阅读位置');
     const status=el('span','rh-sr');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+    const report=text=>{status.textContent=text+(storage?.isPending?.(key)?'（本机未保存）':'');};
     let controls=new Map(),removedId=null,shown=null,via=null,modality=null,pending=null,blocked=null,hoverExit=0;
     const HOLD_MS=420,DRIFT=8,contacts=new Set(),listeners=[];
     const listen=(n,type,fn,opts)=>{if(!n?.addEventListener)return;n.addEventListener(type,fn,opts);listeners.push(()=>n.removeEventListener?.(type,fn,opts));};
@@ -282,7 +283,7 @@
     listen(win,'blur',()=>{clearShown();cancelHold();contacts.clear();blocked=null;});
     const undoButton=button('rh-undo','撤销','撤销上一次删除',()=>{
       const id=removedId;removedId=null;const ok=model.undo();render();
-      if(ok){status.textContent='已恢复记录';focusControl(id,'chip');}
+      if(ok){report('已恢复记录');focusControl(id,'chip');}
     });
     function setHistoryOpen(open){
       track.hidden=!open;caption.setAttribute('aria-expanded',String(open));
@@ -365,7 +366,7 @@
         const pin=button('rh-action rh-pin','',(e.pinned?'取消置顶 ':'置顶 ')+name,event=>{
           if(!canManage(e.id,event))return;
           if(!model.pin(e.id,!e.pinned)){render();return;}
-          status.textContent=(e.pinned?'已取消置顶 ':'已置顶 ')+name;
+          report((e.pinned?'已取消置顶 ':'已置顶 ')+name);
           const keyboard=via==='keyboard';
           if(!keyboard)clearShown();
           render();focusControl(e.id,keyboard?'pin':'chip');
@@ -381,7 +382,7 @@
         const del=button('rh-action rh-delete','','删除 '+name,event=>{
           if(!canManage(e.id,event))return;
           if(model.remove(e.id)){
-            removedId=e.id;status.textContent='已删除 '+name+'，可撤销';render();undoButton.focus({preventScroll:true});
+            removedId=e.id;report('已删除 '+name+'，可撤销');render();undoButton.focus({preventScroll:true});
           }
         });
         del.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4.3 4.3 7.4 7.4m0-7.4-7.4 7.4"/></svg>';

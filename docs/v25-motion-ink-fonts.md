@@ -20,5 +20,5 @@
 | serif-8-e95702f1.woff2 | [LICENSE.txt](../fonts/LICENSE.txt) | 48 | `7ff532131fee66b27930148b3bc7edc7c80eb116777e99b08fb2be7d37c34e82` |
 | serif-rules-extra-e49edcab988c.ttf | [LICENSE.txt](../fonts/LICENSE.txt) | 62 | `e49edcab988c72393a970597433cecfb726c67ed52370268eeaccb0e6c08ef63` |
 | paper-rares-4ad92e86b042.woff2 | [paper-rares-OFL.txt](../fonts/paper-rares-OFL.txt) | 28 | `4ad92e86b0427a9abe6960c5662f7a6e1cd2e07578bfc2a8db2f50a4a2f06473` |
-| paper-study-serif-68ae32e42d13.woff2 | [paper-study-serif-OFL.txt](../fonts/paper-study-serif-OFL.txt) | 0 | `68ae32e42d13a70ddc66674d8568df94b3b5d891c791a3c154c39054c51ca29b` |
+| paper-study-serif-164c1cb75829.woff2 | [paper-study-serif-OFL.txt](../fonts/paper-study-serif-OFL.txt) | 0 | `164c1cb758297061e1bf4d31f918264fe32761b66dca99063294139db4b51c0f` |
 | paper-heading-128e5da0d5b0.woff2 | [paper-heading-OFL.txt](../fonts/paper-heading-OFL.txt) | 1355 | `128e5da0d5b01786bb920c30621e604e32c610c0b7c81d6e581924e65a55ed44` |

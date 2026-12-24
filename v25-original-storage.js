@@ -2,25 +2,53 @@
    All original keys remain intact. Never reuse a page number as a scripture address. */
 (function(){
  'use strict';
- window.makeV25PhysicalStorage=function(raw,d,legacy){
+ // Only the original, unversioned position and ink can need prototype
+ // pagination. Inspect the same adapter as the migrations, never a guest
+ // fallback for a profile. If storage can't be inspected, keep the old path.
+ window.makeV25PhysicalStorage=makeV25PhysicalStorage;
+ makeV25PhysicalStorage.needsLegacy=function(raw,edition){
+  if(!raw)return false;
+  const suffix=':'+edition,position='paper-bible-position-v1';
+  try{
+   if(raw.getItem(position+suffix)==null&&raw.getItem(position)!=null)return true;
+   if(raw.getItem('v25-saved-ink-migration-v2'+suffix))return false;
+   for(let i=0,n=raw.length;i<n;i++){
+    const k=raw.key(i);
+    if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(suffix)&&!/:rules-[123]$/.test(k))return true;
+   }
+   return false;
+  }catch{return true;}
+ };
+ function makeV25PhysicalStorage(raw,d,legacy){
   const suffix=':'+d.edition,ram=new Map(),prev=[':rules-3',':rules-2',':rules-1',''];
   const get=k=>{try{return ram.has(k)?ram.get(k):raw?.getItem(k)??null}catch{return null}};
+  const profileHas=(k,v)=>raw?.isPending?.(k)===true&&raw.getItem(k)===v;
   // RAM keeps the current book usable. A read through this adapter alone
   // cannot prove that another session will see a write.
   function write(k,v){
    ram.set(k,v);
    try{
-    if(!raw||raw.setItem(k,v)===false)return false;
+    if(!raw)return false;
+    if(raw.setItem(k,v)===false){
+     // The signed-in adapter keeps its own per-key fallback. Do not mask
+     // a later successful profile pull with a second, stale copy here.
+     if(profileHas(k,v))ram.delete(k);
+     return false;
+    }
     ram.delete(k);return true;
    }catch{return false;}
   }
-  let warnPosition,positionFailed=false;
+  let warnPosition,warnHistory,positionFailed=false,historyFailed=false;
   function setItem(k,v){
    const saved=write(k+suffix,String(v));
    if(k===position){
     const first=!saved&&!positionFailed;
     positionFailed=!saved;
     if(first)warnPosition?.('未能保存阅读位置，重新打开时可能回到之前的位置');
+   }else if(k===trail||k==='paper-bible-v25-trails-v1'||k==='paper-bible-v25-compare-trails-v1'){
+    const first=!saved&&!historyFailed;
+    historyFailed=!saved;
+    if(first)warnHistory?.('未能保存阅读历史和置顶书签，重新打开时可能恢复到之前的记录');
    }
    return saved;
   }
@@ -91,6 +119,8 @@
    write('v25-notes:'+d.edition+':'+window.V25OriginalData.sha,String(changed));
   }
   return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,
-   isPending:k=>ram.has(k+suffix),onPositionWarning:fn=>{warnPosition=fn;}};
+   isPending:k=>ram.has(k+suffix)||raw?.isPending?.(k+suffix)===true,
+   profileRetains:(k,v)=>!ram.has(k+suffix)&&profileHas(k+suffix,v),
+   onPositionWarning:fn=>{warnPosition=fn;},onHistoryWarning:fn=>{warnHistory=fn;}};
  };
 })();

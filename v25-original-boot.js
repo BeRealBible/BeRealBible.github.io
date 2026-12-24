@@ -2,7 +2,14 @@
 (async()=>{
  'use strict';
  const root=document.documentElement,loading=document.querySelector('#reader-rule-loading'),note=loading.querySelector('p');
- const D=window.V25OriginalData,q=new URL(location.href),old=window.BIBLE_DATA,asset=document.querySelector('#v25-desk-controller').getAttribute('href');
+ const D=window.V25OriginalData,q=new URL(location.href),asset=document.querySelector('#v25-desk-controller').getAttribute('href');
+ function loadScript(url,message){
+  return new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src=url;script.onload=resolve;script.onerror=()=>reject(Error(message));
+   document.head.append(script);
+  });
+ }
  // Decode the optional leather grain while paper data and fonts load. If it
  // misses the first shot, use matte colour throughout; never pop in late or
  // make the reader wait on decoration.
@@ -88,9 +95,17 @@
   // Per-profile alias migration is idempotent (source and destination checked).
   const migrationKey=k=>k.startsWith('v25-saved-ink-migration-v2:')||k.startsWith('v25-notes:');
   const backing=accountStorage?{getItem:k=>migrationKey(k)?null:accountStorage.getItem(k),
-    setItem(k,v){if(!migrationKey(k))accountStorage.setItem(k,v);},
+    setItem(k,v){if(!migrationKey(k))return accountStorage.setItem(k,v);},
+    isPending:k=>!migrationKey(k)&&accountStorage.isPending?.(k)===true,
     key:i=>accountStorage.key(i),get length(){return accountStorage.length;}}:raw;
-  const storage=window.makeV25PhysicalStorage(backing,meta,old);
+  // Older entry points still supply this script. A fresh reader should
+  // neither request it nor execute it from cache. Fail before any migration
+  // writes if an old page number cannot be translated on this launch.
+  if(!accountStorage&&!window.BIBLE_DATA&&window.makeV25PhysicalStorage.needsLegacy(backing,meta.edition)){
+   await loadScript(document.getElementById('v25-legacy-data').href,'旧版纸页索引未载入');
+   if(!window.BIBLE_DATA?.pages)throw Error('旧版纸页索引不完整');
+  }
+  const storage=window.makeV25PhysicalStorage(backing,meta,window.BIBLE_DATA);
   window.PAPER_READER_STORAGE=storage;
   const hash=q.hash.slice(1),pv=q.searchParams.get('pdf'),ref=q.searchParams.get('ref'),book=q.searchParams.get('book'),ch=q.searchParams.get('ch');
   function route(key){if(!key)return null;if(/^\d{1,4}$/.test(key)){const p=+key;if(p<first)return {p:genesis,code:'GEN',ref:'1:1'};return p>0&&p<=D.count?{p:Math.min(p,meta.readingLastPage??D.count)}:null}
@@ -118,7 +133,7 @@
   if(!accountStorage)storage.migrateHighlights();storage.migrateNoteHighlightIds();
   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);
   await declaredReady;
-  await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=asset;script.onload=resolve;script.onerror=()=>reject(Error('V25 书桌未载入'));document.head.append(script)});
+  await loadScript(asset,'V25 书桌未载入');
   if(!document.querySelector('#stage[data-spread][data-reader-bound="true"] .paper svg[data-pdf]'))throw Error('V25 书桌未就绪');
   window.PAPER_RULE_LAYOUT={edition:meta.edition,pages:meta.pages.length,durationMs:performance.now()-start};
   root.dataset.ruleLayout='ready';root.dataset.physicalEdition=D.sha;

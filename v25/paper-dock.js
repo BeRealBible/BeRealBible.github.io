@@ -11,7 +11,8 @@ window.V25PaperDock=(()=>{
       ids.add(e.pointerId);start=ids.size===1&&e.button===0?{x:e.clientX,y:e.clientY,id:e.pointerId,target:e.target}:null;
     },true);
     stage.addEventListener('pointermove',e=>{if(start?.id===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>6)start=null;},true);
-    window.addEventListener('pointerup',e=>{const tap=start?.id===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=6?start:null;
+    window.addEventListener('pointerup',e=>{const tap=start?.id===e.pointerId&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=6&&
+      !stage.classList.contains('dragging')?start:null;
       ids.delete(e.pointerId);start=null;if(tap)fn(tap.target);
     },true);
     window.addEventListener('pointercancel',e=>{ids.delete(e.pointerId);start=null;},true);

@@ -1,6 +1,11 @@
 /* One inline, paragraph-preserving passage reader for both address inputs. */
 (function(root){
   'use strict';
+  // Entry options apply to the finder and the note reference editor alike.
+  // A tab that already shows the count must not repeat it on every arrow key.
+  const entry=root.document?.currentScript;
+  const trackVerse=entry?.hasAttribute('data-anchor-by-verse')===true;
+  const countInTab=entry?.hasAttribute('data-count-in-tab')===true;
   function create({viewport,host=viewport,renderVerse,renderChapter,onExtend=()=>{}}){
     const doc=viewport.ownerDocument,make=(tag,cls,text)=>{
       const el=doc.createElement(tag);el.className=cls;if(text)el.textContent=text;return el;
@@ -33,7 +38,13 @@
     function layout(){
       if(!request||!viewport.clientHeight)return;
       const {index,dy,chapter}=request,el=chapter?host.querySelector(`[data-address-chapter-index="${index}"]`):element(index);
-      if(el){viewport.scrollTop=index===0&&dy==null?0:Math.max(0,el.offsetTop-(dy??5));request=null;snapshot();}
+      if(el){
+        // Unfolding can shorten a wrapped verse past its old negative offset.
+        // Keep the anchored verse visible even when that exact line is gone.
+        const offset=dy==null?5:trackVerse?Math.max(2-el.offsetHeight,dy):dy;
+        viewport.scrollTop=index===0&&dy==null?0:Math.max(0,el.offsetTop-offset);
+        request=null;snapshot();
+      }
     }
     function start(rows,at){
       if(!rows?.[at])return false;
@@ -49,9 +60,15 @@
       let lo=0,hi=nodes.length-1;
       while(lo<hi){const mid=(lo+hi)>>1,node=nodes[mid];if(node.offsetTop+node.offsetHeight<=top)lo=mid+1;else hi=mid;}
       const el=nodes[lo];
-      return el?last={index:+el.dataset.addressIndex,dy:el.offsetTop-top}:last;
+      if(!el)return last;
+      const index=+el.dataset.addressIndex;
+      last={index,dy:el.offsetTop-top};
+      if(trackVerse)last.id=stream.rows[index].id;
+      return last;
     }
     function restore(spot){
+      if(trackVerse&&spot?.id&&stream&&stream.rows[spot.index]?.id!==spot.id)
+        spot={...spot,index:stream.rows.findIndex(row=>row.id===spot.id)};
       if(!spot||!stream?.rows[spot.index])return false;
       if(spot.index<stream.lo||spot.index>=stream.hi)loadAround(spot.index);
       request=spot;layout();return true;
@@ -107,7 +124,7 @@
       }
       const button=list.children[cursor];if(!button)return;
       for(const [i,el] of [...list.children].entries())el.toggleAttribute('data-address-active',i===cursor);
-      status.textContent=n+' 个候选地址 · '+heading(rows[cursor]);
+      status.textContent=(countInTab?'':n+' 个候选地址 · ')+heading(rows[cursor]);
       if(button.offsetTop<viewport.scrollTop||button.offsetTop+button.offsetHeight>viewport.scrollTop+viewport.clientHeight)
         viewport.scrollTop=button.offsetTop;
     });

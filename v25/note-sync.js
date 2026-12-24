@@ -52,21 +52,43 @@
     }
     try{
       const data=JSON.parse(storage?.getItem(storageKey)??storage?.getItem(linksKey)??storage?.getItem(legacyKey)??'[]');
-      for(const e of Array.isArray(data)?data:[]){
-        if(typeof e.base!=='string'||e.base.length>TEXT_LIMIT||!Number.isSafeInteger(e.revision)||e.revision<0||!Array.isArray(e.pending)||!e.pending.length||!e.pending.every(validEdit))continue;
+      // Validate the entire writer before replaying any part of it. Skipping
+      // a damaged row would discard that draft on the next persist().
+      const invalid=()=>{throw Error('Invalid note journal');};
+      if(!Array.isArray(data))invalid();
+      for(const e of data){
+        if(typeof e.base!=='string'||e.base.length>TEXT_LIMIT||!Number.isSafeInteger(e.revision)||e.revision<0||!Array.isArray(e.pending)||!e.pending.length||!e.pending.every(validEdit))invalid();
         if(e.pending.some(edit=>edit.remove!==undefined)&&
           !(removing(e)&&e.pending.length===1&&!e.pending[0].refs&&e.base.trim()&&
-            e.pending[0].change[0]===0&&e.pending[0].change[1]===e.base.length&&e.pending[0].change[2]===''))continue;
+            e.pending[0].change[0]===0&&e.pending[0].change[1]===e.base.length&&e.pending[0].change[2]===''))invalid();
         const initial=descriptor(e.refs),key=e.noteId??initial.key;
-        if(!validDesc(initial)||!validId(key)||e.pending.some(edit=>edit.refs!==undefined&&!validDesc(descriptor(edit.refs))))continue;
+        if(!validDesc(initial)||!validId(key)||states.has(key)||e.pending.some(edit=>edit.refs!==undefined&&!validDesc(descriptor(edit.refs))))invalid();
         const baseDesc=identified(initial,key),last=e.pending.findLast(edit=>edit.refs!==undefined);
         const desc=last?identified(descriptor(last.refs),key):baseDesc;
-        const text=removing(e)?e.base:e.pending.reduce((body,edit)=>apply(body,edit.change),e.base);if(text.length>TEXT_LIMIT)continue;
+        const text=removing(e)?e.base:e.pending.reduce((body,edit)=>{
+          if(edit.change[1]>body.length)invalid();
+          const next=apply(body,edit.change);
+          if(next.length>TEXT_LIMIT)invalid();
+          return next;
+        },e.base);
         states.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});
-        const first=e.pending[0];
+      }
+      for(const {desc,text,pending} of states.values()){
+        const first=pending[0];
         model.write(first.kind&&model.KINDS?.includes(first.kind)?{...desc,kind:first.kind,kindPending:first.id}:desc,text);
       }
-    }catch{/* Damaged or locked browser storage never prevents reading or sign-in. */}
+    }catch{
+      // A failed read is not an empty queue. Do not pull, write, or allow
+      // another edit to replace the only copy of unconfirmed work.
+      const text='未能读取本机待同步笔记，已暂停编辑和同步。请勿清除数据，检查存储后重新打开。';
+      const no=()=>false;
+      return {get:model.get,query:model.query,invalidate:model.invalidate,listen:model.listen,
+        body:key=>model.get(key)?.text??'',descriptor:()=>undefined,ready:()=>true,
+        write:no,setKind:no,remove:no,reanchor:no,resume:no,refresh:async()=>false,
+        searchState:()=>'unavailable',hasPending:()=>true,
+        status:()=>({text,warn:true,pending:true,readOnly:true}),
+        async syncNow(){throw Error(text);},dispose(){releaseOwner?.();}};
+    }
     // Android's delta reader skips the bodies of already acknowledged,
     // durable revisions. Keep their receipt separate from this session's
     // edits. An empty delta is NOT a new acknowledgement of arbitrary text.

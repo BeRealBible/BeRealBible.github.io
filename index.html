@@ -11,8 +11,8 @@
   <!-- Only an explicitly requested local test loads the frame probe. data-src is inert. -->
   <script data-src="v25/motion-check.js?v=index-25&h=7d655292b336">if(location.search.includes('motioncheck=')&&new URLSearchParams(location.search).get('motioncheck')==='1'){const s=document.createElement('script');s.src=document.currentScript.dataset.src;document.head.append(s);}</script>
   <!-- First deferred script: present the real cover even while the scripture data scripts are pending. -->
-  <script src="v25/opening-cover.js?v=index-25&h=f9e7cdc83204" defer></script>
-  <script src="v25/motion-ink.js?v=index-25&h=65f498940755" async></script>
+  <script src="v25/opening-cover.js?v=index-25&h=7d882d4bdb0a" defer></script>
+  <script src="v25/motion-ink.js?v=index-25&h=22bf048091b7" async></script>
   <link rel="stylesheet" href="fonts.css?v=index-25&h=6d379c62a957">
   <link rel="stylesheet" href="fonts-extra.css?v=index-25&h=9754c054be54">
   <link rel="stylesheet" href="fonts-study-qa.css?v=index-25&h=7db91f245781">
@@ -22,7 +22,7 @@
   <script src="v25/reader-core.js?v=index-25&h=dabe407be5e6" defer></script>
   <script src="v25/paper-block.js?v=index-25&h=48a98be0581c" defer></script>
   <script src="v25/packet-jump.js?v=index-25&h=85ad995bfd1b" defer></script>
-  <script src="bible-data.js?v=index-25&h=9e166abd621a" defer></script>
+  <link id="v25-legacy-data" rel="preload" as="script" media="not all" href="bible-data.js?v=index-25&h=9e166abd621a">
   <script src="data/bible-source.js?v=index-25&h=4fef74158e5a" defer></script>
   <script src="paper-layout.js?v=index-25&h=951c7de1c672" defer></script>
   <script src="paper-edition.js?v=index-25&h=3df8c0ae0086" defer></script>
@@ -41,11 +41,11 @@
   <script src="v25/chapters.js?v=index-25&h=7cd469e55028" defer></script>
   <link rel="stylesheet" href="reading-history.css?v=index-25&h=6eb001600012">
   <link rel="stylesheet" href="text-selection.css?v=index-25&h=da9b5a285a0f">
-  <script src="v25/history.js?v=index-25&h=38cfc291d6b8" defer></script>
+  <script src="v25/history.js?v=index-25&h=bbd226e0393a" defer></script>
   <script src="v25/preferences.js?v=index-25&h=d2b77a2cb565" defer></script>
-  <script defer src="v25/account-config.js?v=index-25&h=2759c93db66b"></script><script defer src="v25/account.js?v=index-25&h=c4442c51d799"></script>
+  <script defer src="v25/account-config.js?v=index-25&h=2759c93db66b"></script><script defer src="v25/account.js?v=index-25&h=3e83840bedf2"></script>
   <script id="paper-question-inbox" data-enabled="true" src="v25/question-inbox.js?v=index-25&h=5b0837493275" defer></script>
-  <script src="text-selection.js?v=index-25&h=73ee8f812ec4" defer></script>
+  <script src="text-selection.js?v=index-25&h=dffdaa0297e8" defer></script>
   <link rel="stylesheet" href="book-desk.css?v=index-25&h=a4f58a5689e4">
   <script src="book-desk.js?v=index-25&h=214f33efde16" defer></script>
   <link rel="stylesheet" href="v25/pc-desk.css?v=index-25&h=12d85a00d278">
@@ -53,9 +53,9 @@
   <link rel="stylesheet" href="v25-footnote-targets.css?v=index-25&h=1e2b818c4b1a">
   <script src="footnote-passages.js?v=index-25&h=bddf30be2b8f" defer></script>
   <script src="v25/parallels.js?v=index-25&h=f101052e2bcd" defer></script><script src="v25/targets.js?v=index-25&h=3f76acdd6b8c" defer></script>
-  <script src="v25/overlay-back.js?v=index-25&h=781d882c77a5" defer></script><script src="v25/paper-dock.js?v=index-25&h=20d8c9d66f77" defer></script><script src="v25/words.js?v=index-25&h=478f9557b032" defer></script><script src="v25/scripture.js?v=index-25&h=5070bdf9c645" defer></script><script src="v25/footnote.js?v=index-25&h=6cfb203de805" defer></script>
-  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=83615692c7f4">
-  <script src="v25-original-storage.js?v=index-25&h=6e806b422972" defer></script><script src="v25-original-boot.js?v=index-25&h=691c575bb088" defer></script>
+  <script src="v25/overlay-back.js?v=index-25&h=781d882c77a5" defer></script><script src="v25/paper-dock.js?v=index-25&h=e137745ab891" defer></script><script src="v25/words.js?v=index-25&h=478f9557b032" defer></script><script src="v25/scripture.js?v=index-25&h=5070bdf9c645" defer></script><script src="v25/footnote.js?v=index-25&h=6cfb203de805" defer></script>
+  <link id="v25-desk-controller" rel="preload" as="script" href="v25/reader.js?v=index-25&h=b556566f2864">
+  <script src="v25-original-storage.js?v=index-25&h=d48c87949102" defer></script><script src="v25-original-boot.js?v=index-25&h=c4f686509be5" defer></script>
   <script src="immersion.js?v=index-25&h=d341952868e4" defer></script>
 
   <script src="reader-release.js?v=index-25&h=6cd92751ded7" defer></script>
@@ -70,7 +70,7 @@
 <link rel="stylesheet" href="v25/opening.css?v=index-25&h=21d7dc032dca">
 <script src="v25/opening-actors.js?v=index-25&h=87b5121be4d9" defer></script>
 <script src="v25/opening.js?v=index-25&h=cc5469b2b6c9" defer></script>
-<link rel="stylesheet" href="v25/search.css?v=index-25&h=fbbba05fbaff"><script defer src="v25/address-stream.js?v=index-25&h=e7d1b9ea2730"></script><link rel="stylesheet" href="v25/book-filter.css?v=index-25&h=2e557ea4d1ac"><script defer src="v25/book-filter.js?v=index-25&h=6a1032d9384a"></script><script defer src="v25/search.js?v=index-25&h=9319b8e75b3c"></script>
+<link rel="stylesheet" href="v25/search.css?v=index-25&h=fbbba05fbaff"><script defer src="v25/address-stream.js?v=index-25&h=d7abc8caf30e"></script><link rel="stylesheet" href="v25/book-filter.css?v=index-25&h=2e557ea4d1ac"><script defer src="v25/book-filter.js?v=index-25&h=6a1032d9384a"></script><script defer src="v25/search.js?v=index-25&h=9319b8e75b3c"></script>
 <script defer src="v25/phone-finder.js?v=index-25&h=54eb72056b01"></script>
 <link rel="stylesheet" href="v25/guide.css?v=index-25&h=436284d53c7f"><script defer src="v25/guide.js?v=index-25&h=632cdb6d0840"></script>
 <link rel="stylesheet" href="v25/memory-cards.css?v=index-25&h=9e9c3bb0481e"><script defer src="v25/memory-cards.js?v=index-25&h=d271f246c5cb"></script>
@@ -81,7 +81,7 @@
 <script defer src="v25/float-selection.js?v=index-25&h=1d4d5f0f4fed"></script>
 <link rel="stylesheet" href="v25/compare.css?v=index-25&h=79a3320df2fd"><script defer src="v25/compare.js?v=index-25&h=1a3e031304a9"></script>
 <script defer src="v25/citation-links.js?v=index-25&h=e077d8934858"></script><link rel="stylesheet" href="v25/citation-links.css?v=index-25&h=aa3c65478250">
-<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=12b4ee0d8eac"><script defer src="v25/note-refs.js?v=index-25&h=30da1ef7289f"></script><script defer src="v25/notes.js?v=index-25&h=6ffb402e4007"></script><script defer src="v25/note-sync.js?v=index-25&h=a205da429081"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=cf2040ea9722"></script><script defer src="v25/study-qa.js?v=index-25&h=fcce945fa15e"></script>
+<link rel="stylesheet" href="v25/study-qa.css?v=index-25&h=12b4ee0d8eac"><script defer src="v25/note-refs.js?v=index-25&h=30da1ef7289f"></script><script defer src="v25/notes.js?v=index-25&h=6ffb402e4007"></script><script defer src="v25/note-sync.js?v=index-25&h=0fa28b7e7941"></script><script defer src="v25/note-ref-editor.js?v=index-25&h=cf2040ea9722"></script><script defer src="v25/study-qa.js?v=index-25&h=e44053aee2a1"></script>
 <link rel="stylesheet" href="v25/account.css?v=index-25&h=4413df082824">
 <style>
 #v25-cold-cover{position:fixed;visibility:hidden;display:block;pointer-events:none}

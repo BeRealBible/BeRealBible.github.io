@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=__dirname;
 const requiredIds=['stage','book','book-volume','reference-cover','left-half','right-half','left-paper','right-paper','left-paper-edges','right-paper-edges','edge-index-host','location-button','book-name','chapter-name','prev','next','page-label','progress-label','read-block','position-pin','help-open','help-dialog','about-open','about-dialog','reading-tools','fit-book','focus-left','focus-right','zoom-in','zoom-out','zoom-value','gesture-feedback','demo-pan','demo-burst','book-picker','book-picker-title','book-picker-close','book-picker-back','book-picker-books','book-picker-chapters','reader-rule-loading','reader-version','reader-reload'];
-const retainedScripts=['book-material.js','bible-data.js','data/bible-source.js','paper-layout.js','paper-edition.js','paper-typography.js','paper-page.js','gesture-core.js','paper-physics.js','paper-renderer.js','paper-edges.js','immersion.js','reader-release.js'];
+const retainedScripts=['book-material.js','data/bible-source.js','paper-layout.js','paper-edition.js','paper-typography.js','paper-page.js','gesture-core.js','paper-physics.js','paper-renderer.js','paper-edges.js','immersion.js','reader-release.js'];
 const physicalScripts=['v25-original-data.js','v25-original-render.js','v25-original-storage.js','v25-original-boot.js'];
 const retiredScripts=['ribbon-bookmarks.js','app.js','book-kinematics.js','book-solid.js','book-packet.js','book-depth.js','book-leaves.js','book-scene.js','book-index-layout.js','book-index.js','sticker-reader.js','sticker-index.js'];
 for(const entry of ['index.html','rules.html']){
@@ -27,6 +27,10 @@ for(const entry of ['index.html','rules.html']){
   // boot installs the PDF edition and then starts that very same controller.
   if(physical){
     assert.ok(!scripts.includes('edge-reader.js')&&!scripts.includes('rule-reader-bootstrap.js'),`${entry}: no competing static desk or fallback bootstrap`);
+    assert.ok(!scripts.includes('bible-data.js'),'new readers should not load the prototype edition');
+    const legacy=[...html.matchAll(/<link\b[^>]*href="bible-data\.js\?[^>]*>/g)];
+    assert.equal(legacy.length,1);
+    assert.match(legacy[0][0],/id="v25-legacy-data".*media="not all".*h=[0-9a-f]{12}"/);
     const preloads=[...html.matchAll(/<link\b[^>]*>/g)].map(m=>m[0]).filter(t=>/\bhref="v25\/reader\.js(?:\?|")/.test(t));
     assert.equal(preloads.length,1);assert.match(preloads[0],/\bid="v25-desk-controller"/);
     assert.match(preloads[0],/\brel="preload"/);assert.match(preloads[0],/\bas="script"/);
@@ -34,10 +38,11 @@ for(const entry of ['index.html','rules.html']){
     assert.ok(scripts.indexOf('paper-page.js')<scripts.indexOf('v25-original-render.js'));
     const boot=fs.readFileSync(path.join(root,startup),'utf8');
     assert.match(boot,/querySelector\('#v25-desk-controller'\)\.getAttribute\('href'\)/);
-    const install=boot.indexOf('window.BIBLE_DATA=meta'),launch=boot.indexOf('script.src=asset');
+    const install=boot.indexOf('window.BIBLE_DATA=meta'),launch=boot.indexOf('await loadScript(asset,');
     assert.ok(install>=0&&launch>install,'V25 physical edition must be installed before launching the preloaded desk');
     assert.equal((boot.match(/document\.head\.append\(script\)/g)||[]).length,1);
   }else{
+    assert.equal(scripts.filter(s=>s==='bible-data.js').length,1,'legacy reader still uses the prototype');
     for(const f of physicalScripts)assert.ok(!scripts.includes(f),`${entry}: fallback must not start or apply the physical edition`);
     assert.ok(!ids.includes('v25-desk-controller'));assert.ok(scripts.indexOf('rule-reader-bootstrap.js')<scripts.indexOf(startup));
   }

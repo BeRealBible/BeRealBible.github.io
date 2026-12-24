@@ -754,8 +754,14 @@
           // Never leave a persisted mark without its page flag. A failed
           // flag may read as "1" from RAM and still needs a retry.
           const flag=key+'~used',ready=storage.getItem(flag)==='1'&&!storage.isPending?.(flag);
-          if((ready||storage.setItem(flag,'1')!==false)&&storage.setItem(k,value?'1':'0')!==false){
-            session.get(key)?.delete(id);continue;
+          // A signed-in profile writes the whole record and can queue this
+          // mark with its volatile page flag. Guest RAM alone cannot do so.
+          if(ready||storage.setItem(flag,'1')!==false||storage.profileRetains?.(flag,'1')){
+            const bit=value?'1':'0',saved=storage.setItem(k,bit)!==false;
+            if(saved||storage.profileRetains?.(k,bit)){
+              if(!saved)durable=false;
+              session.get(key)?.delete(id);continue;
+            }
           }
         }catch{/* A plain Storage implementation throws instead of returning false. */}
         durable=false;
