@@ -35,8 +35,12 @@ function memory(){const m=new Map();return {get length(){return m.size;},key:i=>
   tab.setItem(legacy,JSON.stringify({session:mock,enabled:true}));
   auth=sessionVault(browserVault);assert.equal(auth.read().session,undefined,'do not restore a logged-out session in an older tab');
   const blocked={...local,setItem(){throw Error('Storage blocked');}};
+  tab.setItem(legacy,JSON.stringify({session:mock,enabled:true}));
+  auth=sessionVault({...browserVault,local:blocked});
+  assert.equal(auth.read()?.session,undefined,'quota cannot make a stale tab override the shared logout marker');
+  const empty={...memory(),setItem:blocked.setItem};
   tab.setItem(legacy,JSON.stringify({session:mock,enabled:false}));
-  auth=sessionVault({...browserVault,local:blocked});assert.equal(auth.shared,false);assert.deepEqual(auth.read().session,mock);
+  auth=sessionVault({...browserVault,local:empty});assert.equal(auth.shared,false);assert.deepEqual(auth.read().session,mock);
   auth.clear();assert.equal(tab.getItem(legacy),null,'restricted storage still allows explicit tab logout');
   const store=memory(),suffix=':physical-821d',position='paper-bible-position-v1'+suffix,
     ink='paper-bible-highlights-v1:GEN:9:1:1–3:1:6~mark~verse:1:2@0:x1'+suffix,

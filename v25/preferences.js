@@ -71,18 +71,42 @@
       const stamp=epoch,transport=io;
       const check=()=>{if(epoch!==stamp)throw Error('登录账号已切换。');};
       const current=()=>{const r=load();if(!r)throw Error('未能读取本机设置，请检查存储后重试。');return r;};
+      // An edit can be made AND acknowledged in another tab while our GET
+      // or PUT is in flight. An empty dirty map then is not our receipt.
+      function latest(sent,reply,patch){
+        check();
+        const next=current();
+        let stale=false,repair=false;
+        for(const k of Object.keys(fields)){
+          const value=next.data[k],field=meta(k);
+          if(next.dirty[k]||(!sent.dirty[k]&&sent.data[k]===value)||reply?.[field]===value)continue;
+          stale=true;
+          // A late PUT may have overwritten even the other tab's confirmed
+          // value on the server. Requeue only those fields we attempted.
+          if(value!==undefined&&patch&&Object.hasOwn(patch,field)&&patch[field]!==value){
+            next.dirty[k]=nonce();repair=true;
+          }
+        }
+        if(repair&&!save(next))throw Error('设置待重新确认，请在关闭前检查本机存储后重试。');
+        if(stale)throw Error('另一阅读页已更新设置，本次同步未确认，请重试。');
+        return next;
+      }
       const work=(async()=>{
-        let remote=await transport.read();check();
+        const initial=current();
+        let remote=await transport.read(),r=latest(initial,remote);
         while(true){
-          const r=current(),patch={};
+          const patch={};
           for(const k of Object.keys(fields)){
             if(r.dirty[k])patch[meta(k)]=r.data[k];
             // An older guest setting seeds only a missing cloud field. Never replace an existing account preference on login.
             else if(!allowed(k,remote[meta(k)])){const v=r.data[k]??guest(k);if(v!==undefined)patch[meta(k)]=v;}
           }
-          if(Object.keys(patch).length){remote=await transport.write(patch);check();
-            if(Object.entries(patch).some(([k,v])=>remote[k]!==v))throw Error('设置未得到云端确认。');}
-          const next=current(),before=JSON.stringify(next);
+          if(Object.keys(patch).length){
+            try{remote=await transport.write(patch);}
+            catch(error){latest(r,null,patch);throw error;}
+          }
+          const next=latest(r,remote,patch),before=JSON.stringify(next);
+          if(Object.entries(patch).some(([k,v])=>remote?.[k]!==v))throw Error('设置未得到云端确认。');
           for(const k of Object.keys(fields)){
             if(next.dirty[k]!==r.dirty[k])continue;
             if(allowed(k,remote[meta(k)])){next.data[k]=remote[meta(k)];delete next.dirty[k];}
@@ -94,6 +118,7 @@
             if(!saved)throw Error('未能保存本机设置，请检查存储后重试。');
           }
           if(!Object.keys(next.dirty).length)return true;
+          r=current();
         }
       })();
       flight=work;

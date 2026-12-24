@@ -110,18 +110,43 @@
     persist(scope,s);if(Object.keys(s.pending).length)pending();schedule(0);
   }
   const changed=()=>win.dispatchEvent(new win.Event('paper-memory-changed'));
+  // Without shared Web Locks another tab may already have committed a
+  // newer edit. Do not replace that receipt (including a deletion) with
+  // an older snapshot. A late write or lost reply needs a durable retry.
+  function latest(scope,sent,reply){
+    const s=state(scope);
+    let stale=false,repair=false;
+    for(const [k,value] of Object.entries(s.remote)){
+      const wrote=Object.hasOwn(sent.pending,k);
+      if(value===reply?.[k]||value===sent.remote[k]&&!wrote)continue;
+      if(Object.hasOwn(s.pending,k)){
+        // Normal in-flight edits are drained by exchange. If the pending
+        // value came back around to ours over a new receipt, keep it too.
+        if(value!==sent.remote[k]&&s.pending[k]===sent.pending[k])stale=true;
+        continue;
+      }
+      stale=true;
+      if(wrote&&sent.pending[k]!==value){s.pending[k]=value;repair=true;}
+    }
+    if(repair)persist(scope,s);
+    if(stale)throw Error('另一阅读页已更新背经卡片，本次同步未确认，请重试。');
+    return s;
+  }
   async function exchange(scope,epoch){
     const current=()=>epoch===generation&&owner()===scope;
     while(current()){
       const sent=state(scope);
-      const remote=await transport(scope,sent.pending,sent.seed);
+      let remote;
+      try{remote=await transport(scope,sent.pending,sent.seed);}
+      catch(error){if(current())latest(scope,sent,null);throw error;}
       if(!current())return false;
+      const s=latest(scope,sent,remote);
       checked(remote);
       // A truncated response, wrong edition or empty fallback is NOT deletion.
       for(const map of [sent.remote,sent.seed,sent.pending])
         for(const k of Object.keys(map))requireValid(Object.hasOwn(remote,k));
       for(const [k,v] of Object.entries(sent.pending))requireValid(remote[k]===v);
-      const s=state(scope),before=visible(s);
+      const before=visible(s);
       for(const [k,v] of Object.entries(sent.pending))if(s.pending[k]===v)delete s.pending[k];
       s.seed={};s.remote=remote;
       persist(scope,s);
