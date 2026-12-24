@@ -141,7 +141,7 @@
   }
   function createWindow({stage,scripture,id,role,home=stage.parentElement,dock,onExpand,onUse,onHide,onShelf,select,getZoom,nextSource,obstacles}){
     const doc=stage.ownerDocument,win=doc.defaultView;
-    let config=null,stream=null,lo=0,hi=0,activeRow=null,rows=[],manual=null,adjust=null,placed=null,foldedMark=null;
+    let config=null,stream=null,lo=0,hi=0,activeRow=null,rows=[],manual=null,adjust=null,placed=null,foldedMark=null,searchMark=null;
     let lastTop=0,lastChapter=null,collapsed=false,loadedAt=0,resumePick=null;
     let source=null,automatic=null,stopArrival;
     const interrupt=()=>stopArrival?.();
@@ -255,6 +255,7 @@
       }
       // Two verses can share a line. Reflow around the verse in the title,
       // not the trailing character of the one before it.
+      if(!readingPreview&&searchMark?.el.isConnected)return searchMark;
       const active=readingPreview&&rows.find(p=>p.row.id===activeRow?.id);
       const el=active?.el||firstVisible()?.el;
       return el?{el,offset:el.offsetTop-scroll.scrollTop}:null;
@@ -327,10 +328,11 @@
         const lead=editor.getBoundingClientRect().top-panel.getBoundingClientRect().top+scroll.scrollTop*z;
         top=Math.max(view.top,Math.min(top,view.visibleBottom-Math.max(112,lead+88)));
       }
-      const next={left,top,width,height,z};
+      const next={left,top,width,height,z,compact:Number(compact)};
       if(restore||!placed||Object.keys(next).some(k=>Math.abs(placed[k]-next[k])>=.02)){
         interrupt();
-        const mark=restore||(placed&&(placed.width!==width||placed.height!==height||placed.z!==z)?readingMark(readingPreview):null);
+        const resized=placed&&(placed.width!==width||placed.height!==height||placed.z!==z||placed.compact!==next.compact);
+        const mark=restore||(resized?readingMark(readingPreview):null);
         placed=next;
         // CSS zoom re-typesets the live text, unlike stretching a compositor
         // layer. Coordinates remain in screen pixels and are converted once.
@@ -342,7 +344,7 @@
         panel.style.setProperty('--slip-grip-outset',(1+22/z)+'px');
         panel.dataset.slipScale=String(z);
         if(mark?.el?.isConnected){
-          const offset=readingPreview?Math.max(mark.offset,8-mark.el.offsetHeight):mark.offset;
+          const offset=readingPreview||searchResult?Math.max(mark.offset,8-mark.el.offsetHeight):mark.offset;
           scroll.scrollTop=mark.el.offsetTop-offset;
         }
         else if(mark?.top!=null)scroll.scrollTop=mark.top;
@@ -555,7 +557,7 @@
       type?.hide();
       if(reason==='dismiss'&&config.guard?.(()=>close('confirmed-exit',restore)))return;
       win.V25DeskMotion?.stop(panel);
-      resumePick=null;foldedMark=null;collapsed=false;
+      resumePick=null;foldedMark=null;searchMark=null;collapsed=false;
       panel.removeAttribute('data-collapsed');
       interrupt();automatic=null;source=null;placed=null;
       releaseEditor();picking?.close();clearCopy();onHide?.();
@@ -633,8 +635,15 @@
       panel.dataset.chunkCount=String(scroll.childElementCount);
       if(config.picker)updateNotePicks();else picking?.render();
     }
-    function aim(row){
+    function aim(row,node){
       if(!row||!config)return;
+      // A media query can change line breaks before the first resize event.
+      // Remember the named verse while reading, never re-sample it from an
+      // intermediate layout. Each search window owns just its live element.
+      if(config.searchResult){
+        const el=node||rows.find(p=>p.row.id===row.id)?.el;
+        searchMark=el?{el,offset:el.offsetTop-scroll.scrollTop}:null;
+      }
       activeRow=row;bookTitle.textContent=row.short||row.name;refTitle.textContent=row.display;labelTitle();
       panel.dataset.chapter=String(row.ch);
       if(row.page!==null)panel.dataset.page=String(row.page);else delete panel.dataset.page;
@@ -651,7 +660,7 @@
       const y=scroll.scrollTop+Math.min(23,scroll.clientHeight*.12);
       // Multiple verses can share a line. Follow its first visible verse
       // rather than skipping to the last verse starting on the same line.
-      aim(firstVisible(y)?.row);
+      const first=firstVisible(y);aim(first?.row,first?.el);
     }
     function atEdge(direction,gap=2){
       return direction>0?scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=gap:scroll.scrollTop<=gap;

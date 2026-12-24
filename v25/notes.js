@@ -122,7 +122,14 @@
         item.times=next;notify(id,'cloud');
       }catch{/* Re-read on next sync; never replace an unsaved draft. */}
     }
-    return {KINDS,setKind,setTimes,get:id=>load().items.get(id),ids:()=>[...load().items.keys()],query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
+    function ids(options){
+      // Decide completeness on this scan. A second load could succeed after
+      // a transient read failure and silently legitimize a partial list.
+      const data=load();
+      if(options?.requireComplete&&data.incomplete)return null;
+      return [...data.items.keys()];
+    }
+    return {KINDS,setKind,setTimes,get:id=>load().items.get(id),ids,query(objects){const data=load();return (data.index??=createIndex([...data.items.values()])).query(objects);},
       write,readable:()=>!load().incomplete,isDurable:id=>!drafts.has(id),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
       invalidate(key){if(key==null||key.startsWith(prefix)){snapshot=null;notify();}}};

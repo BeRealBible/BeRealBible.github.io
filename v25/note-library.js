@@ -699,7 +699,9 @@
       if(!store)return {rows,login:true};
       // The inactive tab needs the same matching rules, not private snippets,
       // headings or a sorted second result list. Never report an unloaded 0.
-      const ids=store.ids(),state=store.searchState?.();
+      const ids=store.ids({requireComplete:true});
+      if(ids===null)return {rows,pending:false,unavailable:true,stop:store.listen(changed)};
+      const state=store.searchState?.();
       const pending=state==='pending',unavailable=store.local?!store.ready():state==='unavailable'&&!ids.length;
       let count=0;
       const parts=searchParts(value,parser),words=parts.map(part=>part.key);

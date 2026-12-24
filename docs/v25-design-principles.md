@@ -191,6 +191,8 @@
 - `node test-v25-directory-browser.cjs V25入口`：检查目录分类与搜索一致、简称对应真实合签、开笺随镜头平移而不改阅读记录，以及选章沿用全页／浮窗。
 - `node test-v25-directory-layout-browser.cjs [V25入口]`：验收电脑面板与入口的距离、自动聚焦和窗口缩窄，桌面、平板、常见手机竖屏和横屏均实铺 66 格、分类和简称不裁切、小后缀与本字的比例、键盘方向键和强制颜色下的组界；极短视口可滚到卷尾，开关目录不改阅读位置。
 - `node test-v25-directory-names-browser.cjs <网页树或安卓合并目录> <证据目录>`：检查 66 卷简称与全称、窄面板列数、书名偏好、合签和可选计数菜单。
+- 同一页搜索双窗跨窄宽断点时，按各自正在读的经节重排。回宽不应逐次向上或向下漂移；用 `platforms/test_search_desk.cjs` 增加 `1440 --resize=639` 和 640 边界对照。减少动效也不能让布局暂时停在旧位置。
+- 本机笔记即使已完成上一次云端读取，本次枚举受阻时也显示暂不能读取，笔记数不报 0、不展示局部命中。重试后才显示对应数字；复核 `platforms/test_note_search_read.cjs`。
 - 三端交叉：从项目根运行 `node platforms/test_search_desk.cjs <资源目录> <pc|touch|android> <E盘证据目录>` 和相同参数的 `platforms/test_slip_lifecycle.cjs`，核对并读、逐窗收放、切号与迟到回执。安卓使用三方合并后的资源，模拟不代替真机。
 - `node tools/check-v25-clarity.cjs 现有正式版URL 待发布URL或离线包 输出目录`：检查正文清晰度，并按大屏和窄屏分别验收经文窗。
 - `node test-v25-citation-links.cjs`、`node test-v25-study-qa.cjs` 和 `node test-v25-study-qa-browser.cjs V25入口`：检查全卷文字引用、问答坐标、同窗展开、章节选择、问答设置和主书／固定窗交互。
