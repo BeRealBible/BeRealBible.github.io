@@ -55,18 +55,22 @@
     // it rotate, in one sweep. The selected page is the parting plane.
     function flatModel(ms){
       const q=u(ms,T.openStart,T.flat),l=q*PI,c=Math.cos(l),s=Math.sin(l);
-      const dl=D*target.leftSheets/total,dr=D-dl,le=target.index.bands.left.width,re=target.index.bands.right.width;
+      const dl=D*target.leftSheets/total,le=target.index.bands.left.width,re=target.index.bands.right.width;
       // Before the crest we see the cut of this actual number of sheets.
       // Beyond the crest it settles to the real, fanned reading-edge width.
       // Do not add the two projections: that overshoots and recoils.
       const lw=q<=.5?dl*s:mix(dl,le,-c),rw=re*ease(clamp(q/.68));
-      const A={a:c,b:-.056*s,d:dl>0?-lw/dl:-s,e:0},B={a:1,b:0,d:dr>0?-rw/dr:0,e:0};
-      const pt=(m,x,z,y=0)=>[W+m.a*x+m.d*z,y+m.b*x+m.e*z];
+      // A rising edge can only tilt over its *projected* width. Transfer
+      // the rise to the cut as the paper turns edge-on. Past vertical the
+      // page, index and leather all lie on y = slope * (x - spine).
+      const slope=.056*s/Math.hypot(c,lw/W,.25),gauge=6*s;
+      const run=lw+Math.max(0,-c)*(W+7)+gauge;
+      const A={a:c,b:-slope*Math.abs(c)},edgeX=W+c*W,edgeY=A.b*W;
       const end=wide(target),r=cold||{x:pose.w/2-93,y:pose.h/2-135,w:186,h:270},z=r.w/(W+16);
       // Exactly the cold front face, including its seven-pixel case lip.
       const start={x:r.x-(W-8)*z,y:r.y+6*z,scale:z};
       const cam=cameraMix(start,end,ease(clamp((q-.20)/.80)),pose.w,pose.h);
-      return {ms,f:target,q,l,r:0,A,B,dl,dr,lw,rw,le,re,pt,cam,ratio:dl/D,whole:false,phase:'target'};
+      return {ms,q,l,A,edgeX,edgeY,lw,rw,le,re,slope,gauge,run,cam};
     }
     function model(ms){
       if(!isJump)return flatModel(ms);
@@ -282,20 +286,20 @@
           // Keep the inside face edge-on under the board rather than
           // waking a full sheet and its leather shadow at the crest.
           if(g.A.a>=0)return {transform:wall(0,0,W,0),opacity:1};
-          return {transform:wall(-g.A.a,-g.A.b,...g.pt(g.A,W,0)),opacity:1};
+          return {transform:wall(-g.A.a,-g.A.b,g.edgeX,g.edgeY),opacity:1};
         });
         live(left?'.v25-front-binding':'#reference-cover','binding-'+side,g=>{
           if(g.q===1)return on;
           // The opaque front already hides this board. Raster its leather
           // and shadow while closed, not on the first moving frame.
           if(!left)return {transform:wall((W+g.rw+7)/(W+g.re+7),0,0,0),opacity:1};
-          // Before the paper faces the reader it is covered by the leather
-          // above it. Its underside begins to show past the vertical.
-          // Hidden edges must still have the right transform: interpolating
-          // from "none" (a full-width board) ghosts its outline at the crest.
-          if(g.A.a>=0)return {transform:wall(0,0,W+g.le+7,0),opacity:1};
-          const outerX=W+Math.min(0,g.A.a)*(W+7)-g.lw,outerY=g.A.b*(W+7);
-          return {transform:wall((W-outerX)/(W+g.le+7),-outerY/(W+g.le+7),outerX+g.le+7,outerY),opacity:1};
+          // Even before the crest the exposed block needs a backing
+          // all the way to the spine, including its outer leather lip.
+          const ax=g.run/(W+g.le+7);
+          // When only the rim is visible a squeezed box-shadow would
+          // otherwise project above and below a nearly empty left block.
+          const backing=clamp((g.run-g.gauge)/12);
+          return {transform:wall(ax,g.slope*ax,W-g.run+g.le+7,-g.slope*g.run),opacity:backing};
         });
         // The real lower edge extends under the tabs, even with the
         // index hidden. Keep that sliver inside the closed board too.
@@ -320,17 +324,26 @@
         }
         live('.edge-index__leaf[data-side="left"]','native-index-left',g=>{
           if(!g.q)return off;if(g.q===1)return on;
-          const edge=W+g.A.a*W,ax=g.lw/g.le;
-          return {transform:wall(ax,0,edge,g.A.b*W),opacity:ax>.00001?1:0};
+          const ax=g.lw/g.le;
+          return {transform:wall(ax,g.slope*ax,g.edgeX,g.edgeY),opacity:ax>.00001?1:0};
         });
       }
       live('.gutter','gutter',g=>({opacity:u(g.q,.52,.95)}));
-      // The visible cut along the head and foot physically connects the cover
-      // to the parting plane while a thick block stands on its hinge.
-      for(const y of [0,H]){
-        const head=put(make(),'v25-fe-head',W,D);backWorld.append(head);
-        surface(head,g=>{const [x,yy]=g.pt(g.A,0,0,y);
-          return {transform:mat(g.A.a,g.A.b,-g.lw/D,0,x,yy),opacity:g.dl>0&&g.q>.001&&g.q<.999?1:0};});
+      // The native foot scales with the page. Extend its exposed cut
+      // under only the part of the index that still stands beyond it.
+      const depth=Number(book.querySelector('#left-paper-edges .bound-foot')?.dataset.bottomExtent);
+      if(depth>0){
+        const cut=put(make(),'v25-fe-head',D,W);
+        surface(cut,g=>{
+          const open=Math.max(0,-g.A.a),fold=Math.max(0,g.A.a);
+          const gap=g.lw-open*g.le;
+          // Overlap the native foot's rounded tip and one unit of seam.
+          const ax=Math.max(.00001,(gap+Math.min(gap,1+5*open))/D);
+          const x=g.edgeX-g.lw,y=H+g.edgeY-g.slope*g.lw;
+          // A positive area even at the crest: the underside shears into
+          // the narrow paper edge without flipping its normal.
+          return {transform:mat(ax,g.slope*ax,-fold,g.slope*fold+(depth+.5)/W,x,y-.5),opacity:gap>.001?1:0};
+        });
       }
       const shadow=put(make(),'v25-fe-contact',1,H);
       shadow.style.background='linear-gradient(to right,#3d3027,transparent)';
@@ -338,28 +351,26 @@
         const x=W+Math.max(0,g.A.a)*W,width=Math.min(46*Math.sin(g.l),2*W-x);
         return {transform:wall(width,0,x,0),opacity:.13*Math.sin(g.l)};
       });
-      // The front board has a real section: a sheet of leather/card is not
-      // invisible when its printed face turns edge-on. Project its three
-      // cut faces from the SAME outside corners as the cover art. This rim
-      // belongs at depth dl, behind the cut of the moving leaves, not around
-      // the moving page or around the stationary rear board.
-      const boardGauge=6,caseW=W+16,caseH=H+16;
+      // Trace the actual board, not a second rotating rectangle.
+      // Keep the same transform list on both sides of vertical so the
+      // compositor never decomposes a reflected, nearly singular matrix.
+      const caseW=W+16,caseH=H+16;
       for(const edge of ['fore','head','foot']){
         const upright=edge==='fore',rim=put(make(),'v25-fe-board-edge',upright?1:caseW,upright?caseH:1);
         rim.style.backgroundColor=edge==='head'?'#49382c':'#35261e';
         rim.dataset.caseEdge=edge;
         surface(rim,g=>{
-          // Thickness projects on the board normal (not the page fan).
-          // At contact it is zero: only the native bound book remains.
-          const thickness=boardGauge*Math.sin(g.l);
-          const [x,y]=g.pt(g.A,upright?W+8:-8,g.dl,edge==='foot'?H+10:-6);
-          return {transform:upright?wall(thickness,0,x-thickness,y):
-            mat(g.A.a,g.A.b,thickness,0,x-thickness,y),
-            opacity:thickness>.001?1:0};
+          const x=W-g.run,y=-g.slope*g.run-6;
+          // Before the crest the rising index occludes the head.
+          const covered=edge==='head'?2*g.slope*Math.max(0,g.A.a)*W:0;
+          const sx=g.run/caseW,lip=Math.max(0,g.gauge/2-covered);
+          const transform=upright?wall(g.gauge,g.slope*g.gauge,x,y):
+            wall(sx,g.slope*sx,x,y+(edge==='head'?0:caseH-lip))+' scaleY('+n(Math.max(.00001,lip))+')';
+          return {transform,opacity:lip>.0005?1:0};
         });
       }
       const front=raster(o.cover,0,1,W+16,H+16);front.dataset.foreedgeCover='';
-      surface(front,g=>projected(g.A,g.pt(g.A,-8,g.dl,-6),1));
+      surface(front,g=>projected(g.A,[W-g.lw-8*g.A.a,-6-g.slope*g.lw-8*g.A.b]));
     }
     // Keep one layout for the live SVG during opening. A saved close-up can
     // be 10x the desk scale. Don't make the moving halves allocate those
@@ -368,7 +379,8 @@
     const samples=new Set([0,T.pull,T.oldFlat,T.side,T.splitStart,T.splitEnd,T.openStart,T.flat,T.focus,T.end]);
     if(!isJump){
       const crest=(T.openStart+T.flat)/2;
-      for(const d of [-.02,0,.02])samples.add(crest+d);
+      // Hold the opaque cover until its width is below one paper unit.
+      for(const d of [-8,-.25,-.02,0,.02,8])samples.add(crest+d);
     }
     for(let x=32;x<T.end;x+=32)samples.add(x);
     // Retain exact states at every book/cover handoff. The small transition
@@ -443,7 +455,9 @@
       }
       const fk=thin(states.map(g=>({offset:g.ms/T.end,transform:cameraTransform(g.cam)})));
       if(world._feTrack)world._feTrack.effect.setKeyframes(fk);else world._feTrack=animation(world,fk,'world');
-      if(backWorld._feTrack)backWorld._feTrack.effect.setKeyframes(fk);else backWorld._feTrack=animation(backWorld,fk,'back-world');
+      if(backWorld.firstChild){
+        if(backWorld._feTrack)backWorld._feTrack.effect.setKeyframes(fk);else backWorld._feTrack=animation(backWorld,fk,'back-world');
+      }
       if(isJump||!rebuilding)for(const node of liveNodes){
         // The tiny cut sprites have the very same clock as the heavy book
         // and share geometry samples. Only the carrier's motion is animated.
