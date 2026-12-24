@@ -448,7 +448,19 @@
   function create({stage,papers,getPage,commands,storage,feedback=()=>{},storageWarning=feedback,crossPage=false,onFloat,onBegin,onMarksChange,scripture,memory,onStudy,hasStudy,onWriteNote}){
     const doc=stage.ownerDocument,win=doc.defaultView,cache=new WeakMap(),session=new Map(),painted=new Map(),focusMarks=new Set();
     const inkNodes={focus:new Set(),selected:new Set()};
-    let detachBar=null;
+    let detachBar=null,flow=null;
+    const surface=()=>flow?.host||stage;
+    const focusSurface=()=>surface().focus({preventScroll:true});
+    // Both views share one selection, one toolbar and one set of mark IDs.
+    // A detached view must not own clipboard events or unfinished actions.
+    function attachFlow(view){
+      reset();flow?.host.removeEventListener('copy',keyboardCopy);flow=view;
+      view.host.addEventListener('copy',keyboardCopy);
+      return ()=>{
+        if(flow!==view)return;
+        reset();view.host.removeEventListener('copy',keyboardCopy);flow=null;
+      };
+    }
     let active=null,bar=null,searchForm=null,focus=null,serial=0,observer=null,refreshFrame=null,suspended=false;
     const recordKey=(page,index,book)=>['paper-bible-highlights-v1',book?.code||page.frontmatter||'cover',index,page.start||'',page.end||''].join(':');
     // The old format is a page-wide array. Keep it as a read-only baseline;
@@ -563,14 +575,19 @@
           else boxes.push({x:r.x,y:r.y,width:r.width,height:r.height,line,row,rowCenter,rowHeight});
         }
       }
-      if(mode!=='focus')for(const b of verse?verseBands(boxes):mergeRects(boxes)){
-        const bounds={
-          x:b.x-.7,y:b.y-.18*b.height,width:b.width+1.4,height:1.36*b.height,rx:1.3
-        };
-        // Selection boxes are only for toolbar measurement, not visible ink.
-        geometry.appendChild(setGeometry(doc.createElementNS(SVG,'rect'),bounds));
+      // Keep optional art beneath the letters, separate from the invisible
+      // toolbar geometry and the durable marker.
+      const effect=doc.documentElement?.dataset?.bookInk;
+      const decorate=body&&mode!=='saved'&&(effect==='line'||effect==='wash'&&!pageMarks(entry.key).has(unit.id));
+      if(mode!=='focus'||decorate)for(const b of verse?verseBands(boxes):mergeRects(boxes)){
+        const bounds=bandBounds(b);
+        if(mode!=='focus')geometry.appendChild(setGeometry(doc.createElementNS(SVG,'rect'),bounds));
+        if(decorate){
+          const accent=effect==='line'?{x:b.x,y:b.y+1.077*b.height,width:b.width,height:.06*b.height,rx:.025*b.height}:bounds;
+          g.appendChild(setGeometry(doc.createElementNS(SVG,'rect'),{...accent,'data-ink-art':effect}));
+        }
       }
-      if(mode==='saved')svg.insertBefore(g,entry.nodes[0]);else svg.appendChild(g);
+      if(mode==='saved'||decorate)svg.insertBefore(g,entry.nodes[0]);else svg.appendChild(g);
       return g;
     }
     const markKey=(index,id)=>index+'|'+id;
@@ -579,13 +596,15 @@
       inkNodes[mode].clear();
     }
     function clearPaint(){for(const mark of painted.values())mark.remove();painted.clear();clearEmphasis('selected');}
-    const location=(page,u)=>({page,ref:verseOf(u)?u.group.slice(6):null});
+    const location=(page,u)=>u.row?{page,code:u.row.code,ref:u.row.ref}:{page,ref:verseOf(u)?u.group.slice(6):null};
     function verseKey(index,unit){
+      if(unit.row)return unit.row.chapter?'':unit.row.id;
       const loc=location(index,unit);
       return loc.ref?scripture.resolve(loc).map(r=>r.id).join('+'):'';
     }
     function paintSelection(){
       clearPaint();
+      if(flow){flow.paint(active,focus);return;}
       if(!active?.count)return;
       papers.forEach((paper,side)=>{
         const svg=paper.querySelector('svg'),{index}=getPage(side);
@@ -618,7 +637,7 @@
         for(const kind of ['saved','focus','selected'])for(const g of svg.querySelectorAll('.paper-ink-mark--'+kind))g.remove();
         for(const el of svg.querySelectorAll('text['+EMPHASIS+']'))el.removeAttribute(EMPHASIS);
         const {page,index,books}=getPage(side),key=recordKey(page,index,books[page.b]),saved=pageMarks(key);
-        const focused=focus&&(focus.ref||focus.key===key);
+        const focused=!flow&&focus&&(focus.ref||focus.key===key);
         if(!saved.possible&&!focused)return;
         const entry=model(side,svg);if(!entry)return;
         if(saved.possible)for(const unit of entry.units)if(saved.has(unit.id))draw({entry,unit},'saved');
@@ -632,11 +651,15 @@
       clearEmphasis('focus');
     }
     function clearFocus(){clearFocusPaint();focus=null;}
-    function isCurrent(t){return t&&getPage(t.entry.side).index===t.entry.index&&papers[t.entry.side].querySelector('svg')===t.entry.svg;}
+    function isCurrent(t){
+      if(t?.unit.row)return !!flow?.host.contains(t.node);
+      return !flow&&t&&getPage(t.entry.side).index===t.entry.index&&papers[t.entry.side].querySelector('svg')===t.entry.svg;
+    }
     function reset({keepFocus=false}={}){
       serial++;if(!keepFocus)clearFocus();if(refreshFrame!==null)win.cancelAnimationFrame(refreshFrame);refreshFrame=null;observer?.disconnect();observer=null;
       clearPaint();active=null;suspended=false;
-      detachBar?.();detachBar=null;searchForm?.dispose?.();bar?.remove();bar=null;searchForm=null;delete stage.dataset.textSelection;
+      detachBar?.();detachBar=null;searchForm?.dispose?.();bar?.remove();bar=null;searchForm=null;delete surface().dataset.textSelection;
+      flow?.paint(null,focus);
     }
     function suspend(){
       if(searchForm){reset({keepFocus:true});return;}
@@ -645,25 +668,30 @@
     }
     function anchorBar(){
       if(!bar||!active||suspended)return;
-      const {side,index,point,svg:old}=active.anchor,r=stage.getBoundingClientRect(),svg=papers[side].querySelector('svg');
-      const sheet=svg?.getBoundingClientRect(),scale=sheet?.width/480;
-      if(!crossPage&&(getPage(side).index!==index||svg!==old)){reset();return;}
+      const {side,index,point,svg:old}=active.anchor,r=surface().getBoundingClientRect(),svg=flow?null:papers[side].querySelector('svg');
+      const sheet=flow?r:svg?.getBoundingClientRect(),scale=flow?1:sheet?.width/480;
+      if(!flow&&!crossPage&&(getPage(side).index!==index||svg!==old)){reset();return;}
       if(!scale||!r.width||!r.height)return;
       const px=sheet.left-r.left+point.x*scale,py=sheet.top-r.top+point.y*scale;
-      const compact=crossPage&&!searchForm&&(r.width<560||win.matchMedia?.('(pointer: coarse)')?.matches);
+      // A reflowed page has no paper zoom to scale controls with the book.
+      const compact=crossPage&&!searchForm&&(!!flow||r.width<560||win.matchMedia?.('(pointer: coarse)')?.matches);
       if(compact)bar.dataset.compact='';else delete bar.dataset.compact;
-      const inlinePad=6;
+      const inlinePad=6,clear=flow?.safe?.getBoundingClientRect()||r,minY=inlinePad+Math.max(0,clear.top-r.top);
       const availableWidth=r.width-2*inlinePad;
       // A clipped word can share its underlying SVG node with other words;
       // don't let that full node participate in toolbar positioning.
-      const visible=[...painted].map(([key,m])=>({key,box:(m.firstElementChild||m).getBoundingClientRect()})).filter(({box:b})=>
-        b.width&&b.height&&Number.isFinite(b.right)&&b.right>r.left&&b.left<r.right&&b.bottom>r.top&&b.top<r.bottom);
+      const picks=flow?flow.rects(searchForm&&active.anchor.key):
+        [...painted].map(([key,m])=>({key,box:(m.firstElementChild||m).getBoundingClientRect()}));
+      const visible=picks.filter(({box:b})=>
+        b.width&&b.height&&Number.isFinite(b.right)&&b.right>r.left&&b.left<r.right&&b.bottom>clear.top&&b.top<clear.bottom);
       // Keep cross-page actions available even when none of the picked ink
       // is on screen. As soon as selected ink returns, use that as the anchor.
       if(crossPage&&!searchForm&&!visible.length){
         active.selectionBox=null;
         bar.dataset.docked='';bar.style.maxWidth=Math.max(1,availableWidth)+'px';
-        bar.style.setProperty('--ink-hit-pad','0px');bar.style.left='50%';bar.style.top='6px';bar.style.transform='translateX(-50%)';return;
+        bar.style.setProperty('--ink-hit-pad','0px');bar.style.left='50%';
+        bar.style.top=flow?'calc('+inlinePad+'px + var(--flow-clear-top,0px))':minY+'px';
+        bar.style.transform='translateX(-50%)';return;
       }
       delete bar.dataset.docked;
       const displayScale=searchForm||compact?1:scale;
@@ -671,7 +699,7 @@
       bar.style.setProperty('--ink-hit-pad',compact?'0px':Math.max(0,(40/scale-28)/2)+'px');
       const bounds=bar.getBoundingClientRect(),pad=6,gap=14*displayScale;
       const within=(v,a,b)=>Math.max(a,Math.min(v,Math.max(a,b)));
-      const atAnchor=getPage(side).index===index&&px>=0&&px<=r.width&&py>=0&&py<=r.height;
+      const atAnchor=(flow?visible.some(m=>m.key===active.anchor.key):getPage(side).index===index)&&px>=0&&px<=r.width&&py>=clear.top-r.top&&py<=clear.bottom-r.top;
       let rects=visible.map(({box})=>box);
       if(compact&&rects.length){
         // Widely separated picks should not send the toolbar to the edge of
@@ -688,16 +716,25 @@
       const right=rects.length?Math.max(...rects.map(b=>b.right-r.left)):px;
       const anchorX=rects.length?within(atAnchor?px:(left+right)/2,Math.max(0,left),Math.min(r.width,right)):px;
       const centered=within(anchorX-bounds.width*.5,inlinePad,r.width-bounds.width-inlinePad);
-      const upper=top-gap-bounds.height,lower=bottom+gap,maxY=r.height-bounds.height-pad;
-      let x=centered,y=upper>=pad?upper:lower;
+      const upper=top-gap-bounds.height,lower=bottom+gap,maxY=clear.bottom-r.top-bounds.height-pad;
+      let x=centered,y=upper>=minY?upper:lower;
+      if(flow&&y===upper){
+        const links=visible.find(m=>m.box===rects[0])?.parallel;
+        if(links&&links.getBoundingClientRect().bottom>r.top+upper){
+          const heading=links.previousElementSibling;
+          const above=(heading?.matches('.ft-title')?heading:links).getBoundingClientRect().top-r.top-bounds.height-6;
+          if(lower<=maxY)y=lower;
+          else if(above>=minY)y=above;
+        }
+      }
       // In the whole-book view, prefer the desk over covering more body text.
       if(compact&&lower<=maxY&&lower>=sheet.bottom-r.top&&upper+bounds.height>sheet.top-r.top)y=lower;
-      if(upper<pad&&lower>maxY){
+      if(upper<minY&&lower>maxY){
         if(right+gap+bounds.width<=r.width-inlinePad){x=right+gap;y=py-bounds.height*.5;}
         else if(left-gap-bounds.width>=inlinePad){x=left-gap-bounds.width;y=py-bounds.height*.5;}
-        else y=top>r.height-bottom?pad:maxY;
+        else y=top-(clear.top-r.top)>clear.bottom-r.top-bottom?minY:maxY;
       }
-      bar.style.left=x+'px';bar.style.top=within(y,pad,maxY)+'px';
+      bar.style.left=x+'px';bar.style.top=within(y,Math.min(minY,Math.max(pad,maxY)),maxY)+'px';
     }
     function schedule(){if(active&&refreshFrame===null)refreshFrame=win.requestAnimationFrame(()=>{refreshFrame=null;anchorBar();});}
     const print=scripture&&win.V25OriginalData,printedUnits=new Map();
@@ -738,19 +775,45 @@
       }
       return hits.length?hits:[fallbackTarget(row)];
     }
+    // Ordinary text is available without the page images. Probe only a page
+    // with existing marks or an explicit pen action. targetsFor also reads
+    // the first blank neighbour beyond each end of a split verse.
+    const delivery=win.V25PaperDelivery,loadingInk=new Map();
+    function inkPages(rows){
+      const ids=new Set();
+      for(const row of rows)if(Number.isInteger(row.page)){
+        const group=delivery.pagesFor(row.page&~1);
+        group.forEach(n=>ids.add(n));ids.add(Math.min(...group)-1);ids.add(Math.max(...group)+1);
+      }
+      return [...ids];
+    }
+    function inkReady(row){
+      if(!delivery||!flow)return true;
+      const pages=inkPages([row]);
+      if(delivery.ready(pages))return true;
+      const key=pages.join(','),view=flow;
+      if(loadingInk.get(key)!==view){
+        loadingInk.set(key,view);
+        const done=()=>{if(loadingInk.get(key)===view)loadingInk.delete(key);};
+        delivery.ensure(pages).then(()=>{
+          done();if(flow!==view)return;
+          onMarksChange?.();if(active)syncPen();
+        },done); // An explicit pen action retries and reports load failures.
+      }
+      return false;
+    }
     function verseMarksReader(){
       const memo=new Map();
       const marks=key=>{if(!memo.has(key))memo.set(key,pageMarks(key));return memo.get(key);};
       return row=>{
+        const fallback=fallbackTarget(row);
+        if(marks(fallback.key).has(fallback.id))return true;
         // Most pages have no marks; avoid reconstructing their print units
         // simply because a floating chapter is scrolled into view.
         const possible=Number.isInteger(row.page)&&[-1,0,1].some(offset=>{
           const p=printedPage(row.page+offset,row.code);return p&&marks(p.key).possible;
         });
-        if(!possible){
-          const f=fallbackTarget(row);return marks(f.key).has(f.id);
-        }
-        return targetsFor(row).every(({key,id})=>marks(key).has(id));
+        return possible&&inkReady(row)&&targetsFor(row).every(({key,id})=>marks(key).has(id));
       };
     }
     function writeMarks(entries,value,receipt){
@@ -881,11 +944,21 @@
           return {remove:true,durable:written&&found.every(({key,id})=>ink.get(unitKey(key,id))==='0')};
         }catch{return {remove:true,durable:false};}
       },
-      toggle(rows){
+      toggle(rows,remove=rows.every(verseMarksReader()),receipt){
         if(!rows.length)return null;
-        const remove=rows.every(verseMarksReader()),entries=new Map();
-        for(const row of rows)for(const item of targetsFor(row))entries.set(item.key+'|'+item.id,item);
-        const durable=writeMarks(entries.values(),!remove);changedMarks();
+        // Respect the visible pen intent, even if the other view or a sync
+        // has changed a mark while its print units were loading.
+        const entries=new Map(),pages=new Map();
+        for(const row of rows){
+          const targets=targetsFor(row);
+          if(remove)targets.push(fallbackTarget(row));
+          for(const item of targets){
+            const {key,id}=item,k=unitKey(key,id);
+            if(!pages.has(key))pages.set(key,pageMarks(key));
+            if(pages.get(key).has(id)===remove||session.get(key)?.has(id)||storage?.isPending?.(k))entries.set(k,item);
+          }
+        }
+        const durable=writeMarks(entries.values(),!remove,receipt);changedMarks();
         return {remove,durable};
       }
     };
@@ -906,12 +979,33 @@
       }
       return [...result.values()];
     }
-    function allSaved(){return !!active.count&&!active.chapters.size&&(active.highlights??=highlightEntries()).every(({key,id})=>pageMarks(key).has(id));}
-    function highlight(){
-      if(!active?.count||active.chapters.size)return;
-      const remove=allSaved();
-      const receipt={},durable=writeMarks(active.highlights,!remove,receipt);
-      reset();changedMarks();
+    const selectedInk=()=>active.highlights??=inkSelection(pickedLocations(),[...active.chapters.values()]);
+    function allSaved(){
+      if(!active.count)return false;
+      if(flow)return !!selectedInk().length&&selectedInk().every(verseMarksReader());
+      return !active.chapters.size&&(active.highlights??=highlightEntries()).every(({key,id})=>pageMarks(key).has(id));
+    }
+    let penJob=0;
+    async function highlight(){
+      if(!active?.count||active.chapters.size&&!flow)return;
+      const receipt={},remove=flow?bar.querySelector('[data-highlight]').getAttribute('aria-pressed')==='true':allSaved();
+      let durable;
+      if(flow){
+        const rows=selectedInk(),ids=delivery&&inkPages(rows);
+        if(!rows.length)return;
+        if(delivery&&!delivery.ready(ids)){
+          const ticket=++penJob,version=serial;
+          const live=()=>ticket===penJob&&version===serial&&!!active;
+          try{await delivery.ensure(ids);}
+          catch{if(live())storageWarning('书页未能载入，请再试一次');return;}
+          if(!live())return;
+        }
+        durable=verseHighlights.toggle(rows,remove,receipt).durable;
+        reset();
+      }else{
+        durable=writeMarks(active.highlights,!remove,receipt);
+        reset();changedMarks();
+      }
       const message=remove?'已取消高亮':'已高亮';
       if(durable)feedback(message);
       else storageWarning(message+(receipt.saved?'（部分仅本次阅读有效）':'（仅本次阅读）'));
@@ -920,6 +1014,7 @@
       serial++;
       const {index,side,key,bookName,page,units,svg}=t.entry,id=t.unit.id,k=markKey(index,id);
       if(t.chapter){
+        active.highlights=null;
         if(active.chapters.delete(id))active.count--;
         else{active.chapters.set(id,t.chapter);active.count++;}
         active.anchor={index,side,key:k,point:t.point};
@@ -959,6 +1054,7 @@
         bar.setAttribute('aria-label',size?'经文选区，已选 '+size+' 项':'经文选区');
       }
       const pen=bar.querySelector('[data-highlight]'),marked=allSaved();
+      if(flow)pen.disabled=!size||!selectedInk().length;
       pen.setAttribute('aria-pressed',String(marked));actionLabel(pen,marked?'取消高亮':'高亮');
     }
     // Clipboard event for Ctrl/Cmd+C on the focused paper reader. Inputs
@@ -989,7 +1085,7 @@
     }
     function closeSearch(){
       if(!searchForm)return;
-      if(crossPage){reset();stage.focus({preventScroll:true});return;}
+      if(crossPage){reset();focusSurface();return;}
       searchForm.dispose?.();searchForm.remove();searchForm=null;delete bar.dataset.searchOpen;
       const search=bar.querySelector('[data-search]');
       search.setAttribute('aria-expanded','false');anchorBar();search.focus({preventScroll:true});
@@ -1000,26 +1096,26 @@
       if(!quote.trim())return;
       const {form,field}=makeSearchForm(doc,win,quote,{valid:form=>searchForm===form&&!!active,cancel:closeSearch,resize:anchorBar});
       searchForm=form;bar.dataset.searchOpen='true';
-      if(crossPage){serial++;active.faces.clear();active.refs.clear();active.count=0;clearPaint();delete stage.dataset.textSelection;}
+      if(crossPage){serial++;active.faces.clear();active.refs.clear();active.count=0;clearPaint();delete surface().dataset.textSelection;flow?.paint(null,focus);}
       bar.querySelector('[data-search]').setAttribute('aria-expanded','true');
       bar.appendChild(form);anchorBar();field.focus({preventScroll:true});
     }
     const pickedLocations=()=>[...active.faces.values()].flatMap(face=>[...face.selected.values()].map(unit=>location(face.index,unit)));
     function floatSelection(){if(active?.count&&!active.chapters.size&&onFloat(pickedLocations()))reset();}
     function studySelection(){
-      if(active?.count&&onStudy(pickedLocations(),[...active.chapters.values()],stage))reset();
+      if(active?.count&&onStudy(pickedLocations(),[...active.chapters.values()],surface()))reset();
     }
     function noteSelection(){
-      if(active?.count&&onWriteNote(pickedLocations(),[...active.chapters.values()],stage))reset();
+      if(active?.count&&onWriteNote(pickedLocations(),[...active.chapters.values()],surface()))reset();
     }
     function initBar(){
       bar=makeToolbar(doc,{copy,search:openSearch,highlight,
         memorize:memory&&(()=>{if(active&&!active.chapters.size&&memory.add(pickedLocations(),feedback))reset();}),
         float:onFloat&&floatSelection,note:onWriteNote&&noteSelection,study:onStudy&&studySelection,
-        exit:()=>{reset();stage.focus({preventScroll:true});}},crossPage?'经文选区':'本页选文');
-      stage.appendChild(bar);
+        exit:()=>{reset();focusSurface();}},crossPage?'经文选区':'本页选文');
+      surface().appendChild(bar);
       detachBar=win.V25OverlayBack?.register(bar,{layer:50,
-        dismiss:()=>{if(searchForm)closeSearch();else{reset();stage.focus({preventScroll:true});}}});
+        dismiss:()=>{if(searchForm)closeSearch();else{reset();focusSurface();}}});
       if(crossPage){
         // A compatibility click from a verse must not activate tools that
         // appeared under the finger. Require a real press on that button.
@@ -1037,9 +1133,9 @@
       }
       bar.addEventListener('keydown',e=>{
         if(searchForm)e.stopPropagation(); // Editing keys must not turn/zoom the book.
-        if(e.key==='Escape'){e.stopPropagation();e.preventDefault();if(searchForm)closeSearch();else{reset();stage.focus({preventScroll:true});}}
+        if(e.key==='Escape'){e.stopPropagation();e.preventDefault();if(searchForm)closeSearch();else{reset();focusSurface();}}
       });
-      if(win.MutationObserver){observer=new win.MutationObserver(schedule);observer.observe(stage,{attributes:true,attributeFilter:['data-scale','data-x','data-y']});}
+      if(!flow&&win.MutationObserver){observer=new win.MutationObserver(schedule);observer.observe(stage,{attributes:true,attributeFilter:['data-scale','data-x','data-y']});}
     }
     function sameFace(t){if(crossPage||t.entry.svg===active.anchor.svg)return true;feedback('只能选择同一页的文字；请先复制或退出');return false;}
     function tap(t){
@@ -1049,6 +1145,7 @@
       clearFocus();
       const ref=scripture&&crossPage&&!t.chapter?verseKey(t.entry.index,t.unit):'';
       focus={key:t.entry.key,unitId:t.unit.id,ref};
+      if(flow){flow.paint(null,focus);return true;}
       if(!ref)focusMarks.add(draw(t,'focus'));
       else papers.forEach((paper,side)=>{
         const svg=paper.querySelector('svg'),entry=svg&&model(side,svg);
@@ -1065,7 +1162,7 @@
         const already=t.chapter?active.chapters.has(ref):ref?active.refs.has(ref):active.faces.get(t.entry.index)?.selected.has(t.unit.id);
         if(!searchForm&&sameFace(t)&&!already)toggle(t);return true;
       }
-      onBegin?.();clearFocus();active={faces:new Map(),refs:new Map(),chapters:new Map(),count:0,anchor:null};stage.dataset.textSelection='active';initBar();toggle(t);stage.focus({preventScroll:true});return true;
+      onBegin?.();clearFocus();active={faces:new Map(),refs:new Map(),chapters:new Map(),count:0,anchor:null};surface().dataset.textSelection='active';initBar();toggle(t);focusSurface();return true;
     }
     stage.addEventListener('contextmenu',e=>{
       if(e.target?.closest?.('.paper-selection-tools'))return;
@@ -1086,7 +1183,18 @@
     win.addEventListener?.('storage',changed);
     const accountChanged=e=>changed(e.detail||{});
     win.addEventListener?.('paper-account-data',accountChanged);
-    return {selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){reset();stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);}};
+    // A failed write belongs to the old reader, never to a new identity.
+    const changeScope=()=>{session.clear();reset();};
+    win.addEventListener?.('paper-note-scope-changed',changeScope);
+    win.addEventListener?.('v25-ink-change',refresh);
+    return {selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,attachFlow,reanchor:schedule,
+      repaintFlow(){if(flow){flow.paint(active,focus);schedule();}},
+      isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){
+        reset();flow?.host.removeEventListener('copy',keyboardCopy);flow=null;
+        stage.removeEventListener?.('copy',keyboardCopy);if(syncFrame!==null)win.cancelAnimationFrame(syncFrame);
+        win.removeEventListener?.('storage',changed);win.removeEventListener?.('paper-account-data',accountChanged);
+        win.removeEventListener?.('paper-note-scope-changed',changeScope);win.removeEventListener?.('v25-ink-change',refresh);
+      }};
   }
   return {create,indexFace,copyText,formatQuote,clipboardQuote,physicalClipboardQuote,pagesClipboardQuote,clipboardText,buildSearchURL,searchWindowFeatures,makeToolbar,makeSearchForm,makeEnginePicker,writeText,fallbackCopy,actionLabel,setStudyAvailable,mergeRects,verseBands,physicalRows,savedBands,FLOAT_ICON};
 });

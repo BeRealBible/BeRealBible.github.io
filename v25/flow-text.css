@@ -1,0 +1,65 @@
+/* One continuous column. Keep both scroll gestures and ink local to it. */
+/* The global reduced-motion rule sets a nonzero duration on every node.
+   A transition of even one frame makes the anchor see the old text metrics. */
+.ft-scroll,.ft-scroll *{transition-property:none}
+:root{--v25-flow-text:1}
+.ft-scroll{
+  overflow-anchor:none;
+  width:100%;height:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;touch-action:pan-y;scroll-behavior:auto;
+  color:var(--read-ink,#33271f);background:var(--read-bg,#fffbf2);
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;text-align:start;
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.ft-scroll .ft-content{
+  box-sizing:border-box;max-width:37em;margin:0 auto;
+  padding-left:max(min(20%,var(--ft-pad)),env(safe-area-inset-left,0px));
+  padding-right:max(min(20%,var(--ft-pad)),env(safe-area-inset-right,0px));
+  line-break:strict;overflow-wrap:anywhere;
+}
+.ft-scroll .ft-chapter{
+  display:flow-root;position:relative;padding-block:1.35em 1.55em;
+  border-bottom:1px solid var(--read-line,#8a603b42);
+}
+.ft-scroll .ft-heading{
+  margin:0 auto 1.1em;text-align:center;font:600 1.14em/1.45 var(--ui,sans-serif);
+  color:var(--read-accent,#8d3e27);letter-spacing:.04em;cursor:pointer;
+}
+.ft-scroll .ft-title{
+  margin:1.25em 0 .35em;color:inherit;letter-spacing:.025em;
+  font:600 .98em/1.5 var(--ui,sans-serif);text-wrap:pretty;
+}
+.ft-scroll .ft-heading+.ft-title,.ft-scroll .ft-title+.ft-title{margin-top:.32em}
+.ft-scroll .ft-parallels,.ft-scroll .ft-rubric{
+  margin:0 0 .65em;font-size:.84em;line-height:1.65;color:var(--read-muted,#795e47);
+}
+/* Keep a trailing parenthesis with its citation at large text sizes. */
+.ft-scroll .ft-parallels{container-type:inline-size;text-wrap:balance}
+.ft-scroll .ft-ref-run{display:inline-block;white-space:nowrap;vertical-align:top}
+.ft-scroll .ft-ref-run:first-child::before{content:'（';margin-left:-.45em}
+.ft-scroll .ft-ref-run:last-child::after{content:'）'}
+.ft-scroll .ft-paragraph{
+  margin:0;padding:0;text-indent:0;text-align:justify;text-justify:inter-character;
+}
+.ft-scroll .ft-paragraph+.ft-paragraph,.ft-scroll[data-verses] .ft-verse+.ft-verse{margin-block-start:var(--ft-gap)}
+/* The number travels with the first word; the rest of the verse wraps.
+   Do not insert any invisible character into the selectable edition. */
+.ft-scroll .ft-verse{white-space:nowrap}
+.ft-scroll .ft-text{white-space:normal}
+.ft-scroll[data-verses] .ft-verse{display:block}
+.ft-scroll :is(.ft-number,.ft-ref){
+  appearance:none;border:0;border-radius:0;background:none;box-shadow:none;
+  cursor:pointer;margin:0;padding:0;font:inherit;letter-spacing:normal;
+  white-space:nowrap;word-break:keep-all;color:var(--read-accent,#8d3e27);
+}
+.ft-scroll .ft-ref{max-width:calc(100cqi - 1.7em);white-space:normal;overflow-wrap:anywhere;vertical-align:top;text-decoration:underline dotted;text-underline-offset:.19em}
+.ft-scroll .ft-number{
+  font:500 .66em/1.15 var(--ui,sans-serif);vertical-align:.53em;
+  margin-right:.28em;font-variant-numeric:tabular-nums;
+}
+.ft-scroll .ft-verse:not(:first-child) .ft-number{margin-left:.3em}
+.ft-scroll[data-verses] .ft-verse .ft-number{margin-left:0}
+.ft-scroll .ft-number sup{font-size:inherit;vertical-align:baseline}
+.ft-scroll :is(.ft-number,.ft-heading,.ft-ref):focus-visible{outline:2px solid var(--read-accent,#8d3e27);outline-offset:2px}
+.ft-scroll:focus-visible{outline:1px solid var(--read-line,#8a603b42);outline-offset:-1px}

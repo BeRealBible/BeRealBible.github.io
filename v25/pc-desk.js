@@ -313,6 +313,12 @@
       initial:()=>slots[active],
       update(row){
         if(!row)return;
+        // An explicit history choice in the flowing view can select an
+        // existing paper seat. Do not clone its identity into a second seat.
+        if(row.id&&document.documentElement.dataset.readingMode==='flow'){
+          const seat=slots.findIndex(s=>s?.id===row.id);
+          if(seat>=0)active=seat;
+        }
         slots[active]=row;changed();
       },
       hit(target){

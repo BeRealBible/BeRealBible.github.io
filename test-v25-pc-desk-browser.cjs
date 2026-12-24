@@ -96,7 +96,9 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
     await chrome();await p.getByRole('button',{name:'目录与搜索'}).click();
     await shot('desk-directory');await $('#vf-input').fill('罗8:1');
     await $('#vf-context [data-current]').first().click();
-    await $('#v25-scripture-preview').getByRole('button',{name:/在主书/}).first().click();
+    // A finder result has its own window; the citation preview is independent.
+    const result=$('.compare-slip[data-kind=search]:not([hidden],[data-collapsed])');
+    await result.getByRole('button',{name:/在主书/}).click();
     await current('ROM');
     assert.deepEqual(await layout(),['r1','r2','r3','r4','r5']);
     assert.equal((await records()).items.find(e=>e.id==='r4').bookCode,'ROM');

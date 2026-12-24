@@ -88,6 +88,8 @@
       };
       document.fonts?.ready.then(refreshFonts);
       document.fonts?.addEventListener?.('loadingdone',refreshFonts);
+      root.addEventListener?.('v25-theme-change',refreshFonts);
+      root.addEventListener?.('v25-print-change',refreshFonts);
     }
     initGL(gl){
       const program=gl.createProgram();gl.attachShader(program,shader(gl,gl.VERTEX_SHADER,VS));gl.attachShader(program,shader(gl,gl.FRAGMENT_SHADER,FS));gl.linkProgram(program);
@@ -298,6 +300,8 @@
     if(!gl)fallback();
     if(!gl&&!ctx)return null;
     const invalidate=()=>{cache.clear();cachePixels=0;};doc.fonts?.addEventListener?.('loadingdone',invalidate);
+    root.addEventListener?.('v25-theme-change',invalidate);
+    root.addEventListener?.('v25-print-change',invalidate);
     function texture(index,r,tile){
       const key=[index,r,tile.x,tile.y,tile.w,tile.h].join(':');if(cache.has(key)){const c=cache.get(key);cache.delete(key);cache.set(key,c);return c;}
       const w=Math.round(tile.w*r),h=Math.round(tile.h*r);
@@ -381,7 +385,10 @@
   function bandInk(host,painter){
     const doc=host.ownerDocument,cache=new Map(),mem=Number(root.navigator?.deviceMemory)||4;
     const budget=mem<=2?3400000:mem<=4?5200000:7200000;let cached=0;
-    doc.fonts?.addEventListener?.('loadingdone',()=>{cache.clear();cached=0;});
+    const invalidate=()=>{cache.clear();cached=0;};
+    doc.fonts?.addEventListener?.('loadingdone',invalidate);
+    root.addEventListener?.('v25-theme-change',invalidate);
+    root.addEventListener?.('v25-print-change',invalidate);
     let layer,faces,inner,top,bottom,r,slots;
     function prepare(front,back){
       const box=host.getBoundingClientRect(),scale=box.width/960||1,vv=root.visualViewport,vp=doc.documentElement;

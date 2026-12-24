@@ -1,0 +1,22 @@
+/* Both readers share the same active ink. Only a saved highlight
+   gets the persistent marker colour. */
+#flow-reader [data-flow-verse]{
+  -webkit-box-decoration-break:clone;box-decoration-break:clone;
+  -webkit-touch-callout:none
+}
+#flow-reader [data-saved-verse]{background:var(--book-mark,var(--read-highlight,rgba(231,175,56,.32)))}
+:root{--v25-flow-actions:1}
+#flow-reader :is([data-focused-verse],[data-selected-verse],[data-selected-chapter]),
+#flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-number{
+  color:var(--print-active-ink)
+}
+#flow-reader[data-selecting] [data-flow-verse]{cursor:pointer}
+html[data-study-marks] #flow-reader :is([data-qap-mark],[data-note-mark]){
+  text-decoration:underline;text-decoration-color:var(--read-accent);
+  text-decoration-thickness:1px;text-underline-offset:.2em;text-decoration-skip-ink:none
+}
+@media(forced-colors:active){
+  #flow-reader :is([data-saved-verse],[data-focused-verse],[data-selected-verse],[data-selected-chapter]){
+    forced-color-adjust:none;color:HighlightText;background:Highlight
+  }
+}

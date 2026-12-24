@@ -1,0 +1,341 @@
+/* V25 surfaces. The paper edition deliberately has no attribute: keep the
+   press colours, dimensions, ink and hit boxes of the original unchanged. */
+:root{
+  --pick-red:#bd1b12;--pick-wine:#6d0a22;--pick-wash:rgb(215 39 36 / .125);
+  --pick-shadow:.010em .019em .013em rgb(87 12 8 / .32);--pick-line:rgb(185 27 19 / .78);
+  --marker-mint:#cbe8d5;--marker-sky:#d0e6fa;
+  --read-bg:#fffbf2;--read-ink:#352b24;--read-muted:#795e47;--read-accent:#903e2c;
+  --read-bar:#f9f2e4;--read-line:#87654744;--read-tint:#9b683115;--read-field:#fffdf8;
+  --read-active:#83372d;--read-link:#22628b;--read-highlight:#f5d99a
+}
+:root[data-reading-theme=white]{
+  color-scheme:light;
+  --read-bg:#ffffff;--read-ink:#292526;--read-muted:#6d605d;--read-accent:#8d392b;
+  --read-bar:#faf9f8;--read-line:#dcd6d3;--read-tint:#f3eae7;--read-field:#fff;
+  --read-active:#8f3424;--read-link:#205981;--read-highlight:#fbe3a9;
+  --rt-desk:#e7e6e4;--rt-stack:#d5cebf;--rt-stroke:#bbaa93;--rt-action:#813928;
+  --rt-action-ink:white;--rt-deep:#694321;--rt-quiet:#f6f4f2;--rt-mark:#f4ce86;
+  --rt-grain:.13;--rt-ring:#974c35;--rt-outline:#947967
+}
+:root:is([data-reading-theme=dim],[data-reading-theme=black]){
+  color-scheme:dark;
+  --read-bg:#222224;--read-ink:#ebe6df;--read-muted:#bfb4a8;--read-accent:#ffad95;
+  --pick-wine:#ffb1cc;--pick-wash:rgb(255 105 94 / .12);--pick-line:rgb(255 141 125 / .84);
+  --pick-shadow:.010em .022em .026em rgb(0 0 0 / .65);--marker-mint:#204336;--marker-sky:#243d55;
+  --read-bar:#2b2a2c;--read-line:#524d4b;--read-tint:#493633;--read-field:#302e30;
+  --read-active:#ffac97;--pick-red:#ff9682;--read-link:#91c9ee;--read-highlight:#544225;
+  --rt-desk:#161518;--rt-stack:#484343;--rt-stroke:#71675d;--rt-action:#f0a38a;
+  --rt-action-ink:#321a12;--rt-deep:#efcf9e;--rt-quiet:#343235;--rt-mark:#70552e;
+  --rt-grain:.24;--rt-ring:#e28c77;--rt-outline:#a28c7d
+}
+:root[data-reading-theme=black]{
+  --read-bg:#000000;--read-ink:#e3e1de;--read-muted:#b6ada6;--read-accent:#f6ae99;
+  --read-bar:#0d0d0e;--read-line:#373638;--read-tint:#362521;--read-field:#151516;
+  --read-active:#ffa88f;--pick-red:#ff8c7a;--read-highlight:#493817;--rt-desk:#080808;--rt-stack:#302e2d;
+  --rt-stroke:#5a544d;--rt-grain:0;--rt-quiet:#1b1a1a;--rt-mark:#624819
+}
+
+@media not (forced-colors:active){
+html[data-reading-theme]{
+  --ink:var(--read-ink);--muted:var(--read-muted);--line:var(--read-line);
+  --paper:var(--read-bg);--wine:var(--read-accent);--paper-active-ink:var(--read-active);
+  --note-tag-ink:var(--read-link);--note-type-ink:var(--read-muted);
+  --slip-ink:var(--read-ink);--slip-citation-ink:var(--read-accent);
+  --rt-shadow:0 4px 18px #0002,0 2px 4px #0001;
+  scrollbar-color:var(--rt-stroke) transparent;accent-color:var(--read-accent)
+}
+/* A fixed page retains its physical coordinates. The gradient and original
+   printed glyphs are coloured directly, not rasterised or inverted. */
+html[data-reading-theme].paper-immersive,
+html[data-reading-theme] :is(body,.stage-wrap,#stage,#reader-rule-loading,.pcz-intro){
+  background:var(--rt-desk)!important;color:var(--read-ink)
+}
+[data-reading-theme] #stage .paper{background:var(--read-bg);color:var(--read-ink)}
+[data-reading-theme] svg[data-pdf] linearGradient[id^="paper-"] stop{stop-color:var(--read-bg)}
+[data-reading-theme] svg[data-pdf] .v25-stock-grain{opacity:var(--rt-grain)}
+[data-reading-theme] svg[data-pdf]>text{fill:var(--read-ink)!important}
+[data-reading-theme] svg[data-pdf]>g[fill="#29251f"]{fill:var(--read-ink)}
+/* One device preference for both book layouts and floating Scripture. */
+:root{--print-active-ink:var(--pick-red);--book-mark:var(--read-highlight)}
+:root[data-book-ink=warm]{--print-active-ink:var(--read-active)}
+:root[data-book-ink=wine]{--print-active-ink:var(--pick-wine)}
+:root[data-book-marker=mint]{--book-mark:var(--marker-mint)}
+:root[data-book-marker=sky]{--book-mark:var(--marker-sky)}
+[data-reading-theme] .paper-ink-mark--saved>rect{fill:var(--read-highlight)}
+#stage .paper-ink-mark--saved>rect{fill:var(--book-mark)}
+[data-book-ink=shadow] #stage text[data-paper-emphasis],
+[data-book-ink=shadow] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]),
+[data-book-ink=shadow] #flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-text{text-shadow:var(--pick-shadow)}
+[data-book-ink=wash] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]):not([data-saved-verse]),
+[data-book-ink=wash] #flow-reader :is([data-focused-verse],[data-selected-verse]):not([data-saved-verse]) .ft-text{background:var(--pick-wash)}
+[data-book-ink=line] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]),
+[data-book-ink=line] #flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-text{box-shadow:inset 0 -.054em var(--pick-line)}
+#stage [data-ink-art=wash]{fill:var(--pick-wash)}
+#stage [data-ink-art=line]{fill:var(--pick-line)}
+[data-reading-theme] .paper svg[data-pdf] text.vf-found{fill:var(--read-accent)!important}
+[data-reading-theme] .paper svg[data-pdf] .vf-word-layer{fill:var(--rt-mark);fill-opacity:1}
+[data-reading-theme] .paper svg[data-pdf] text.vf-word{fill:var(--rt-deep)!important}
+[data-reading-theme] .paper svg[data-pdf] text[data-paper-emphasis]{fill:var(--print-active-ink)!important}
+[data-reading-theme] [data-chapter-counts]{color:var(--read-muted)}
+[data-reading-theme] [data-qap-paper-cues]>line{stroke:var(--rt-outline);stroke-opacity:.64}
+[data-reading-theme] [data-qap-paper-cues]>line[data-note-cue]{stroke:var(--rt-ring)}
+[data-reading-theme] .gutter{background:linear-gradient(90deg,transparent,#0002 43%,#0003 50%,transparent)}
+[data-reading-theme] #stage :is(.edge-index__band,.page-stack,.v25-jump-edge,.v25-fe-head),
+[data-reading-theme] #stage :is(.v25-riffle-bed,.v25-front-binding)::before,
+[data-reading-theme] #stage .v25-riffle-bed::after{
+  background:repeating-linear-gradient(90deg,var(--rt-stack) 0 2px,var(--rt-stroke) 2.2px 2.5px);
+  box-shadow:inset 0 0 3px #0002
+}
+[data-reading-theme] .edge-index .edge-index__ot{background-color:#302b2a}
+[data-reading-theme] .edge-index .edge-index__nt{background-color:#80342e}
+[data-reading-theme] .paper-edge-host .pe-paper-mass{fill:var(--rt-stack)}
+[data-reading-theme] .paper-edge-host .pe-leaf-line{stroke:var(--rt-stroke)}
+[data-reading-theme] #stage .v25-riffle-ink{background-color:var(--read-bg)}
+/* The case lining is exposed below the last paper row, above the toolbar. */
+:is([data-reading-theme=dim],[data-reading-theme=black]) #stage:not([data-v25-opening])
+  :is(#reference-cover,.v25-front-binding,.v25-cut-binding)::before{background:var(--read-bar)}
+:is([data-reading-theme=dim],[data-reading-theme=black]) .bound-foot path:not([fill=none]){fill:var(--rt-stack)}
+:is([data-reading-theme=dim],[data-reading-theme=black]) .bound-foot path[fill=none]{stroke:var(--rt-stroke)}
+:is([data-reading-theme=dim],[data-reading-theme=black]) :is(.v25-fe-head,.v25-fe-plane[data-foreedge-side]) canvas,
+:is([data-reading-theme=dim],[data-reading-theme=black]) canvas.v25-fe-head{filter:brightness(.54)}
+/* Reading rail, controls and chapter tabs. */
+[data-reading-theme] :is(#reading-history,.reader-header,.reader-footer,.reading-tools,.immersion-extra,
+  .immersion-dock,.pcz-panel,.paper-selection-tools,.paper-engine-menu,.paper-verse-compare,
+  .rh-fullscreen-notice,.gesture-feedback,.compare-slip__copy-status,.compare-selection-status,#seeverse-return,
+  #memory-return,#v25-compare-limit:not(:empty),.study-notes__copy-toast:not(:empty)){
+  color:var(--read-ink)!important;background:var(--read-bar)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] :is(#reading-history,.paper-selection-tools,.paper-engine-menu,.paper-verse-compare,
+  .paper-search-actions,.immersion-extra) :is(button,.rh-item){
+  --action-ink:var(--read-ink);color:var(--read-ink)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] :is(#reading-history .rh-toggle,.pcz-button,.rh-item,.paper-engine-split,.paper-engine-trigger,
+  .rh-item[data-reveal] .rh-action,.paper-verse-back,.paper-search-form textarea){
+  background:var(--read-field)!important;color:var(--read-ink)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] #reading-history .rh-item[data-current],
+[data-reading-theme] :is(#reading-history,.paper-selection-tools,.paper-engine-menu)
+  :is([aria-pressed=true],[aria-checked=true],[aria-expanded=true],button:active){
+  --action-ink:var(--read-accent);color:var(--read-accent)!important;background:var(--read-tint)!important
+}
+[data-reading-theme] #reading-history .rh-item[data-current] .rh-chip{color:var(--read-accent)!important}
+[data-reading-theme] #reading-history .rh-caption,
+[data-reading-theme] :is(.rh-empty,.rh-undo,.pcz-control,.paper-search-caution,.paper-verse-compare small){
+  color:var(--read-muted)!important
+}
+[data-reading-theme] #stage .spread-start-shortcut{
+  --tab-paper:var(--read-bar)!important;--tab-line:var(--rt-outline)!important;
+  color:var(--read-ink)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] #stage .spread-start-shortcut:not(.reading-tab){background:var(--read-bar)!important}
+[data-reading-theme] :is(button,input,textarea,[tabindex]):focus-visible{outline-color:var(--rt-ring)!important}
+
+/* Canonical directory, chapter sheet and book filters. Keep OT and NT
+   group distinctions, and never replace the chapter-current ring. */
+[data-reading-theme] :is(#book-picker,.v25-book-directory,.edge-chapters__sheet,.edge-chapters__books){
+  --index-ink:var(--read-ink);--index-current-ink:var(--read-accent);--index-current-ring:var(--rt-ring);
+  --dir-inner-edge:var(--read-line);--dir-category-edge:var(--rt-stroke);--dir-testament-edge:var(--rt-ring);
+  background:var(--read-bg)!important;color:var(--read-ink);border-color:var(--rt-stroke)!important;
+  box-shadow:var(--rt-shadow)
+}
+[data-reading-theme] .v25-book-directory{
+  --dir-paper-light:var(--read-bg);--dir-paper-oat:var(--rt-quiet);--dir-paper-gold:#c494462b;
+  --dir-paper-honey:#d9a55938;--dir-rose-light:#b6665114;--dir-rose-mist:#c7665129;--dir-rose-ink:#d1735538
+}
+[data-reading-theme] .v25-book-directory .v25-book-directory__group{--dir-group-ink:var(--read-muted)}
+[data-reading-theme] :is(.edge-chapters__title,.edge-chapters__preview,.v25-book-directory__header h2,
+ .v25-book-directory__reading,.v25-book-directory__header .dialog-close,#book-picker .dialog-close,
+ .index-opening__label,.v25-book-grid .bf-canon button,.v25-book-bar button,.v25-book-names button,
+ .v25-book-panel .v25-book-options button){color:var(--read-ink)!important}
+[data-reading-theme] :is(.edge-chapters__footer,.edge-chapters__reference,.edge-chapters__kicker,
+ .edge-chapters__book,.edge-chapters__rule,.edge-chapters__opening,.v25-book-directory__heading p,
+ .v25-book-directory__reading span,.v25-book-grid .bf-whole small){color:var(--read-muted)!important}
+[data-reading-theme] .edge-chapters__sheet .edge-chapters__opening{background:var(--read-bg)!important}
+[data-reading-theme] .v25-book-directory__mark{stroke:var(--rt-deep)}
+[data-reading-theme] :is(.edge-chapters__current,.edge-chapters__book[aria-pressed=true],
+ .edge-chapters [data-mode=preview] .edge-chapters__number,.v25-book-grid .bf-canon button[aria-pressed=true],
+ .v25-book-bar button:is([aria-expanded=true],[data-current]),#book-picker-back){color:var(--read-accent)!important}
+[data-reading-theme] :is(#book-picker-books button,#book-picker-chapters button,.index-opening__button,
+ .v25-book-names,.v25-book-grid .bf-volume,.v25-book-grid .bf-family,.v25-book-grid .bf-whole){
+  color:var(--read-ink)!important;background:var(--rt-quiet)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] :is(.v25-book-names button,.v25-book-options button,.v25-book-grid .bf-canon button,
+ .v25-book-directory__book,.edge-chapters__chapter):is([aria-pressed=true],[aria-current=page],:active,:hover){
+  color:var(--read-accent)!important;background:var(--read-tint)!important;border-color:var(--rt-ring)!important
+}
+[data-reading-theme] :is(#book-picker-books button,#book-picker-chapters button,.index-opening__button):is(
+ [aria-current=true],.current,[aria-checked=true]){
+  color:var(--rt-action-ink)!important;background:var(--rt-action)!important;border-color:var(--rt-action)!important
+}
+
+/* Floating scripture, slips, contextual search and references. */
+[data-reading-theme] :is(.compare-slip,#verse-finder,#vf-tab,#v25-citation-choice){
+  --slip-paper:var(--read-bg);--slip-edge:var(--rt-stroke);--slip-hairline:var(--read-line);
+  --slip-rule:linear-gradient(90deg,transparent,var(--rt-ring),transparent);
+  --slip-shadow:var(--rt-shadow);--slip-ink:var(--read-ink);--slip-red:var(--read-accent);
+  --slip-citation-ink:var(--read-accent);--slip-keyword-ink:var(--rt-deep);
+  --slip-tab-paper:var(--read-field);color:var(--read-ink)
+}
+[data-reading-theme] :is(.compare-slip[data-collapsed],#vf-tab,.vf-foot,.compare-slip__note-confirm,
+ .study-chapter-pick[aria-pressed=true],#vf-assist button,.vf-assist button){
+  background:var(--read-bar)!important;color:var(--read-ink)!important;border-color:var(--read-line)!important
+}
+[data-reading-theme] :is(.compare-slip__chapter-title,.compare-slip__section-title,.compare-slip__icon,
+ .compare-slip__action,.vf-foot button,#vf-close,#vf-clear,#vf-address-back,#vf-examples button,
+ #vf-force-keyword,#vf-mode button,.vf-dismiss,.vf-more,#vf-more,.vf-assist,#vf-assist,
+ #vf-input,.vf-input){color:var(--read-ink)!important}
+[data-reading-theme] :is(.compare-slip__message,.compare-slip__resize,.compare-slip__note-footer,
+ #vf-status,.vf-ordering,#vf-ordering,.compare-slip__verse:not([data-cited])>.compare-slip__ref),
+[data-reading-theme] :is(.vf-address-candidate,.vf-list button[data-seen] strong)::after{color:var(--read-muted)!important}
+[data-reading-theme] :is(.compare-slip__verse[data-cited],.compare-slip__verse[data-focused-verse],
+  .compare-slip__verse[data-selected-verse]) .compare-slip__ref{color:inherit!important}
+[data-reading-theme] .compare-slip__verse[data-saved-verse]{background:var(--book-mark);color:var(--read-ink)}
+[data-reading-theme] :is(.nl-page mark,.nl-text mark){
+  background:var(--read-highlight);color:var(--read-ink)
+}
+[data-reading-theme] .compare-slip__verse[data-cited][data-saved-verse]{color:var(--read-accent)}
+[data-reading-theme] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]){color:var(--print-active-ink)!important}
+[data-reading-theme] .compare-slip__chapter-title[data-selected-chapter]{color:var(--read-active)!important}
+[data-reading-theme] :is(#vf-form,.vf-field,#vf-list button,.vf-list button,.compare-slip__chunk,
+ #vf-groups,.vf-list,.vf-controls,.vf-foot){border-color:var(--read-line)!important}
+[data-reading-theme] #verse-finder .vf-field{background:var(--read-field)!important}
+[data-reading-theme] #verse-finder :is(#vf-input,.vf-input){background:transparent}
+[data-reading-theme] :is(#vf-mode [aria-pressed=true],#vf-list strong,.vf-list strong,
+ #vf-resume,.vf-order,#vf-order,.compare-slip__note-footer [data-error],
+ .scripture-cite:is(:hover,[aria-expanded=true])){color:var(--read-accent)!important}
+[data-reading-theme] :is(#vf-list,.vf-list) :is([aria-current=true],[data-address-active],button:active){
+  background:var(--read-tint)!important
+}
+[data-reading-theme] .compare-slip__resize::after{background:linear-gradient(135deg,transparent 48%,var(--rt-stroke) 51%,var(--rt-quiet))}
+[data-reading-theme] .scripture-cite{text-decoration-color:var(--rt-outline)}
+[data-reading-theme][data-study-marks] .compare-slip__chunk :is([data-qap-mark],[data-note-mark]){
+  text-decoration-color:var(--rt-outline)
+}
+
+/* The app preferences, guide, account and local backup dialogs. */
+[data-reading-theme] :is(.study-qa,#study-settings,#paper-guide,#paper-account-dialog,#paper-backup,
+   #verse-import,#verse-confirm,#mw-confirm,#mw-discard,.immersion-install-dialog){
+  --pref-rule:var(--read-line);--pref-accent:var(--read-accent);
+  color:var(--read-ink)!important;background:var(--read-bg)!important;
+  border-color:var(--rt-stroke)!important;box-shadow:var(--rt-shadow)
+}
+[data-reading-theme] :is(.study-qa__header h2,.study-qa__header .dialog-close,.study-material__tab,
+ .study-qa__list summary,.study-qa__answer p,.paper-account-body p,.paper-account-body label,
+ .pg-replay,#paper-guide button,#paper-guide strong,#bk-counts b,#verse-import label,.immersion-install-dialog h2){
+  color:var(--read-ink)!important
+}
+[data-reading-theme] :is(.study-qa__header .eyebrow,.study-qa__settings p,.study-qa__status,#paper-guide .pg-nav,
+ #paper-guide .pg-top,#bk-type,#bk-last,#bk-status,#verse-import [data-hint],#verse-import .vi-tools span,
+ #verse-confirm p,.nl-empty p,.mc-empty p,
+ .immersion-install-dialog .immersion-install-note){color:var(--read-muted)!important}
+[data-reading-theme] :is(.study-qa__header,.study-material__bar,.study-qa__list details,#bk-counts,#bk-counts>div,
+ .app-preferences section>button,.app-preferences section>label){border-color:var(--read-line)!important}
+[data-reading-theme] .app-preferences section h3::after{background:var(--read-line)}
+[data-reading-theme] #paper-guide svg{stroke:var(--rt-deep)}
+[data-reading-theme] .study-qa__list summary::before{border-color:var(--rt-deep)}
+[data-reading-theme] :is(.study-material__tab[aria-selected=true],.study-qa__status[data-error],
+ .app-preferences #study-engine-choice .paper-engine-trigger,#bk-status[data-warn=true],
+ #verse-import section p){color:var(--read-accent)!important;border-color:var(--rt-ring)!important}
+[data-reading-theme] #study-settings.app-preferences section>button:active{background:var(--read-tint)}
+[data-reading-theme] :is(#paper-account-open,#paper-backup-open,#paper-account-sync,.paper-account-body button,
+ #study-settings .pg-replay,#verse-import button,#verse-confirm button):where(:not(.app-preferences section>button)){
+  background:var(--rt-quiet)!important;border-color:var(--read-line)!important;color:var(--read-ink)!important
+}
+[data-reading-theme] :is(.paper-account-body input:not([type=checkbox]),#verse-import textarea){
+  color:var(--read-ink);background:var(--read-field);border-color:var(--rt-outline)
+}
+[data-reading-theme] :is(.study-notes__save,.paper-account-body button.bk-main,
+ #verse-confirm button[data-commit],#verse-import button[data-add],.immersion-install-now,
+ #mw-confirm [data-confirm-delete],#mw-discard [data-discard]){
+  background:var(--rt-action)!important;color:var(--rt-action-ink)!important;border-color:var(--rt-action)!important
+}
+
+/* Study materials and note editing, including the native textarea overlay. */
+[data-reading-theme] #note-library{
+  --nl-paper:var(--read-bg);--nl-ink:var(--read-ink);--nl-muted:var(--read-muted);
+  --nl-red:var(--read-accent);--nl-line:var(--read-line)
+}
+[data-reading-theme] #note-library::backdrop,
+[data-reading-theme] :is(.nl-frame,.study-material__header,.study-notes__field,.study-notes__box,
+ .study-notes__lookup,.study-notes__results,.nl-choices,.nl-index .nl-menu,.study-notes__tag-options){
+  background:var(--read-bg);color:var(--read-ink);border-color:var(--read-line)
+}
+[data-reading-theme] :is(.study-notes__anchors,.study-notes__passages,.study-notes__chip,.nl-actions,
+ .nl-find,.nl-read nav .nl-next,.study-notes__lookup[data-picked]){
+  background:var(--read-bar);border-color:var(--read-line);color:var(--read-ink)
+}
+[data-reading-theme] :is(.study-notes__related-note p,.study-notes__text,.study-notes__icon,
+ .study-notes__view-title,.study-notes__view-text,.study-notes__refs-title,.study-notes__passage .compare-slip__paragraph,
+ .study-notes__ref-input,.study-notes__pick-action,.study-notes__address-back,.study-notes__result,
+ .study-notes__address-option,.study-notes__add,.study-notes__link,.study-notes__tally,
+ .nl-search,.nl-query,.nl-tag,.nl-stars,.nl-index .nl-menu button,.study-notes__search-toggle){
+  color:var(--read-ink)!important
+}
+[data-reading-theme] :is(.study-notes__empty,.study-notes__times,.study-notes__address,.study-notes__status,
+ .study-notes__sync-hint,.study-notes__search-status,.study-notes__ref-feedback,.study-notes__tag-options button small,
+ .nl-count,.nl-meta .nl-fav,.nl-passages,.nl-empty>svg){
+  color:var(--read-muted)!important
+}
+[data-reading-theme] :is(.study-notes__status[data-unsaved=true],.study-notes__passage-title,
+ .study-notes__passage-chapter,.study-notes__result-ref,.study-notes__keyword,.study-notes__trash,
+ .nl-meta .nl-fav[aria-pressed=true],.nl-index .nl-menu [aria-checked=true]){color:var(--read-accent)!important}
+[data-reading-theme] :is(.nl-query,.study-notes__ref-input,.study-notes__field,.vf-input,#vf-input,
+ .paper-search-form textarea,#verse-import textarea,.paper-account-body input)::placeholder{
+  color:var(--read-muted);opacity:.88
+}
+[data-reading-theme] :is(.nl-results:has(.nl-choices:not([hidden])))::before{background:var(--read-bg);opacity:.83}
+[data-reading-theme] :is(.nl-tag[data-named][data-filtered],.nl-entry button.nl-note-tag,.study-notes__tag-options button,
+ .nl-index .nl-choices .v25-book-options [data-value^="#"]){color:var(--read-link)!important}
+:is([data-reading-theme=dim],[data-reading-theme=black]) .study-notes__tag-clip{mix-blend-mode:multiply}
+:is([data-reading-theme=dim],[data-reading-theme=black]) .study-notes__tag-paint :is(.study-notes__tag,.study-notes__tag-query){
+  background:#a5d9ff
+}
+[data-reading-theme] :is(.study-notes__tag-options button[aria-selected=true],.study-notes__delete-confirm,
+ .study-notes__ref-feedback[data-error],.study-notes__result[aria-pressed=true],
+ .study-notes__address-option[aria-pressed=true],.study-notes__address-candidate[data-address-active],
+ .study-notes__search-toggle[aria-expanded=true],.nl-menu [aria-checked=true]){
+  background:var(--read-tint)!important;color:var(--read-accent)!important;border-color:var(--rt-ring)!important
+}
+[data-reading-theme] :is(.nl-tools,.nl-passages,.nl-actions,.study-notes__references,.study-notes__item,
+ .study-notes__related,.study-notes__toolbar,.study-notes__result,.study-notes__address-option,
+ .study-notes__passage){border-color:var(--read-line)!important}
+
+/* Reading tools, saved passages, memory cards and the nested SeeVerse
+   surface. Do not alter any hidden/inert or return-to-book behaviour. */
+[data-reading-theme] :is(#memory-more,#memory-deck,#memory-return){
+  --mc-red:var(--read-accent);--mc-line:var(--read-line);--mc-dim:var(--read-muted);
+  --mc-ink:var(--read-ink);background:var(--read-bg);color:var(--read-ink);border-color:var(--read-line)
+}
+[data-reading-theme] #memory-deck.mw::backdrop,[data-reading-theme] #memory-deck.mw[data-study-mode]{
+  background:var(--read-bg)
+}
+[data-reading-theme] :is(#memory-more,.mw .mw-menu,#memory-deck .mw-more,.mc-card,
+ #memory-deck .mw-leaf,#memory-deck .mc-list .mc-item){
+  color:var(--read-ink)!important;background:var(--read-field)!important;
+  border-color:var(--read-line)!important;box-shadow:var(--rt-shadow)!important
+}
+[data-reading-theme] .mw-leaf::before,[data-reading-theme] .mw-leaf::after{background:var(--read-field)}
+[data-reading-theme] #memory-deck :is(.mc-top,.mw-nav,.mw-manage){
+  background:var(--read-bar);border-color:var(--read-line);color:var(--read-ink)
+}
+[data-reading-theme] :is(#memory-more button,.mw .mc-top h2,.mc-actions button,.mw .mw-manage [data-save-range],
+ .mw .mw-manage [data-picked],.mw .mw-manage button:disabled,.mw-foot,.mw [data-mw-counter],#mw-confirm p,#mw-discard p){
+  color:var(--read-ink)!important
+}
+[data-reading-theme] :is(#memory-more button span,.mw [data-total],.mw .mc-shell .mw-corner,
+ #memory-deck .mw-nav button:disabled){color:var(--read-muted)!important}
+[data-reading-theme] :is(.mw .mw-scroll,.mw .mc-top [data-batch-add],.mw .mw-menu [data-done]){color:var(--read-accent)}
+[data-reading-theme] :is(#memory-more button[aria-current],#memory-deck [aria-expanded=true],
+ #memory-deck .mw-sizes button[aria-checked=true],.mw .mw-menu [aria-checked=true],#memory-deck .mc-list .mc-item[aria-pressed=true]){
+  color:var(--read-accent)!important;background:var(--read-tint)!important;border-color:var(--rt-ring)!important
+}
+[data-reading-theme] #memory-deck .mw-scroll :is(g[data-line],g.mc-ink)>text{fill:var(--read-ink)!important}
+[data-reading-theme] #memory-deck .mc-red text{fill:var(--read-active)!important;stroke:var(--read-active)}
+[data-reading-theme] #seeverse-reader.mw:not([data-dark]){color-scheme:light}
+[data-reading-theme=white] #seeverse-reader.mw:not([data-dark]),
+:is([data-reading-theme=dim],[data-reading-theme=black]) #seeverse-reader.mw[data-dark]{
+  --sv-paper:var(--read-bg);--sv-chrome:var(--read-bar);--sv-dim:var(--read-muted);
+  --sv-rule:var(--read-line);--mc-red:var(--read-accent)
+}
+[data-reading-theme] #seeverse-reader.mw[data-dark]::backdrop{background:var(--sv-paper)}
+}

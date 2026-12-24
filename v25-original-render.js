@@ -7,6 +7,29 @@
   root.V25LegacyPage=old;
   const special=new Map([['𬸊','PaperGlyph2CE0A'],['𣎴','PaperGlyph233B4'],['𮙋','PaperGlyph2E64B']]);
   const FAMILY='"SimSun","Songti SC","Noto Serif CJK SC","PaperSerif","PaperRares",serif',ink='#29251f';
+  // A moving face must match the live SVG. Only read CSS when changing
+  // palette, never per glyph. Leave the original ink/stock pipeline intact.
+  let palette;
+  function canvasTheme(){
+    const html=document.documentElement,id=html?.dataset?.readingTheme;
+    if(!id)return null;
+    if(id===palette?.id)return palette;
+    const style=root.getComputedStyle(html);
+    const bg=style.getPropertyValue('--read-bg').trim(),fg=style.getPropertyValue('--read-ink').trim();
+    if(![bg,fg].every(value=>/^#[0-9a-f]{6}$/i.test(value)))return null;
+    const channels=value=>value.slice(1).match(/../g).map(v=>parseInt(v,16));
+    palette={id,bg,fg,paper:channels(bg),ink:channels(fg)};
+    return palette;
+  }
+  function paintStock(c,i,theme){
+    if(theme)c.fillStyle=theme.bg;
+    else {
+      const grd=c.createLinearGradient(0,0,W,0);
+      for(const [n,col] of stock(i))grd.addColorStop(n,col);
+      c.fillStyle=grd;
+    }
+    c.fillRect(0,0,W,H);
+  }
   // Raw print data deliberately remains resident for synchronous turns. Bound
   // derived layout objects separately: a WeakMap would never release models
   // while the corresponding page arrays are held by the physical repository.
@@ -310,14 +333,35 @@
     finishRanges(store,i,p,f,words,extraText,extraAfter);
     const v={version,p,tags,words,f,extraText,extraAfter,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
   }
+  // Project only the already corrected body ink. The edition's row solver,
+  // hit rectangles, excerpts and glyph exceptions keep their original model.
+  const projected=new WeakMap();
+  const bodyHan=c=>c.role==='body'&&!c.hideHatch&&c.weight===400&&
+    /^[\u3400-\u4dbf\u4e00-\u9fff]$/u.test(c.text)&&HAN.test(c.text);
+  function printInk(c,face){
+    if(!bodyHan(c)||c.family!==FAMILY||!(c.w>0&&c.h>0))return c;
+    const cached=projected.get(c);
+    if(cached?.family===face)return cached;
+    const fontSpec='100px '+face,[l,iw,a,ih]=metricsFor(c.text,fontSpec);
+    const sx=c.w/iw,sy=c.h/ih;
+    const word={...c,family:face,fontSpec,sx,sy,tx:c.x+l*sx,ty:c.y+a*sy,printHan:true};
+    projected.set(c,word);
+    return word;
+  }
+  const printFace=()=>{const stack=root.V25PrintFonts?.family;return stack?stack+','+FAMILY:'';};
   function* displayWords(v){
-    for(const c of v.words){yield* v.extraText.get(c.index)||none;yield c;yield* v.extraAfter.get(c.index)||none;}
+    const face=printFace();
+    for(const c of v.words){
+      yield* v.extraText.get(c.index)||none;
+      yield face?printInk(c,face):c;
+      yield* v.extraAfter.get(c.index)||none;
+    }
   }
   function text(c){
     const [x,y,w,h]=c.box;
     const meta=c.errataInserted?' data-errata-inserted="true" pointer-events="none" data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
-    return '<text'+meta+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
+    return '<text'+meta+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
   // These are the two empty versos facing the actual opening rectos in
   // this edition. Do not turn all blank leaves into title pages or paint
@@ -340,7 +384,7 @@
   }
   function paintTitle(c,title){
     if(!title)return;
-    c.save();c.font=titleSize+'px '+titleFamily;c.fillStyle=ink;c.textBaseline='alphabetic';c.textAlign='center';
+    c.save();c.font=titleSize+'px '+titleFamily;c.fillStyle=canvasTheme()?.fg||ink;c.textBaseline='alphabetic';c.textAlign='center';
     [...title].forEach((ch,j)=>c.fillText(ch,titleXs[j],titleY));c.restore();
   }
   function svg(page,i,books){
@@ -361,8 +405,8 @@
   function paint(canvas,page,i,books,ratio=2,layers){
     if(!physical(page,i))return old.paint(canvas,page,i,books,ratio);
     const c=canvas.getContext('2d'),v=model(i),box=layers?.sourceWindow;c.save();c.setTransform(ratio,0,0,ratio,box?-box.x*ratio:0,box?-box.y*ratio:0);
-    const grd=c.createLinearGradient(0,0,W,0);for(const [n,col] of stock(i))grd.addColorStop(n,col);
-    c.fillStyle=grd;c.fillRect(0,0,W,H);layers?.beforeInk?.(c);c.fillStyle=ink;
+    const theme=canvasTheme();
+    paintStock(c,i,theme);layers?.beforeInk?.(c);c.fillStyle=theme?.fg||ink;
     if(v){
       const {f,extraInk}=v;
       if(box){
@@ -433,22 +477,24 @@
     if(p&&p[0]!==i)throw Error('Physical page identity mismatch: '+i);
     c.save();try{
       c.setTransform(ratio,0,0,ratio,0,0);
-      const g=c.createLinearGradient(0,0,W,0);for(const [s,v] of stock(i))g.addColorStop(s,v);
-      c.fillStyle=g;c.fillRect(0,0,W,H);
+      const theme=canvasTheme(),fg=theme?.fg||ink,face=printFace();
+      paintStock(c,i,theme);
       if(!p){paintTitle(c,titleForFace(page,i,books));return;}
       const f=fit(p[1],p[2]),v=motionInk(store,i,p,f),s=ratio*f.s,ox=ratio*f.ox,oy=ratio*f.oy;
-      if(root.V25MotionAtlas?.paint(c,v,i,s,ox,oy,z=>{
+      // The motion atlas contains only the original Song cut. For user-
+      // selected system faces use the existing physical-row fallback.
+      if(!face&&root.V25MotionAtlas?.paint(c,v,i,s,ox,oy,z=>{
         // Preserve the actual printed token when a glyph is not in the
         // redistributable atlas (including our three pre-existing PaperGlyph
         // faces). Never draw a lookalike or drop an unknown character.
         const a=word([...z.box.slice(0,4),z.text],f,z.weight===600);
         c.save();c.setTransform(ratio*a.sx,0,0,ratio*a.sy,ratio*a.tx,ratio*a.ty);
-        c.textAlign='left';c.textBaseline='alphabetic';c.font=a.fontSpec;c.fillStyle=ink;c.fillText(z.text,0,0);c.restore();
-      })){
-        c.setTransform(s,0,0,s,ox,oy);c.fillStyle=ink;for(const a of v.ink)c.fillRect(...a);return;
+        c.textAlign='left';c.textBaseline='alphabetic';c.font=a.fontSpec;c.fillStyle=fg;c.fillText(z.text,0,0);c.restore();
+      },theme)){
+        c.setTransform(s,0,0,s,ox,oy);c.fillStyle=fg;for(const a of v.ink)c.fillRect(...a);return;
       }
       let row=null,lastFont='';
-      c.textBaseline='middle';c.textAlign='left';c.fillStyle=ink;
+      c.textBaseline='middle';c.textAlign='left';c.fillStyle=fg;
       function flush(){
         if(!row)return;
         const size=row.samples?row.height/row.samples:Math.max(8,row.bottom-row.top);
@@ -466,7 +512,7 @@
       function put(z){
         if(z.hideHatch)return;
         const [x,y,w,h]=z.box,t=z.text;if(!t||!(w>0&&h>0))return;
-        const cy=y+h/2,bold=z.weight===600,family=font(t,bold);
+        const cy=y+h/2,bold=z.weight===600,family=face&&bodyHan(z)?face:font(t,bold);
         // Numbers printed higher/smaller than body and oversized chapter
         // initials have a different baseline. Keep them in their own runs.
         const kind=z.role==='verse'||z.role==='chapter'?z.role:bold?'heading':'type';
@@ -485,6 +531,7 @@
     }finally{c.restore();}
   }
   async function preparePhysicalFonts(indices,inkReady=Promise.resolve()){
+    root.V25PrintFonts?.restore();
     if(!document.fonts)return;
     // The desk's following turns are synchronous. Loading only the first spread's
     // charset would measure a later rare glyph with a fallback face for one frame

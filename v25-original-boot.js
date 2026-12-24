@@ -144,6 +144,7 @@
     for(let i=0;i<(raw?.length||0);i++){const k=raw.key(i);if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(':'+meta.edition)){legacy=true;break;}}}catch{}
   if(!local)window.V25PaperDelivery=Object.freeze({initialSpread:sp,pagesFor,ready,ensure});
   const inkReady=local?Promise.all([D.load(sp),D.load(sp+1)]):legacy?(async()=>{let at=0;await Promise.all(Array.from({length:6},async()=>{while(at<keys.length)await loadKey(keys[at++]);}));D.finalize();})():ensure(pagesFor(sp));
+  window.V25PrintFonts?.restore();
   await Promise.all([inkReady,window.PaperPage.preparePhysicalFonts([sp,sp+1],inkReady)]);
   if(!accountStorage)storage.migrateHighlights();storage.migrateNoteHighlightIds();
   if(grainReady)root.style.setProperty('--v25-binding-grain',`url(${JSON.stringify(grainURL)})`);

@@ -72,7 +72,8 @@ async function run(browser,entry,width,kind){
         await page.keyboard.press('Control+k');await page.locator('#vf-input').fill('徒7:56');
         await page.locator('#vf-context [data-ref="7:56"]').click();
       }
-      text=page.locator('#v25-scripture-preview .compare-slip__verse[data-ref="7:56"]');
+      const preview=kind==='lookup'?'.compare-slip[data-kind="search"]:not([hidden])':'#v25-scripture-preview';
+      text=page.locator(preview+' .compare-slip__verse[data-ref="7:56"]');
       await text.first().scrollIntoViewIfNeeded();
     }
     else{assert.ok(await page.evaluate(ref=>V25ScriptureWindows.open({code:'ACT',ref}),ref));

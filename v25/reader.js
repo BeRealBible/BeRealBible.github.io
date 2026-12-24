@@ -36,7 +36,7 @@
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   let spread=FIRST_SPREAD,scale=1,fitScale=1,x=0,y=0,focus='fit',view={w:0,h:0};
   let fold=null,foldFrame=0,foldDragFrame=0,holdTimer=null,feedbackTimer=null,gesture=null,chapters=null,jumpState=null;
-  let finder=null,searchAnchor=null,compare=null;
+  let finder=null,searchAnchor=null,compare=null,flow=null;
   let saved=null,storage,queuedTurns=[],readingSide=1,selection=null,history=null,preciseRef=null,controllerReady=false;
   const pointers=new Map();
   const indexSurface='.edge-index__band,.edge-index__group';
@@ -109,7 +109,7 @@
     if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback||document.hidden)return;
     const at=spread,n=spread+2*lastTurnDirection;
     const preload=false;
-    const usable=()=>true;
+    const usable=()=>!flow?.active;
     const idle=()=>true;
     if(!preload&&(n<FIRST_SPREAD||n>MAX_SPREAD))return;
     if(!usable())return;
@@ -138,6 +138,7 @@
   // A page may start in one chapter and contain the opening of the next.
   // Keep the requested verse while on this face; page-turn commits reset it.
   function readingLocation(){
+    if(flow?.active&&flow.location())return flow.location();
     const p=readingPage(),b=currentBook(),page=p===D.pages[spread]?spread:spread+1;
     const ref=preciseRef?.page===page&&preciseRef.bookCode===b.code&&preciseRef.ref||p.start||'';
     return {page,bookName:b.name,bookCode:b.code,ref};
@@ -155,6 +156,7 @@
   }
   const capturePose=()=>({zoom:scale/fitScale,cx:(view.w/2-x)/scale,cy:(view.h/2-y)/scale,focus});
   function save(){
+    if(flow?.active)return; // The hidden paper camera cannot own a flowing bookmark.
     if(!controllerReady)return; // transient setup/overview is never a reading position
     const position=core.bookmark({spread,readingSide,last:LAST_PAGE,pose:capturePose(),
       bookName:currentBook().name,location:readingLocation(),precise:preciseRef,edition:D.edition});
@@ -258,6 +260,11 @@
       }
     }
   }
+  window.addEventListener('v25-print-change',()=>{
+    // Rebind the ink only. Neither jump nor resize: the active verse, camera,
+    // saved highlights and history still belong to this exact physical spread.
+    render({preserveSelection:true,keepFocus:true});
+  });
   function render({reusePages=false,keepFocus=false,preserveSelection=false,alreadyMounted=-1,preparedPages=null}={}){
     if(!reusePages){
       columnGeometry=null;
@@ -1019,6 +1026,14 @@
     // Never let a second clock take ownership of the same reading surface.
     if(opening?.active)opening.finish();
     interrupt();adaptRightEdge=null;$('book-picker').close();
+    if(flow?.active){
+      const pageData=D.pages[page];
+      const bookCode=requested?.bookCode||D.books[pageData?.b]?.code;
+      if(flow.navigate({code:bookCode,ref:requested?.ref||pageData?.start||'1:1'},entryId)){
+        if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes);
+      }else feedback('没有找到这处经文');
+      return;
+    }
     if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
     page=clamp(page,FIRST_SPREAD,LAST_PAGE);
     const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
@@ -1096,7 +1111,7 @@
   compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,memory,
     onStudy:openStudy,hasStudy,onWriteNote,onHide:container=>finder?.closeNote(container),
     selectedBox:()=>selection?.selectionBox(),
-    marks:()=>selection?.verseHighlights,onBegin:()=>selection?.reset({keepFocus:true}),
+    marks:()=>selection?.verseHighlights,onBegin:()=>{flow?.clearSelection();selection?.reset({keepFocus:true});},
     onRead:loc=>history?.visitFloat(loc),onJump:({page,code,ref},fromNotes)=>{
       if(Number.isInteger(page))jump(page,null,null,{bookCode:code,ref,search:true,fromNotes});
     }});
@@ -1107,11 +1122,11 @@
     mountFullscreen:window.PaperImmersion?.bindFullscreen,
     onFloat:loc=>{selection?.reset({keepFocus:true});compare.clearSelection();compare.open(loc);},
     onNavigate:(page,id,entry)=>{
-      if(table)table.navigate({...entry,id});
+      if(table&&!flow?.active)table.navigate({...entry,id});
       else jump(page,null,id,entry,id);
     }});
   selection=window.PaperTextSelection?.create({stage,papers,storage,commands:Page.commands,feedback,storageWarning,crossPage:true,memory,onFloat:compare.openSelection,onStudy:openStudy,hasStudy,onWriteNote,scripture,
-    onBegin:compare.clearSelection,onMarksChange:compare.refreshHighlights,
+    onBegin:compare.clearSelection,onMarksChange:()=>{compare.refreshHighlights();flow?.refreshMarks();},
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
   if(onWriteNote)window.addEventListener('paper-note-scope-changed',()=>{
     // A pending press belongs to the previous reader. Keep capture until
@@ -1145,7 +1160,7 @@
     chapters.open({bookIndices:metadata.bookIndices||[i],index:i,anchor:metadata.anchor});
   }
   function markCurrentBook(){
-    const book=currentBook(),code=book.code;
+    const book=flow?.active?D.books.find(b=>b.code===readingLocation().bookCode)||currentBook():currentBook(),code=book.code;
     $('v25-directory-current').textContent=book.name;
     for(const button of $('v25-book-directory-groups').querySelectorAll('button[data-book]')){
       if(button.dataset.book===code)button.setAttribute('aria-current','true');else button.removeAttribute('aria-current');
@@ -1153,10 +1168,16 @@
   }
   function openBookDirectory(){
     interrupt();markCurrentBook();
+    // The mobile finder owns the real book list; the old dialog is empty.
+    if(flow?.active&&$('verse-finder').contains($('v25-book-directory-groups'))){
+      const trigger=document.querySelector('.rh-rail [aria-controls="verse-finder"]');
+      if(trigger){if($('verse-finder').hidden)trigger.click();return;}
+    }
     if(!quickDirectory.open)quickDirectory.showModal();
   }
   function showDirectoryCut(i){
     quickDirectory.close();interrupt();
+    if(flow?.active){flow.chapters(i);return;}
     const cut=index.cutForBook?.(i);if(!cut)return;
     window.PaperImmersion?.hideChrome();stage.focus({preventScroll:true});
     const to=table?.multiple()&&boardPose()?.whole?{x,y}:cameraTarget(view.w*(cut.side==='left'?.22:.78)-(cut.x+cut.width/2)*scale,
@@ -1282,7 +1303,14 @@
     return false;
   }
   // Do not let a pending blank tap hide controls under an unrelated gesture.
-  window.addEventListener('pointerdown',e=>{if(!stage.contains(e.target)||e.target?.closest?.('button,a,input,dialog,.paper-selection-tools'))resetShelfTap();},true);
+  window.addEventListener('pointerdown',e=>{
+    const outside=!stage.contains(e.target);
+    // Reflow is a sibling, not a descendant, of the paper stage. Its
+    // chapter/verse buttons are ink targets, not independent controls.
+    if(e.isPrimary&&e.target?.closest?.('#flow-paper .ft-scroll')&&
+        !e.target.closest('button:not(.ft-number):not(.ft-heading),a,input,dialog,.paper-selection-tools'))return;
+    if(outside||e.target?.closest?.('button,a,input,dialog,.paper-selection-tools'))resetShelfTap();
+  },true);
   window.addEventListener('wheel',resetShelfTap,{capture:true,passive:true});
   window.addEventListener('keydown',resetShelfTap,true);window.addEventListener('pagehide',resetShelfTap);
   document.addEventListener('visibilitychange',resetShelfTap);
@@ -1676,12 +1704,42 @@
     interrupt
   });
   study?.mountLibrary?.();
-  if(study?.recoverEditor)window.V25MemoryFold?.recover(study.recoverEditor);
+  flow=window.V25ReadingMode?.mount({stage,scripture,paper,selection,compare,memory,study,feedback:storageWarning,citationLinks,
+    openBookDirectory,readingLocation,storage,
+    textTap(token,{x,y,pointerType,started,ended,hold}){
+      if(hold||!ended){resetShelfTap();return false;}
+      if(!$('verse-finder').hidden){resetShelfTap();return true;}
+      return doubleShelfTap({pointerType},{kind:'pending',token,start:{t:started}},{x,y,t:ended});
+    },
+    resetTap:resetShelfTap,
+    beforeEnter(){
+      if(opening?.active)opening.finish();
+      warming.stop();
+      interrupt();selection?.reset({keepFocus:true});compare.clearSelection();chapters?.close();
+      return {precise:preciseRef?.page===readingLocation().page,spread};
+    },
+    onRecord(loc,kind,entryId){
+      if(!controllerReady)return;
+      const item=kind==='jump'&&(!table||entryId)?history?.jump(loc,entryId):
+        kind==='advance'?history?.advance(loc):history?.pickVerse(loc);
+      record(item);
+      memory?.moved(loc);
+    },
+    preparePaper(loc){
+      if(!delivery||!loc)return;
+      const pages=delivery.pagesFor(loc.page&~1);
+      if(!delivery.ready(pages))return delivery.ensure(pages);
+    },
+    showPaper(loc){
+      jump(loc.page,null,null,{bookCode:loc.bookCode,ref:loc.ref,search:true});
+    }
+  });
+  const restored=study?.recoverEditor&&window.V25MemoryFold?.recover(study.recoverEditor);
   coverZoom?.sync(scale,fitScale,MAX_SCALE);
   // At this point the final SVG, saved ink, index and reading pose already
   // exist. Future on-page annotations belong inside these same .paper faces
   // and should be hydrated by render(), never by the opening controller.
-  if(!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:openingPose(),
+  if(!flow?.preferred()&&!noTurnMotion)opening=window.V25Opening?.play({stage,book,pose:openingPose(),
     foreedge:v25&&D.physical===true?()=>foreedgeOptions(spread,spread,'opening'):null,
     block:Material.transfer(FIRST_SPREAD,spread,D.pages.length,FIRST_SPREAD),
     mobile:flatTouch,layoutZoom:flatTouch&&CSS.supports('zoom','1'),
@@ -1707,6 +1765,7 @@
   window.addEventListener('pageshow',visibleChanged);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)visibleChanged();});
   controllerReady=true;
+  flow?.start({restored:!!restored});
   new MutationObserver(syncCase).observe(stage,{attributes:true,attributeFilter:['data-v25-opening']});syncCase();
   if(!window.V25Account?.usingProfile)save();
   // Explicit PC web host only. Never load secondary ink during the cover
@@ -1717,10 +1776,10 @@
       table=window.V25PcDesk({stage,surface:caseDesk,history,storage,initial:readingLocation(),liveId:deskKey,
         camera:deskCamera,activate:activateCopy,overview,fit,paint:paintCopy,feedback,delivery,interrupt,
         first:FIRST_SPREAD,last:LAST_PAGE,float:row=>{selection?.reset({keepFocus:true});compare.clearSelection();compare.open(row);},
-        canSwitch:()=>!gesture&&!fold&&!jumpState&&!startPanKind&&!chapters?.isOpen()&&!document.querySelector('dialog[open]')});
+        canSwitch:()=>!flow?.active&&!gesture&&!fold&&!jumpState&&!startPanKind&&!chapters?.isOpen()&&!document.querySelector('dialog[open]')});
       deskKey=table.initial().id;
       table.start();
-      if(!table.multiple())return;
+      if(flow?.active||!table.multiple())return;
       fitScale=measureFit();
       if((!table.restored&&!(saved?.zoom>1))||saved?.focus==='desk'){overview(!window.V25Account?.usingProfile);return;}
       if(saved?.zoom>0&&saved.zoom<1&&Number.isFinite(saved.centerX)&&Number.isFinite(saved.centerY)){
