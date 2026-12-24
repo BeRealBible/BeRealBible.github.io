@@ -694,21 +694,28 @@
     // An explicit personal search stays in memory; don't create a library
     // restore point or a second copy of the user's notes for the finder.
     const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>fromFinder?null:snapshot(),state=>reopen(state),'notes');
-    function findNotes(value,within,changed){
+    function findNotes(value,within,changed,countOnly=false){
       const store=notes(),rows=[];
       if(!store)return {rows,login:true};
+      // The inactive tab needs the same matching rules, not private snippets,
+      // headings or a sorted second result list. Never report an unloaded 0.
+      const ids=store.ids(),state=store.searchState?.();
+      const pending=state==='pending',unavailable=store.local?!store.ready():state==='unavailable'&&!ids.length;
+      let count=0;
       const parts=searchParts(value,parser),words=parts.map(part=>part.key);
-      for(const id of store.ids()){
+      for(const id of ids){
         const item=store.get(id);
         if(!item)continue;
         const hit=matchIndex(item,parts,within);
         if(hit<0)continue;
+        count++;
+        if(countOnly)continue;
         const ref=window.V25NoteRefs.decode((item.anchorObjects||item.refs)[hit]);
         const heading=window.V25NoteRefs.label(books[rank.get(ref.code)].name,ref);
         rows.push({item,hit,heading,terms:words});
       }
       rows.sort((a,b)=>updated(b.item)-updated(a.item)||a.item.id.localeCompare(b.item.id));
-      return {rows,stop:store.listen(changed)};
+      return {rows,count,pending:pending&&!ids.length,unavailable,stop:store.listen(changed)};
     }
     function openFound(found,done){
       if(dialog.open||notes()?.get(found.item.id)!==found.item)return false;

@@ -1,28 +1,11 @@
 /* One window stack for scripture readers and study slips. */
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./slip-core.js'):root.V25SlipCore);
   if(typeof module==='object'&&module.exports)module.exports=api;
   else root.V25Compare=api;
-})(typeof window==='undefined'?globalThis:window,function(){
+})(typeof window==='undefined'?globalThis:window,function(core){
   'use strict';
-  const LIMIT=3,MAX_PINNED=5,MAX_EXPANDED=3,clamp=(n,a,b)=>Math.max(a,Math.min(n,Math.max(a,b)));
-  const slipScale=(scale,wide)=>wide&&Number.isFinite(scale)&&scale>0?Math.max(.88,scale):1;
-  function slipSize(kind,w,h,compact,material,readingPreview){
-    if(readingPreview&&!compact)return {width:clamp(w*.48,340,420),height:Math.min(440,h*.56)};
-    if(kind==='study')return {width:compact?Math.min(330,w*.84):clamp(w*.39,360,520),
-      height:material?(compact?Math.min(465,h*.64):Math.min(490,h*.67)):(compact?Math.min(360,h*.44):Math.min(460,h*.59))};
-    if(kind==='note-pick')return {width:compact?Math.min(420,w-24):clamp(w*.40,330,480),
-      height:compact?Math.min(400,h*.58):Math.min(480,h*.65)};
-    const width=compact?kind==='footnote'?Math.min(273,w*.76):Math.min(300,w*.78):
-      kind==='footnote'?clamp(w*.26,255,350):clamp(w*.31,310,460);
-    const height=compact?(kind==='footnote'?215:kind==='search'?264:260):(kind==='footnote'?285:kind==='search'?350:380);
-    return {width,height:Math.min(height,h*(compact ? .4 : .55))};
-  }
-  function windowRange(lo,hi,direction,last){
-    if(direction<0&&lo>0){lo--;hi=Math.min(hi,lo+LIMIT-1);}
-    else if(direction>0&&hi<last){hi++;lo=Math.max(lo,hi-LIMIT+1);}
-    return {lo,hi};
-  }
+  const {LIMIT,MAX_PINNED,MAX_EXPANDED,clamp,slipScale,slipSize,windowRange,landing}=core;
   // A textarea has no DOM range in its text. Mirror the wrapped text (including
   // the suffix, for word wrapping), then scroll the real editor, not the page.
   function caretLine(field,win){
@@ -40,56 +23,70 @@
       return {top,bottom:top+Math.max(line.height,parseFloat(style.lineHeight)||0)};
     }finally{mirror.remove();}
   }
-  // Screen coordinates only. Prefer a side-by-side reading line on a desk,
-  // above a finger on a narrow screen. A dragged neighbour is an obstacle,
-  // never a reason to rearrange the rest of the desk.
-  function landing(lim,w,h,source,others,preferred){
-    const {left:l,top:t,right:r,bottom:b}=lim,gap=12;
-    const wide=r-l>=624,fitX=x=>clamp(x,l,r-w),fitY=y=>clamp(y,t,b-h);
-    let x=fitX(l+(r-l-w)*(wide ? .82 : .5)),y=fitY(t+(b-t-h)*.4);
-    const xs=new Set([l,r-w]),ys=new Set([t,b-h]);
-    const addEdges=a=>{
-      xs.add(fitX(a.left-w-gap));xs.add(fitX(a.right+gap));
-      ys.add(fitY(a.top-h-gap));ys.add(fitY(a.bottom+gap));
-    };
-    // Pinning retains the preview position unless a new neighbour (notably
-    // the just-folded search tab) would cover it.
-    if(preferred){x=fitX(preferred.left);y=fitY(preferred.top);}
-    else if(source){
-      const cx=(source.left+source.right)/2,cy=(source.top+source.bottom)/2;
-      const parent=others.find(a=>a.left<=cx&&cx<=a.right&&a.top<=cy&&cy<=a.bottom);
-      // Two windows read as a pair when their headings (or centres) line up.
-      const a=parent||source,west=a.left-l,east=r-a.right,north=a.top-t,south=b-a.bottom;
-      const beside=(wide||Math.max(north,south)<h+gap)&&Math.max(west,east)>=w+gap;
-      x=fitX((a.left+a.right-w)/2);y=fitY(parent?a.top:cy-h/2);
-      xs.add(x);ys.add(y);addEdges(source);
-      if(beside)x=east>=west?a.right+gap:a.left-w-gap;
-      else y=fitY(north>=h+gap||north>south?a.top-h-gap:a.bottom+gap);
+  // A folded slip and its expanded reader can live in different layers,
+  // even across a modal dialog. Fly only the paper and its short label:
+  // never duplicate an editor, an ID, a large search result or a live toolbar.
+  function deskMotion(win){
+    const running=new WeakMap();
+    const stop=node=>running.get(node)?.();
+    function excerpt(node){
+      const list=node.querySelector('.compare-slip__scroll,#vf-scroll');
+      if(!list?.clientHeight||node.id==='verse-finder')return;
+      // Use the visible line rather than a cached first verse. Never put a
+      // draft, hidden pane or input value in a temporary element.
+      const b=list.getBoundingClientRect();
+      const hit=list.ownerDocument.elementFromPoint(b.left+b.width*.45,b.top+Math.min(b.height/2,24));
+      const row=hit?.closest('.compare-slip__paragraph,summary,.vf-hit,.study-notes__text,.study-notes__view-text');
+      if(!row||!list.contains(row))return;
+      const verses=[...row.querySelectorAll('.compare-slip__verse')];
+      const i=verses.findIndex(v=>v.getBoundingClientRect().bottom>b.top+4);
+      return (i<0?row.textContent:verses.slice(i,i+5).map(v=>v.textContent).join(' ')).trim().slice(0,240);
     }
-    if(!others.length)return {left:x,top:y};
-    xs.add(x);ys.add(y);
-    for(const a of others){
-      addEdges(a);
-      // Where full separation is impossible leave earlier titles operable.
-      ys.add(fitY(a.head+4));
+    function capture(from){
+      if(!from)return;
+      stop(from);
+      if(!from.animate||win.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+      const start=from.getBoundingClientRect();
+      if(!start.width||!start.height)return;
+      const label=node=>node.querySelector('.compare-slip__title strong,#vf-tab span')?.textContent.trim();
+      const text=label(from),snippet=excerpt(from);
+      return to=>{
+        if(!to?.isConnected)return;
+        stop(to);
+        if(to.matches('.vf-result-tab'))to.parentElement.scrollTop=to.parentElement.scrollHeight;
+        const end=to.getBoundingClientRect();
+        if(!end.width||!end.height)return;
+        const doc=to.ownerDocument,style=win.getComputedStyle(to.matches('.vf-result-tab')?to.querySelector('#vf-tab'):to);
+        const opening=end.height>start.height;
+        const time=opening?280:245;
+        const paper=doc.createElement('div');
+        paper.className='desk-flight';paper.setAttribute('aria-hidden','true');
+        paper.textContent=label(to)||text||'搜索结果';
+        const body=opening?excerpt(to):snippet;
+        if(body){
+          const line=doc.createElement('span');
+          line.style.width=(Math.max(start.width,end.width)-22)+'px';
+          line.style.fontSize='15px';line.style.lineHeight='1.85';line.textContent=body;
+          paper.append(line);
+          line.animate([{opacity:opening?0:.9},{opacity:opening ? .9 : 0}],{duration:time,fill:'both'});
+        }
+        paper.style.background=style.getPropertyValue('--slip-paper')||style.getPropertyValue('--read-paper')||'#f7efdf';
+        paper.style.color=style.getPropertyValue('--slip-ink')||style.color;
+        (to.closest('dialog[open]')||doc.body).append(paper);
+        const frame=r=>({transform:'translate3d('+r.left+'px,'+r.top+'px,0)',width:r.width+'px',height:r.height+'px'});
+        const fly=paper.animate([frame(start),frame(end)],{duration:time,easing:'cubic-bezier(.32,.08,.15,1)',fill:'both'});
+        const reveal=to.animate([{opacity:0},{opacity:0,offset:.58},{opacity:1}],{duration:time});
+        const fade=paper.animate([{opacity:1},{opacity:1,offset:.61},{opacity:0}],{duration:time});
+        function finish(){
+          running.delete(from);running.delete(to);
+          fly.onfinish=fly.oncancel=null;
+          paper.remove();fly.cancel();fade.cancel();reveal.cancel();
+        }
+        running.set(from,finish);running.set(to,finish);
+        fly.onfinish=fly.oncancel=finish;
+      };
     }
-    // At most two other expanded readers, plus the small folded-tab rail.
-    // Check their edges, not a pixel grid. All measurements precede scoring.
-    let best=Infinity,answer;
-    for(const left of xs)for(const top of ys){
-      const overlap=(a,end=a.bottom,pad=0)=>
-        Math.max(0,Math.min(left+w,a.right+pad)-Math.max(left,a.left-pad))*
-        Math.max(0,Math.min(top+h,end+pad)-Math.max(top,a.top-pad));
-      let score=Math.hypot(left-x,top-y)/Math.hypot(w,h);
-      if(source)score+=30*overlap(source,source.bottom,6)/Math.max(1,(source.right-source.left+12)*(source.bottom-source.top+12));
-      for(const a of others){
-        const width=Math.max(1,Math.min(a.right-a.left,w));
-        score+=5*overlap(a)/(width*Math.min(h,a.bottom-a.top));
-        score+=8*overlap(a,a.head)/(width*(a.head-a.top));
-      }
-      if(score<best){best=score;answer={left,top};}
-    }
-    return answer;
+    return {capture,stop};
   }
   // These controls can disappear synchronously (e.g. the chapter grid).
   // Only the click currently being dispatched can supply an origin. No
@@ -142,10 +139,10 @@
     reveal.onfinish=reveal.oncancel=finish;
     return finish;
   }
-  function createWindow({stage,scripture,id,role,home=stage.parentElement,dock,onExpand,onUse,onHide,select,getZoom,nextSource,obstacles}){
+  function createWindow({stage,scripture,id,role,home=stage.parentElement,dock,onExpand,onUse,onHide,onShelf,select,getZoom,nextSource,obstacles}){
     const doc=stage.ownerDocument,win=doc.defaultView;
     let config=null,stream=null,lo=0,hi=0,activeRow=null,rows=[],manual=null,adjust=null,placed=null,foldedMark=null;
-    let lastTop=0,lastChapter=null,collapsed=false,loadedAt=0;
+    let lastTop=0,lastChapter=null,collapsed=false,loadedAt=0,resumePick=null;
     let source=null,automatic=null,stopArrival;
     const interrupt=()=>stopArrival?.();
     const bounds=()=>placed&&{left:placed.left,top:placed.top,right:placed.left+placed.width,
@@ -169,11 +166,57 @@
       svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
       line.setAttribute('d',path);svg.append(line);b.append(svg);return b;
     };
-    const toggle=()=>collapsed?onExpand?.():collapse(true);
+    const toggle=()=>{
+      if(collapsed)return onExpand?.();
+      if(onShelf&&panel.dataset.role==='preview')return onShelf();
+      collapse(true);
+    };
     const minimize=btn('compare-slip__icon compare-slip__minimize','−','收起经文浮窗',toggle);
     const exit=btn('compare-slip__icon','×','关闭经文浮窗',()=>close('dismiss',true));
     const resize=btn('compare-slip__resize','','拖动调整浮窗大小；也可使用方向键');
     const back=action('back','返回搜索结果','M20 12H4m7-7-7 7 7 7',()=>close('back',true));
+    const copy=action('copy','复制经文正文','M8 6V4.5A1.5 1.5 0 0 1 9.5 3h9A1.5 1.5 0 0 1 20 4.5v12M5.5 7h9a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 19.5v-11A1.5 1.5 0 0 1 5.5 7Z',copyBody);
+    copy.dataset.quoteCopy='';
+    const copyArea=node('div','compare-slip__manual'),notice=node('div','compare-slip__copy-status');
+    notice.setAttribute('role','status');
+    copyArea.addEventListener('focusout',({target})=>win.queueMicrotask(()=>target.remove()));
+    let copying=false,copyVersion=0,noticeTimer;
+    function clearCopy(){
+      copyVersion++;copying=false;copyArea.replaceChildren();
+      win.clearTimeout(noticeTimer);notice.textContent='';
+    }
+    function copySource(settings){
+      clearCopy();
+      if(settings.rows?.length&&settings.source!=='directory'&&!settings.picker)tools.insertBefore(copy,jump);
+      else copy.remove();
+    }
+    function tellCopy(message){
+      notice.textContent=message;
+      noticeTimer=win.setTimeout(()=>notice.textContent='',2400);
+    }
+    async function copyBody(){
+      if(!config||collapsed||copying||!copy.isConnected)return;
+      clearCopy();
+      const version=copyVersion,clipboard=win.PaperTextSelection;
+      copying=true;
+      try{
+        // Scroll and the moving title are not selections. Only a deliberate
+        // new selection overrides the original citation, even across chunks.
+        const selected=picking?.selection();
+        const target=selected?.length?selected.flatMap(row=>row.chapter?
+          scripture.index(row.code).chunks.find(c=>c.chapter===row.ch).rows:row):config.rows;
+        const text=scripture.quote(target,{bodyOnly:true});
+        if(!text.trim())return tellCopy('未能读取完整经文');
+        const ok=await clipboard.writeText(win,text);
+        if(version!==copyVersion)return;
+        if(!ok&&!clipboard.fallbackCopy(doc,copyArea,text)){
+          tellCopy('无法自动复制，请手动复制已选文字');return;
+        }
+        if(!ok)copy.focus({preventScroll:true});
+        tellCopy('已复制经文正文');
+      }catch{if(version===copyVersion)tellCopy('未能复制经文，请重试');}
+      finally{if(version===copyVersion)copying=false;}
+    }
     const jump=action('jump','在主书查看','M13 5h6v6m0-6-8 8m7 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',()=>{if(activeRow)config?.onJump?.(activeRow);});
     const pin=action('pin','固定经文浮窗','m15 4 5 5-3 1-3 4 .5 2.5L13 18l-7-7 1.5-1.5 2.5.5 4-3 1-3ZM9.5 14.5 4 20',()=>config?.onPin?.(config.rows,activeRow));
     let notePicked=[];
@@ -190,8 +233,11 @@
     scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','浮窗经文');
     tools.setAttribute('role','group');tools.setAttribute('aria-label','浮窗操作');
     tools.append(back,jump,pin,minimize,exit);head.append(name,tools);
-    panel.append(head,scroll,resize);home.append(panel);
-    const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,active:()=>!config?.picker&&!config?.readOnly,...select});
+    panel.append(head,scroll,resize,copyArea,notice);home.append(panel);
+    const type=win.V25SlipType?.attach({panel,head,scroll,before:tools,
+      capture:()=>readingMark(true),restore:mark=>reflow(mark)});
+    const picking=select&&win.V25FloatSelection?.mount({panel,scroll,scripture,current:()=>activeRow,
+      onPickChange:clearCopy,active:()=>!!config&&!collapsed&&!panel.hidden&&!config.picker&&!config.readOnly,...select});
     const pickingHints=['data-verse-picking','aria-keyshortcuts','aria-description'].map(attr=>[attr,scroll.getAttribute(attr)]);
     const clock=()=>win.performance.now();
     function limits(){
@@ -216,19 +262,53 @@
     function reflow(restore=null){
       if(!config||panel.hidden||collapsed)return;
       const readingPreview=panel.hasAttribute('data-reading-preview');
-      const view=limits(),z=config.picker||readingPreview?1:getZoom(),compact=win.innerWidth<640;
+      const searchResult=!!config.searchResult;
+      const desktop=searchResult&&doc.documentElement.hasAttribute('data-pc-finder');
+      const pairedSearch=searchResult&&doc.documentElement.hasAttribute('data-phone-finder');
+      const view=limits(),z=config.picker||readingPreview||pairedSearch?1:getZoom(),compact=win.innerWidth<640;
       const editing=editor&&doc.activeElement===editor;
       if(!editing||!resting||Math.abs(view.width-resting.width)>24||Math.abs(view.scale-resting.scale)>.02||view.height>resting.height)resting=view;
       const keyboard=editing&&(compact||win.matchMedia('(pointer:coarse)').matches)&&resting.height-view.height>=90;
       // Keep the user's full window size. The keyboard can cover its bottom;
       // only the editor and caret need to be reachable in the visual viewport.
-      const lim=keyboard?resting:view;
+      let lim=keyboard?resting:view;
+      // Leave an interactive strip of results, not just the finder title.
+      // Dragged windows remain under the reader's control.
+      const finder=searchResult&&!manual&&doc.getElementById('verse-finder');
+      if(finder&&!finder.hidden&&!finder.hasAttribute('data-note-search')){
+        const r=finder.getBoundingClientRect();
+        if(desktop&&lim.right-r.right>=270&&lim.right-r.right>r.left-lim.left)lim={...lim,left:r.right+6};
+        else if(r.left-lim.left>=270)lim={...lim,right:r.left-6};
+        else if(r.top-lim.top>116)lim={...lim,bottom:r.top-6};
+      }
+      if(searchResult&&!manual){
+        const tabs=dock.getBoundingClientRect();
+        // The finder folds to a tab when pinned. Reserve its row before
+        // placement so the tab cannot cover the unchanged window header.
+        const tabBottom=Math.max(tabs.bottom,tabs.top+32);
+        lim={...lim,top:Math.max(lim.top,Math.min(tabBottom+4,lim.bottom-110))};
+      }
       const base=slipSize(config.kind,win.innerWidth,lim.height,compact,config.material,readingPreview);
       const roomW=Math.max(1,lim.right-lim.left),roomH=Math.max(1,lim.bottom-lim.top);
-      const width=clamp((manual?.width??base.width)*z,Math.min(214*z,roomW),roomW);
-      const height=clamp((manual?.height??base.height)*z,Math.min(152*z,roomH),roomH);
+      const rank=Number(panel.dataset.searchRank)||0;
+      const column=desktop&&!manual&&core.searchColumn(roomW,z,Number(panel.dataset.searchCount)||1,rank);
+      const width=column?column.width:clamp((manual?.width??base.width)*z,Math.min(214*z,roomW),roomW);
+      const step=searchResult&&!manual&&!column?Math.min(44*z,Math.max(0,(roomH-100)/2)):0;
+      const available=roomH-step*rank;
+      const height=clamp((manual?.height??base.height)*z,Math.min(152*z,available),available);
       let left,top;
       if(manual)({left,top}=manual);
+      else if(column){
+        left=lim.left+column.offset;
+        top=lim.top+(roomH-height)/2;
+      }else if(searchResult){
+        // Keep the paired result stack clear of the finder and its other headers.
+        // Reserve two more header rows so opening another hit never hides the first.
+        const cue=source?.cue;
+        const baseY=lim.top+Math.max(0,roomH-height-2*step);
+        top=baseY+rank*step;
+        left=cue?clamp((cue.left+cue.right-width)/2,lim.left,lim.right-width):lim.right-width;
+      }
 
       else{
         // Freeze the launch geometry, not the paper camera. Only a live
@@ -238,7 +318,7 @@
         if(!prev||width!==prev.width||height!==prev.height||
           lim.left!==prev.lim.left||lim.top!==prev.lim.top||lim.right!==prev.lim.right||lim.bottom!==prev.lim.bottom||
           cue?.left!==prev.cue?.left||cue?.top!==prev.cue?.top||cue?.right!==prev.cue?.right||cue?.bottom!==prev.cue?.bottom){
-          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel),config.pinAt)};
+          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel))};
         }
         ({left,top}=automatic);
       }
@@ -339,30 +419,90 @@
       const b=panel.getBoundingClientRect();
       return {left:b.left,top:b.top,width:b.width,height:b.height};
     }
-    function sizeFrom(handle,kind){
-      handle.onpointerdown=e=>{
-        if(e.button!==0||adjust||collapsed)return;
-        e.preventDefault();adjust={id:e.pointerId,handle,x:e.clientX,y:e.clientY,box:shape()};
-        panel.dataset.adjust=kind;handle.setPointerCapture(e.pointerId);handle.focus({preventScroll:true});
-      };
+    let blockTap=false,tapButton=null;
+    const headerHold=320;
+    function endAdjust(){
+      if(!adjust)return;
+      const {timer,handle,id}=adjust;
+      win.clearTimeout(timer);adjust=null;delete panel.dataset.adjust;
+      if(handle.hasPointerCapture(id))handle.releasePointerCapture(id);
+    }
+    // One owner for the entire header. Transfer capture only once a hold
+    // wins, so a short tap is still a native button click (including IME).
+    head.addEventListener('click',e=>{
+      if(blockTap&&e.detail){e.stopImmediatePropagation();e.preventDefault();}
+    },true);
+    head.oncontextmenu=e=>{if(!collapsed)e.preventDefault();};
+    head.addEventListener('touchstart',e=>{
+      if(e.touches.length>1){blockTap=true;tapButton=null;endAdjust();}
+    },{passive:true});
+    // Chromium can swallow the first compatibility click after a fast drag.
+    // Consume a validated tap once while touch activation is still live.
+    // A native mouse/keyboard click, or a collapsed tab, needs no proxy.
+    head.addEventListener('touchend',e=>{
+      const tapped=tapButton;tapButton=null;
+      if(collapsed||!e.cancelable||e.defaultPrevented)return;
+      if(blockTap){e.preventDefault();return;}
+      if(tapped&&!e.touches.length&&head.contains(tapped)&&tapped.contains(e.target)){
+        e.preventDefault();blockTap=true;tapped.click();
+      }
+    },{passive:false});
+    function sizeFrom(handle,kind,keyTarget=handle){
+      handle.addEventListener('pointerdown',e=>{
+        if(e.button!==0||e.isPrimary===false||adjust||collapsed)return;
+        const tool=kind==='move'&&!name.contains(e.target);
+        if(kind==='move'){blockTap=false;tapButton=null;}
+        const press=adjust={id:e.pointerId,handle,x:e.clientX,y:e.clientY,box:shape(),start:clock(),tool};
+        const start=()=>{
+          if(adjust!==press||collapsed||panel.hidden)return;
+          if(tool)blockTap=true;
+          panel.dataset.adjust=kind;handle.setPointerCapture(press.id);
+        };
+        if(tool){
+          // Mouse has no implicit touch capture; retain the release even
+          // when a quick movement has already left the toolbar.
+          if(e.pointerType==='mouse')e.target.setPointerCapture(e.pointerId);
+          press.timer=win.setTimeout(start,headerHold);
+        }else{
+          e.preventDefault();start();keyTarget.focus({preventScroll:true});
+        }
+      },true);
       handle.onpointermove=e=>{
         if(adjust?.id!==e.pointerId||adjust.handle!==handle)return;
-        const {box,x,y}=adjust,dx=e.clientX-x,dy=e.clientY-y,lim=limits();
+        const {box,x,y}=adjust,dx=e.clientX-x,dy=e.clientY-y;
+        if(!panel.dataset.adjust){
+          if(Math.hypot(dx,dy)>8)blockTap=true;
+          return;
+        }
         if(kind==='move'){
           fitRect({...box,left:box.left+dx,top:box.top+dy},kind);
         }
-        else fitRect({...box,width:Math.min(box.width+dx,lim.right-box.left),height:Math.min(box.height+dy,lim.bottom-box.top)},kind);
+        else{
+          const lim=limits();
+          fitRect({...box,width:Math.min(box.width+dx,lim.right-box.left),height:Math.min(box.height+dy,lim.bottom-box.top)},kind);
+        }
       };
-      const stop=e=>{if(adjust?.id===e.pointerId&&adjust.handle===handle){adjust=null;delete panel.dataset.adjust;}};
+      const stop=e=>{
+        if(adjust?.id!==e.pointerId||adjust.handle!==handle)return;
+        // Transferring implicit touch capture from an icon to the header
+        // dispatches a bubbling lostpointercapture on the old child.
+        if(e.type==='lostpointercapture'&&e.target!==handle)return;
+        if(adjust.tool){
+          if(e.type!=='pointerup'||clock()-adjust.start>=headerHold||
+             Math.hypot(e.clientX-adjust.x,e.clientY-adjust.y)>8)blockTap=true;
+          if(!blockTap&&e.pointerType==='touch')tapButton=e.target.closest('button:enabled');
+        }
+        endAdjust();
+      };
       for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,stop);
-      handle.onkeydown=e=>{
+      keyTarget.onkeydown=e=>{
         const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(!d||collapsed)return;
         e.preventDefault();const b=shape(),step=e.shiftKey?32:12,x=d[0]*step,y=d[1]*step;
         fitRect({left:b.left+(kind==='move'?x:0),top:b.top+(kind==='move'?y:0),
           width:b.width+(kind==='size'?x:0),height:b.height+(kind==='size'?y:0)},kind);
       };
     }
-    sizeFrom(name,'move');sizeFrom(resize,'size');
+    sizeFrom(head,'move',name);sizeFrom(resize,'size');
     function labelTitle(){
       if(!config)return;
       const study=config.kind==='study';
@@ -371,31 +511,57 @@
       name.setAttribute('aria-label',label+(collapsed?'，展开'+(study?(config.material?'资料':'问答'):'经文')+'浮窗':'，用方向键移动浮窗'));
       name.title=label+(collapsed?'；点击展开':'；拖动标题栏移动，也可使用方向键');
     }
-    function collapse(value){
+    function collapse(value,afterFold){
       if(value)automatic=null;
       interrupt();
+      endAdjust();blockTap=false;tapButton=null;
+      const play=collapsed!==value?win.V25DeskMotion?.capture(panel):null;
+      type?.hide();
       const focused=panel.contains(doc.activeElement);
-      if(value&&!collapsed){foldedMark=readingMark();releaseEditor();picking?.close();onHide?.();}
+      if(value&&!collapsed){
+        foldedMark=readingMark();releaseEditor();resumePick=picking?.suspend();
+        clearCopy();onHide?.();
+      }
       collapsed=value;panel.toggleAttribute('data-collapsed',value);
       const target=value&&dock?dock:config?.portal||home;
       if(panel.parentNode!==target)target.append(panel);
-      minimize.textContent=value?'+':'−';minimize.title=(value?'展开':'收起')+(config.kind==='study'?(config.material?'资料':'问答'):'经文')+'浮窗';
+      minimize.textContent=value?'':'−';minimize.title=(value?'展开':'收起')+(config.kind==='study'?(config.material?'资料':'问答'):'经文')+'浮窗';
       minimize.setAttribute('aria-label',minimize.title);minimize.setAttribute('aria-expanded',String(!value));
       labelTitle();placed=null;
-      if(!value){reflow(foldedMark);foldedMark=null;}
+      if(!value){
+        resumePick?.();resumePick=null;
+        reflow(foldedMark);foldedMark=null;
+      }
       else{
         // The folded tab is a control on the desk, not miniature body text.
         panel.style.zoom='1';panel.dataset.slipScale='1';
+        afterFold?.();
+        if(dock)dock.scrollTop=dock.scrollHeight;
         if(focused)name.focus({preventScroll:true});
       }
+      play?.(panel);
+    }
+    function shelve(portal,onJump,onPin){
+      const source=config;
+      // Detach from a transient citation or a fullscreen caller without
+      // rebuilding the verse stream or retaining callbacks into that screen.
+      config={kind:source.kind,label:source.label,rows:source.rows,cited:source.cited,
+        keywords:source.keywords,portal,onJump,onPin};
+      collapse(true,()=>source.onClose?.('pin',false));
     }
     function close(reason='dismiss',restore=false){
       if(!config)return;
+      endAdjust();blockTap=false;tapButton=null;
+      type?.hide();
+      if(reason==='dismiss'&&config.guard?.(()=>close('confirmed-exit',restore)))return;
+      win.V25DeskMotion?.stop(panel);
+      resumePick=null;foldedMark=null;collapsed=false;
+      panel.removeAttribute('data-collapsed');
       interrupt();automatic=null;source=null;placed=null;
-      releaseEditor();picking?.close();onHide?.();
+      releaseEditor();picking?.close();clearCopy();onHide?.();
       const closed=config;closed.onDispose?.();config=null;panel.hidden=true;notePicked=[];noteFooter.remove();
       rows=[];stream=null;activeRow=null;scroll.replaceChildren();
-      if(closed.portal&&panel.parentNode!==home)home.append(panel);
+      if(panel.parentNode!==home)home.append(panel);
       closed.onClose?.(reason,restore);
       if(restore&&(doc.activeElement===doc.body||panel.contains(doc.activeElement)))stage.focus({preventScroll:true});
     }
@@ -538,11 +704,28 @@
         ['PageUp','ArrowUp','Home'].includes(e.key)?-1:0;
       if(dir&&atEdge(dir))extend(dir);
     });
+    // Pin is not navigation. The preview's DOM belongs to its caller and is
+    // about to disappear. Transfer only its layout and live reading anchor.
+    function pinState(){
+      if(!placed||!activeRow||!stream)return null;
+      const mark=readingMark(true);
+      return {box:{...placed},lo,hi,top:scroll.scrollTop,offset:mark?.offset};
+    }
     function show(seed){
       const selected=config.rows,row=seed||selected[0];
       if(!row)return;
       config.cited=new Set((config.highlightRows??selected).map(v=>v.id));
       stream=scripture.index(row.code);lo=hi=row.chunk;
+      const pinned=config.pinned;
+      if(pinned){
+        // Keep the neighbouring chunks: a verse can straddle the viewport
+        // when the reader has already scrolled into the next chapter.
+        lo=pinned.lo;hi=pinned.hi;
+        scroll.replaceChildren(...Array.from({length:hi-lo+1},(_,i)=>renderChunk(lo+i)));gather();
+        const anchor=rows.find(r=>r.row.id===row.id)?.el;
+        scroll.scrollTop=anchor&&pinned.offset!=null?anchor.offsetTop-pinned.offset:pinned.top;
+        lastTop=scroll.scrollTop;loadedAt=0;aim(row);return;
+      }
       scroll.replaceChildren(renderChunk(row.chunk));gather();
       let target=rows.find(r=>r.row.id===row.id)?.el;
       // If the requested verse is near the bottom, include some following
@@ -559,9 +742,9 @@
       close('replace');
       config=settings;lastChapter=null;lastTop=0;activeRow=null;
       source=settings.origin||nextSource();
-      // The full-screen mobile library and deck hide the paper camera.
+      // The full-screen library, deck and SeeVerse hide the paper camera.
       // Keep these previews legible regardless of its zoom or fold state.
-      panel.toggleAttribute('data-reading-preview',config.kind==='note-citation'||
+      panel.toggleAttribute('data-reading-preview',config.kind==='note-citation'||config.kind==='seeverse'||
         (config.kind==='memory'&&doc.documentElement.hasAttribute('data-phone-finder')));
       panel.dataset.kind=config.kind;panel.hidden=false;
       panel.toggleAttribute('data-material',!!config.material);
@@ -573,40 +756,73 @@
       }
       exit.title=study?(config.material?'关闭资料浮窗':'关闭问答浮窗'):'关闭经文浮窗';exit.setAttribute('aria-label',exit.title);
       if(study){bookTitle.textContent=config.material?'经文资料':'思考问答';refTitle.textContent=config.title;}
-      back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=role==='preview';
+      back.hidden=!config.onBack;jump.hidden=!config.onJump;pin.hidden=!config.onPin;minimize.hidden=!!config.picker||!!config.readOnly;
+      copySource(config);
       if(config.picker)panel.insertBefore(noteFooter,resize);
-      manual=null;foldedMark=null;panel.removeAttribute('style');
+      // Same screen pixels, including a manually resized preview. Subsequent
+      // dragging, zooming and viewport clamping follow the normal manual path.
+      const box=config.pinned?.box,z=getZoom();
+      manual=box?{left:box.left,top:box.top,width:box.width/z,height:box.height/z}:null;
+      foldedMark=null;panel.removeAttribute('style');
+      type?.paint();
       collapse(false);
       if(study){scroll.scrollTop=0;config.render(scroll);}
       else show(config.seed);
       if(config.focus)scroll.focus({preventScroll:true});
-      if(!config.pinAt&&placed){
+      if(!config.pinned&&placed){
         const cue=automatic?.cue;
         const from=source?.from||(cue&&{x:(cue.left+cue.right)/2,y:(cue.top+cue.bottom)/2});
         stopArrival=arrive(panel,from,placed,()=>{stopArrival=null;});
       }
       return true;
     }
-    return {panel,scroll,bounds,open,close,collapse,reflow,picking,is:(kind)=>config?.kind===kind,
-      ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
+    function forgetSelection(){
+      resumePick=null;endAdjust();blockTap=!!tapButton;tapButton=null;
+      releaseEditor();picking?.close();clearCopy();type?.hide();
+    }
+    return {panel,scroll,bounds,pinState,forgetSelection,open,close,collapse,shelve,reflow,picking,copySource,is:(kind)=>config?.kind===kind,
+      limit:()=>config?.onLimit,ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
-  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,onHide}){
+  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,prepareQuestion,onHide}){
     const doc=stage.ownerDocument,win=doc.defaultView,home=doc.createElement('div'),dock=doc.createElement('div');
     const limitNote=doc.createElement('div');
+    win.V25DeskMotion=deskMotion(win);
     home.id='v25-compare-layer';dock.id='v25-compare-tabs';
     dock.setAttribute('role','group');dock.setAttribute('aria-label','已收起的浮窗');
     limitNote.id='v25-compare-limit';limitNote.setAttribute('role','status');
     stage.parentElement.append(home,dock,limitNote);
+    // The ordinary reader can give a wrapped row of tabs real space.
+    // Do not change the paper camera or the user's saved reading address.
+    new win.ResizeObserver(([entry])=>{
+      const h=Math.ceil(entry.contentRect.height);
+      if(h)doc.documentElement.style.setProperty('--desk-tab-height',h+'px');
+      else doc.documentElement.style.removeProperty('--desk-tab-height');
+    }).observe(dock);
     let limitTimer;
-    function showLimit(){
-      clearTimeout(limitTimer);
-      limitNote.textContent=`已有 ${MAX_PINNED} 个浮窗，请先关闭一个。`;
+    function clearLimit(){
+      clearTimeout(limitTimer);limitNote.textContent='';
+    }
+    function showLimit(notify){
+      clearLimit();
+      const message=`已有 ${MAX_PINNED} 个浮窗，请先关闭一个。`;
+      if(notify){notify(message);return;}
+      limitNote.textContent=message;
       limitTimer=setTimeout(()=>{limitNote.textContent='';},3500);
     }
     const wide=win.matchMedia('(min-width:800px)'),canZoom=win.CSS?.supports?.('zoom','1');
     const getZoom=()=>slipScale(Number(stage.dataset.scale),canZoom&&wide.matches);
     let clock=0,citationAnchor=null;
+    const searches=[],searchLayer=doc.createElement('div');
+    // A selection inside a search hit can open a fixed comparison or an
+    // editor. Bring that desk forward without closing the hit or its list.
+    // At equal depth the regular citation preview still comes last.
+    searchLayer.id='v25-search-windows';home.before(searchLayer);
+    let raised=null;
+    function raise(pin){
+      raised=pin;
+      home.style.zIndex=pin?'49':'';
+    }
     const opts={stage,scripture,dock,getZoom,nextSource:openingSource(doc,selectedBox),obstacles(panel){
       if(panel.closest('dialog[open]'))return [];
       const boxes=[...expanded(),preview].filter(r=>r.panel!==panel&&!r.panel.hidden).map(r=>r.bounds()).filter(Boolean);
@@ -616,28 +832,58 @@
       }
       return boxes;
     }};
-    const pickingFor=(reader,onFloat)=>marks&&{marks,memory,onStudy,hasStudy,onWriteNote,onFloat,
+    const pickingFor=(reader,onFloat)=>marks&&{marks,memory,onStudy,hasStudy,onWriteNote,onFloat,prepareQuestion,
       begin(){onBegin?.();clearSelection(reader());}};
-    const preview=createWindow({...opts,id:'v25-scripture-preview',role:'preview',
-      select:pickingFor(()=>preview,(locs,notice)=>openSelection(locs,notice,true))});
-    win.V25OverlayBack.register(preview.panel,{layer:49,dismiss:()=>preview.close('dismiss',true)});
+    // Only the active preview is attached to its caller. Shelved
+    // previews reuse this bounded pool and never consume fixed slots.
+    const previews=[];
+    let preview;
+    preview=makePreview();
+    function makePreview(){
+      const reader=createWindow({...opts,id:'v25-scripture-preview',role:'preview',dock,
+        onShelf:()=>shelvePreview(reader),onExpand:()=>activate(reader),
+        onUse:()=>{if(reader!==preview)used(reader);},
+        onHide:()=>{if(raised===reader)raise(null);},
+        select:pickingFor(()=>reader,(locs,notice)=>openSelection(locs,notice,reader===preview))});
+      previews.push(reader);
+      win.V25OverlayBack.register(reader.panel,{layer:()=>reader===preview||reader===raised?49:46,
+        order:()=>reader===preview?clock+1:reader.used,
+        active:()=>!reader.panel.hidden&&!reader.panel.hasAttribute('data-collapsed'),
+        dismiss:()=>reader.close('dismiss',true)});
+      return reader;
+    }
+    function shelvePreview(reader){
+      if(reader!==preview||reader.panel.hidden)return;
+      let next=previews.find(p=>p.panel.hidden);
+      if(!next&&previews.length>MAX_PINNED){showLimit(reader.limit());return;}
+      const key=previews.indexOf(reader)+1;
+      reader.panel.id='v25-kept-'+key;
+      reader.panel.dataset.role='kept';
+      next??=makePreview();
+      preview=next;
+      next.panel.id='v25-scripture-preview';next.panel.dataset.role='preview';
+      next.panel.removeAttribute('data-collapsed');
+      reader.shelve(home,row=>{reader.close('jump');onJump?.(row);},
+        (selected,seed)=>display(selected,{seed},{promote:reader}));
+    }
     const pins=Array.from({length:MAX_PINNED},(_,i)=>{
       const pin=createWindow({...opts,id:i===0?'v25-compare':i===1?'v25-compare-alt':'v25-compare-'+(i+1),
-        role:'fixed',home,dock,onExpand:()=>activate(pin),onUse:()=>used(pin),onHide:()=>{closeCitation(pin.panel);onHide?.(pin.panel);},
+        role:'fixed',home,dock,onExpand:()=>activate(pin),onUse:()=>used(pin),onHide:()=>{if(raised===pin)raise(null);closeCitation(pin.panel);onHide?.(pin.panel);},
         select:pickingFor(()=>pin,openSelection)});
       // Expanded fixed windows are still visible layers. Folded paper tabs are not.
-      win.V25OverlayBack.register(pin.panel,{layer:46,order:()=>pin.used,
+      win.V25OverlayBack.register(pin.panel,{layer:()=>raised===pin?49:46,order:()=>pin.used,
         active:()=>!pin.panel.hidden&&!pin.panel.hasAttribute('data-collapsed'),
         dismiss:()=>pin.close('dismiss',true)});
       return pin;
     });
-    const expanded=()=>pins.filter(pin=>!pin.panel.hidden&&!pin.panel.hasAttribute('data-collapsed'));
+    const expanded=()=>[...pins,...searches,...previews].filter(pin=>pin!==preview&&!pin.panel.hidden&&!pin.panel.hasAttribute('data-collapsed'));
     function reposition(){for(const reader of [...expanded(),preview])reader.reflow();}
     win.addEventListener('v25-camera-changed',reposition);
     win.addEventListener('resize',reposition);
     win.visualViewport?.addEventListener('resize',reposition);
     win.visualViewport?.addEventListener('scroll',reposition);
     function used(pin){
+      raise(!pin.is('search')&&searches.some(r=>!r.panel.hidden&&!r.panel.hasAttribute('data-collapsed'))?pin:null);
       pin.used=++clock;
       pin.panel.style.setProperty('--slip-priority',pin.used);
     }
@@ -646,22 +892,38 @@
       // A preview borrows screen space, never a fixed-window slot.
       if(opened.length+Number(!preview.panel.hidden)>=MAX_EXPANDED)ordered[0]?.collapse(true);
     }
+    function place(pin){
+      // Reusing rank 0 for the newest result would cover both earlier
+      // headers. Compact the surviving automatic windows in stacking order
+      // only when adding/restoring a window, never during a title drag.
+      if(searches.includes(pin)){
+        const live=expanded().filter(item=>searches.includes(item)).sort((a,b)=>a.used-b.used);
+        for(const [rank,item] of live.entries()){
+          item.panel.dataset.searchCount=live.length+1;
+          item.panel.dataset.searchRank=rank;
+          item.reflow();
+        }
+        pin.panel.dataset.searchCount=live.length+1;
+        pin.panel.dataset.searchRank=live.length;
+      }
+    }
     function activate(pin,keepOpen){
-      if(pin.panel.hasAttribute('data-collapsed')){makeRoom(keepOpen);pin.collapse(false);}
+      if(pin.panel.hasAttribute('data-collapsed')){makeRoom(keepOpen);place(pin);pin.collapse(false);}
       used(pin);pin.focus();
     }
-    function displaySlot(key,settings,{promote=false,keepOpen}={}){
+    function displaySlot(key,settings,{promote=false,keepOpen,onLimit}={}){
       const existing=pins.find(pin=>!pin.panel.hidden&&pin.key===key);
+      if(existing)existing.copySource(settings);
       const target=existing||pins.find(pin=>pin.panel.hidden);
-      if(!target){showLimit();return false;}
-      clearTimeout(limitTimer);limitNote.textContent='';
+      if(!target){showLimit(onLimit);return false;}
+      clearLimit();
       if(promote){
-        const former=preview;
-        if(settings.seed)settings.pinAt=former.bounds();
+        const former=promote===true?preview:promote;
+        if(settings.seed)settings.pinned=former.pinState();
         former.close('pin');
       }
-      if(existing){activate(existing,keepOpen);existing.reopen(settings.mode);return true;}
-      makeRoom(keepOpen);
+      if(existing&&!settings.pinned){activate(existing,keepOpen);existing.reopen(settings.mode);return true;}
+      if(!existing||target.panel.hasAttribute('data-collapsed'))makeRoom(keepOpen);
       target.key=key;
       if(settings.kind==='study'){target.panel.dataset.studyKey=key;delete target.panel.dataset.citation;}
       else{target.panel.dataset.citation=key;delete target.panel.dataset.studyKey;}
@@ -672,10 +934,10 @@
     function display(rows,settings={},options){
       return displaySlot(rows.map(row=>row.id).sort().join('|'),{kind:'compare',label:'经文对照',rows,onRead,onJump,...settings},options);
     }
-    function openStudy({key,title,fullTitle,render,restore,material=false,mode,focus=true,onReopen,onDispose}){
+    function openStudy({key,title,fullTitle,render,restore,material=false,mode,focus=true,onReopen,onDispose,guard}){
       const fromPreview=!!restore&&preview.panel.contains(restore);
       const keepOpen=sourcePin(fromPreview?citationAnchor:restore);
-      return displaySlot('study:'+key,{kind:'study',title,fullTitle,render,material,mode,focus,onReopen,onDispose,ariaLabel:(material?'经文资料 ':'思考问答 ')+fullTitle,
+      return displaySlot('study:'+key,{kind:'study',title,fullTitle,render,material,mode,focus,onReopen,onDispose,guard,ariaLabel:(material?'经文资料 ':'思考问答 ')+fullTitle,
         onClose(_,focus){if(focus&&restore?.isConnected&&restore.getClientRects().length)restore.focus({preventScroll:true});}},{keepOpen,promote:fromPreview});
     }
     function sourcePin(anchor){return pins.find(pin=>!pin.panel.hidden&&anchor&&pin.panel.contains(anchor));}
@@ -686,13 +948,27 @@
       return display(run,{label:'对照 · '+scripture.label(a,b)},fromPreview?{promote:true,keepOpen:sourcePin(citationAnchor)}:undefined);
     }
     function clearSelection(except){
-      for(const reader of [...pins,preview])if(reader!==except)reader.picking?.reset();
+      for(const reader of [...pins,...searches,...previews])if(reader!==except)reader.picking?.reset();
     }
-    function refreshHighlights(){for(const reader of [...pins,preview])if(!reader.panel.hidden&&!reader.is('note-pick'))reader.picking?.render();}
-    function open(loc){
+    function refreshHighlights(){for(const reader of [...pins,...searches,...previews])if(!reader.panel.hidden&&!reader.is('note-pick'))reader.picking?.render();}
+    function open(loc,{source}={}){
       const resolved=scripture.resolve(loc);
       if(!resolved.length){feedback('找不到此处经文');return false;}
-      return display(resolved);
+      return display(resolved,{source:loc.ref||loc.verse?source:'directory'});
+    }
+    // Never copy only the resolvable subset of a compound reference.
+    // A chapter citation can be represented by its first verse plus whole.
+    function previewRows(locs){
+      const targets=[];
+      for(const loc of locs){
+        const rows=scripture.resolve(loc);
+        if(!rows.length||!(loc.ref||loc.verse)){feedback('未能读取完整经文');return [];}
+        if(loc.whole){
+          const first=rows[0];
+          targets.push(...scripture.index(first.code).chunks[first.chunk].rows);
+        }else targets.push(...rows);
+      }
+      return scripture.from(targets);
     }
     function choices(parts){
       return parts.map(locs=>{
@@ -702,13 +978,48 @@
         return {locs,short:a.short+' '+ref,label:a.name+' '+ref};
       }).filter(Boolean);
     }
-    function openPreview(locs,settings){
+    // A search result uses the normal scripture reader and its own selection,
+    // scroll and Back entry. It never commandeers the single citation picker
+    // or writes to reading history before an explicit pin or jump.
+    function searchReader(){
+      const reader=createWindow({...opts,id:'v25-search-'+(searches.length+1),role:'preview',home:searchLayer,dock,
+        onExpand:()=>activate(reader),onUse:()=>used(reader),onHide:()=>onHide?.(reader.panel),
+        select:pickingFor(()=>reader,openSelection)});
+      searches.push(reader);
+      win.V25OverlayBack.register(reader.panel,{layer:49,order:()=>reader.used,
+        active:()=>!reader.panel.hidden&&!reader.panel.hasAttribute('data-collapsed'),
+        dismiss:()=>reader.close('dismiss',true)});
+      return reader;
+    }
+    function openSearch(locs,settings){
       const rows=scripture.from(locs);
+      if(!rows.length)return false;
+      const key=rows.map(r=>r.id).join('|');
+      clearLimit();
+      const existing=searches.find(r=>!r.panel.hidden&&r.key===key&&r.query===settings.query);
+      if(existing){activate(existing);return true;}
+      const target=searches.find(r=>r.panel.hidden)||(searches.length<MAX_PINNED&&searchReader());
+      if(!target){showLimit();return false;}
+      makeRoom();place(target);
+      target.key=key;target.query=settings.query;
+      target.panel.dataset.citation=key;
+      const ok=target.open({...settings,kind:'search',searchResult:true,rows,
+        onPin:(chosen,seed)=>display(chosen,{seed,keywords:settings.keywords,highlightRows:settings.highlightRows},{promote:target}),
+        onJump:row=>{if(Number.isInteger(row.page)){target.close('jump');settings.onJump(row);}},
+        onClose(reason,focus){target.query=null;settings.onClose(reason,focus);}
+      });
+      if(ok)used(target);
+      return ok;
+    }
+    function closeSearches(){for(const r of searches)r.close('account-changed');}
+    function arrangeSearches(){for(const r of searches)r.reflow();}
+    function openPreview(locs,settings){
+      const rows=previewRows(locs);
       if(!rows.length||rows.some(row=>row.code!==rows[0].code))return false;
       if(preview.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
       const pin=(selected,seed)=>display(selected,settings.keywords?.length?
         {seed,keywords:settings.keywords,label:'对照 · 搜索命中'}:{seed,highlightRows:settings.highlightRows},
-        {promote:true,keepOpen:settings.keepOpen});
+        {promote:true,keepOpen:settings.keepOpen,onLimit:settings.onLimit});
       return preview.open({...settings,rows,
         onPin:settings.readOnly?null:pin,
         onJump:settings.readOnly?null:settings.onJump||((row)=>{preview.close('jump');onJump?.(row);})});
@@ -753,8 +1064,19 @@
     doc.addEventListener('pointerdown',e=>{
       if(citationAnchor&&!preview.ownsTarget(e.target)&&!e.target.closest?.('.scripture-cite,.pcz-control,.zoom-tools'))closeCitation();
     },true);
-    function closeMaterials(){for(const pin of pins)if(!pin.panel.hidden&&pin.panel.hasAttribute('data-material'))pin.close('account-changed');}
-    return {open,openStudy,openSelection,openPreview,openNotePick,openCitation,closeCitation,choices,preview,clearSelection,refreshHighlights,closeMaterials};
+    // Persistent slots share one scope listener for the life of this desk.
+    // Unlike starting another selection, a change of owner invalidates
+    // folded selections and work still waiting on paper or the clipboard.
+    win.addEventListener('paper-note-scope-changed',()=>{
+      for(const reader of [...pins,...searches,...previews])reader.forgetSelection();
+      clearLimit();closeSearches();
+    });
+    function closeMaterials(){
+      for(const reader of previews)if(reader!==preview)reader.close('account-changed');
+      for(const pin of pins)if(!pin.panel.hidden&&pin.panel.hasAttribute('data-material'))pin.close('account-changed');}
+    return {open,openStudy,openSelection,openPreview,openSearch,closeSearches,arrangeSearches,
+      hasSearch:()=>searches.some(r=>!r.panel.hidden&&!r.panel.hasAttribute('data-collapsed')),
+      openNotePick,openCitation,closeCitation,choices,get preview(){return preview;},clearSelection,refreshHighlights,closeMaterials};
   }
   return {mount,windowRange,slipScale,LIMIT,MAX_PINNED,MAX_EXPANDED};
 });

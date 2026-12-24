@@ -447,6 +447,9 @@
     }
     return {get:model.get,query:model.query,write,setKind,remove,reanchor,status,refresh:refreshAll,resume,syncNow,invalidate:model.invalidate,
       descriptor:key=>states.get(key)?.desc,ready:()=>loaded,
+      // A delta reader can edit its cache before the first list response.
+      // Expose that distinction without changing sync, loading or writes.
+      searchState:()=>checked?'ready':readFailed||!online()?'unavailable':'pending',
       body:key=>states.get(key)?.text??model.get(key)?.text??'',
       hasPending:()=>[...states.values()].some(s=>s.pending.length)||!!pendingKinds(),
       listen(listener){listeners.add(listener);return ()=>listeners.delete(listener);},

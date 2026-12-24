@@ -1,78 +1,8 @@
 /* V25: a local verse finder. No query is sent to a server. */
 (function(root){
   'use strict';
-  const words=typeof module==='object'&&module.exports?require('./words.js'):root.V25Words,norm=words.key,limit=500;
-  const {groups,matches}=typeof module==='object'&&module.exports?require('./book-filter.js'):root.V25BookFilter;
-  // Match a single character outside any run of that character. A verse
-  // with both forms is a single result, eligible for the non-run sample.
-  function hasNonRepeated(key,term){
-    const width=term.length;
-    for(let i=key.indexOf(term);i>=0;i=key.indexOf(term,i+width)){
-      if((i<width||!key.startsWith(term,i-width))&&!key.startsWith(term,i+width))return true;
-    }
-    return false;
-  }
-  function singleHanPreview(rows){
-    if(rows.bySound||rows.terms?.length!==1||!/^\p{Script=Han}$/u.test(rows.terms[0]))return rows;
-    const single=r=>hasNonRepeated(r.key,rows.terms[0]);
-    // Only intervene if at least 90% of the first rendered batch is
-    // repeated-only. Keep the exact scope, cap, hits and highlight terms.
-    const batch=rows.slice(0,24);
-    if(batch.filter(single).length*10>batch.length||!rows.some(single))return rows;
-    const preview=Object.assign([],rows);
-    // Three pairs at most. Each pick is the next canonical match of that
-    // kind. Unpicked verses retain their original relative order.
-    for(let slot=0;slot<6;slot++){
-      const next=preview.findIndex((row,i)=>i>=slot&&single(row)===(slot%2===0));
-      if(next<0)break;
-      if(next!==slot)preview.splice(slot,0,preview.splice(next,1)[0]);
-    }
-    return preview;
-  }
-  function catalogue(source,lookup,scripture){
-    const rows=[],byBook=new Map();
-    for(const b of source.books){
-      for(const alias of [b.code,b.short,b.name])byBook.set(norm(alias),b.code);
-      if(scripture){
-        for(const r of scripture.index(b.code).rows)rows.push({book:b.name,code:b.code,ref:r.ref,page:r.page,text:r.text,key:norm(r.text),display:r.display});
-        continue;
-      }
-      for(const ch of b.chapters)for(const [n,text] of ch.verses){
-        const ref=ch.chapter+':'+n,page=lookup(b.code,ref);
-        if(!Number.isInteger(page)||typeof text!=='string')continue;
-        rows.push({book:b.name,code:b.code,ref,page,text,key:norm(text)});
-      }
-    }
-    return (raw,scope="all",{keywordsOnly=false}={})=>{
-      const q=norm(raw);
-      if(!q)return [];
-      const addr=!keywordsOnly&&/^(.+?)(\d+)(?:章|:)(\d+)节?$/.exec(q);
-      const book=addr&&byBook.get(addr[1]),ref=book&&(+addr[2]+':'+(+addr[3]));
-      const target=book&&(scripture?.resolve({code:book,ref})[0]?.ref||ref);
-      const result=[],need=book?[]:words.terms(raw),allowed=Array.isArray(scope)?new Set(scope):null;
-      function collect(bySound){
-        for(const r of rows){
-          if(allowed?!allowed.has(r.code):!matches(scope,r.code))continue;
-          let matched;
-          if(bySound){
-            matched=bySound(r.key);if(!matched)continue;
-          }else if(book?r.code!==book||r.ref!==target:!words.ordered(r.key,need))continue;
-          if(result.length===limit){result.truncated=true;break;}
-          result.push(matched?{...r,matched}:r);
-        }
-      }
-      collect();
-      // Preserve the exact corpus result set whenever possible. A fallback
-      // has per-verse spellings for the list, preview and printed highlights.
-      if(!book&&!result.length){
-        const match=words.soundMatcher(need);
-        if(match)collect(match);
-        if(result.length)result.bySound=true;
-      }
-      result.terms=need;return result;
-    };
-  }
-  if(typeof module==='object'&&module.exports){module.exports={catalogue,groups,hasNonRepeated,singleHanPreview};return;}
+  if(typeof module==='object'&&module.exports){module.exports=require('./search-core.js');return;}
+  const words=root.V25Words,{catalogue,groups,singleHanPreview,limit}=root.V25SearchCore;
   root.V25BookGroups=groups;
   root.mountVerseFinder=({navigate,interrupt,origin,restore,camera,scripture,citationLinks,windows,noteLibrary,attachAccessory})=>{
     const $=id=>document.getElementById(id),panel=$('verse-finder'),tab=$('vf-tab'),input=$('vf-input'),list=$('vf-list'),scroll=$('vf-scroll'),stage=$('stage'),more=$('vf-more'),passage=$('vf-context');
@@ -85,16 +15,31 @@
     controls.innerHTML='<div id="vf-mode" role="group" aria-label="查找方式" hidden><button type="button" id="vf-locate" title="按经文地址定位"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg>定位</button></div>';
     scopes.before(controls);
     controls.append(scopes,status.parentElement);
-    const modes=$('vf-mode'),locateButton=$('vf-locate'),also=document.createElement('small');
+    const tools=document.createElement('div'),minimize=document.createElement('button');
+    tools.className='vf-tools';
+    minimize.type='button';minimize.id='vf-minimize';minimize.textContent='−';
+    minimize.setAttribute('aria-label','收起搜索结果');minimize.title='收起搜索结果';
+    end.textContent='×';end.setAttribute('aria-label','结束检索');
+    // Keep the live pair (including its size, keyboard and caret handlers).
+    const pair=panel.querySelector('.vf-foot .slip-type');
+    if(pair)tools.append(pair);
+    tools.append(minimize,end);$('vf-form').after(tools);
+    const modes=$('vf-mode'),locateButton=$('vf-locate');
     const label=document.createElement('span');label.textContent='关键词';
-    also.id='vf-also';also.hidden=true;
-    forceKeyword.append(label,also);
+    forceKeyword.append(label);
     modes.append(forceKeyword);
     const notesButton=document.createElement('button');
     notesButton.id='vf-notes';notesButton.type='button';
     notesButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v14l-4 4H5zM14 21v-5h5M9 8h6M9 12h5"/></svg>笔记';
     notesButton.title='搜索我的笔记正文和关联经文';
     if(noteLibrary)modes.append(notesButton);
+    const badges={};
+    for(const [kind,button] of Object.entries({locate:locateButton,keyword:forceKeyword,notes:notesButton})){
+      const badge=document.createElement('small');
+      badge.className='vf-count';badge.id=button.id+'-count';
+      button.setAttribute('aria-describedby',badge.id);
+      button.append(badge);badges[kind]=badge;
+    }
     const ordering=document.createElement('div');
     ordering.id='vf-ordering';ordering.hidden=true;
     ordering.innerHTML='<span></span><button type="button" id="vf-order"></button>';
@@ -107,6 +52,24 @@
     const trigger=document.createElement('button');trigger.className='rh-toggle';trigger.type='button';trigger.title=finderName+'（Ctrl / ⌘ + K）';trigger.setAttribute('aria-label',finderName);
     const toolLabel=document.createElement('span');toolLabel.className='rh-tool-label';toolLabel.textContent='定位';toolLabel.setAttribute('aria-hidden','true');
     trigger.append(tab.querySelector('svg').cloneNode(true),toolLabel);
+    const resultTab=document.createElement('span'),caption=document.createElement('span'),tabClose=document.createElement('button');
+    resultTab.className='vf-result-tab';
+    tabClose.id='vf-tab-dismiss';tabClose.type='button';tabClose.textContent='×';
+    tabClose.setAttribute('aria-label','关闭搜索结果');tabClose.onclick=finish;
+    function dockResult(show){
+      const dock=show&&q&&$('v25-compare-tabs');
+      if(dock){
+        // Do not expose a private query on the desk.
+        const text=queryKind==='notes'?'笔记检索':queryKind==='locate'?'经文定位':'经文检索';
+        if(caption.textContent!==text)caption.textContent=text;
+        if(!resultTab.isConnected){
+          tab.append(caption);resultTab.append(tab,tabClose);dock.append(resultTab);
+        }
+      }else if(resultTab.isConnected){
+        caption.remove();stage.parentElement.append(tab);resultTab.remove();
+      }
+      return !!dock;
+    }
     document.querySelector('.rh-rail').prepend(trigger);
     for(const el of [trigger,tab])el.setAttribute('aria-controls',panel.id);
     const {create,lookupLabel}=root.V25NoteRefs;
@@ -114,12 +77,23 @@
     let mode='off',start=null,lookup,results=[],seen=new Set(),current=-1,anchor=null,q='',queryKind='locate',saveTimer,geom='',wide=false;
     let located=null,addressChoice=null;
     let scope='all',trails={},note=null,passagePick=null;
+    // Do not turn text typed on the private tab into a public saved query
+    // just because the reader checks the other tabs. Clear to start afresh.
+    let privateQuery=false;
+    const resume=document.createElement('button');
+    resume.type='button';resume.id='vf-resume';resume.textContent='返回上次搜索结果';
+    resume.hidden=true;panel.querySelector('.vf-head').after(resume);
+    let previous=null,passageSpot=null;
+    let accountEpoch=0;
+    const identity=()=>root.V25Account?.notesScope||'guest';
+    const rowKey=r=>r.item?.id||r.code+'.'+r.ref;
+    const publicTrails=t=>Object.fromEntries(Object.entries(t||{}).filter(([k])=>!k.startsWith('notes:')));
     const contextStream=root.V25AddressStream.create({viewport:scroll,host:passage,renderVerse:verseRow});
     const {set:setScope,close:closeGroups}=root.V25BookFilter.mount({
       bar:scopes,panel:$('vf-groups'),parent:panel,onChange:switchScope,
       keepEditing:()=>!note&&panel.hasAttribute('data-docked')&&document.activeElement===input,
       onToggle(open){
-        if(open)remember();
+        if(open){peers.cancel();remember();}
         // Only the separate note picker keeps the full-height second face.
         scroll.hidden=open&&!!note;layout();
         if(!open)restoreRow();
@@ -138,7 +112,7 @@
       }
       setScope(scope);
     }
-    const slot=()=>queryKind==='locate'?'address':queryKind==='notes'?'notes:'+scope:scope;
+    const slot=(kind=queryKind)=>kind==='locate'?'address':kind==='notes'?'notes:'+scope:scope;
     const trail=()=>({byBook,current,seen:[...seen],anchor,count:list.children.length,passage:contextStream.snapshot(),passagePick,addressChoice});
     function applyTrail(t){
       if(!t)return;
@@ -150,12 +124,13 @@
       }
       if(contextStream.active){
         contextStream.restore(t.passage);
+        passageSpot=contextStream.snapshot();
         if(Number.isInteger(t.passagePick))passagePick=t.passagePick;
         else if(t.current===0)passagePick=located.order; // Previously an exact address was the first list row.
         return;
       }
       current=results[t.current]?t.current:-1;seen=new Set((t.seen||[]).filter(i=>results[i]));append(Math.max(0,t.count-list.children.length));Array.from(list.children).forEach(decorate);
-      anchor=results[t.anchor?.i]?t.anchor:null;restoreRow();
+      anchor=t.anchor||null;restoreRow();
     }
     function switchScope(next){
       if(scope===next||scopes.hidden)return;
@@ -166,25 +141,35 @@
       (list.firstElementChild||input).focus({preventScroll:true});
     };
     // Anchor a row, not raw scrollTop: wrapping and line counts vary by width.
-    function remember(i){
-      if(contextStream.active){contextStream.snapshot();return;}
-      if(mode==='preview'||panel.hidden||scroll.hidden||!list.children.length)return;
-      const top=scroll.scrollTop,bottom=top+scroll.clientHeight,rows=list.children;
-      let r=rows[i??current];
-      if(!r||r.offsetTop<top||r.offsetTop>=bottom){
-        let lo=0,hi=rows.length-1;while(lo<hi){const m=(lo+hi)>>1;if(rows[m].offsetTop+rows[m].offsetHeight<=top)lo=m+1;else hi=m;}r=rows[lo];
-      }
-      anchor={i:+r.dataset.i,dy:r.offsetTop-top};
+    function remember(){
+      if(contextStream.active){passageSpot=contextStream.snapshot();return;}
+      if(panel.hidden||scroll.hidden||!list.children.length)return;
+      const top=scroll.scrollTop,rows=list.children;
+      let lo=0,hi=rows.length-1;
+      while(lo<hi){const m=(lo+hi)>>1;if(rows[m].offsetTop+rows[m].offsetHeight<=top)lo=m+1;else hi=m;}
+      const r=rows[lo];
+      anchor={id:rowKey(results[lo]),i:lo,dy:r.offsetTop-top};
     }
     let restoredTop=-1,restoredBox="";
     const boxKey=()=>[scroll.clientWidth,scroll.clientHeight,list.offsetHeight].join("/");
-    function restoreRow(){const r=list.children[anchor?.i];if(!contextStream.active&&r&&mode!=='preview'&&!panel.hidden&&!scroll.hidden){scroll.scrollTop=r.offsetTop-anchor.dy;restoredTop=scroll.scrollTop;restoredBox=boxKey();}}
+    function restoreRow(){
+      if(contextStream.active||!anchor||panel.hidden||scroll.hidden)return;
+      if(anchor.id&&(!results[anchor.i]||rowKey(results[anchor.i])!==anchor.id)){
+        const i=results.findIndex(r=>rowKey(r)===anchor.id);
+        if(i<0){anchor=null;return;}
+        anchor={...anchor,i};
+        if(i>=list.children.length)append(i+1-list.children.length);
+      }
+      const r=list.children[anchor.i];if(!r)return;
+      scroll.scrollTop=r.offsetTop-Math.max(1-r.offsetHeight,anchor.dy);
+      restoredTop=scroll.scrollTop;restoredBox=boxKey();
+    }
     new ResizeObserver(()=>{if(!panel.hidden)restoreRow();}).observe(list);
     function persist(){
       clearTimeout(saveTimer);
       if(note)return;
-      try{if(mode==='off'||queryKind==='notes')sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify({
-        mode,start,q,queryKind,scope,trails,...trail()}));}catch{}
+      try{if(mode==='off'||queryKind==='notes'||privateQuery)sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify({
+        mode,start,q,queryKind,scope,trails:publicTrails(trails),...trail()}));}catch{}
     }
     let mount=null,accessory;
     const joined=()=>!note&&!!accessory?.active();
@@ -208,6 +193,7 @@
         avail=visibleBottom-visibleTop;
       if(avail<=2*margin)return;
       if(note){
+        dockResult(false);
         const top=clamp((vv?.offsetTop||0)-stage.getBoundingClientRect().top,0,c.h)+8;
         const h=Math.max(70,Math.min(480,(vv?.height||c.h)-20));
         panel.hidden=false;tab.hidden=true;panel.dataset.layout=desktop?'wide':'narrow';
@@ -242,10 +228,13 @@
         w=Math.max(1,Math.min(joined()?accessory.width():460,visibleRight-visibleLeft-2*margin));
         height=Math.min(joined()?accessory.height():246,avail-2*margin);
       }
+      const paired=show&&joined()&&windows.hasSearch(),beside=paired&&visibleRight-visibleLeft>=w+286;
+      if(paired&&!beside)height=Math.min(height,Math.max(146,avail*.57));
       const g=[next,w,height].join(':');
       if(!contextStream.active&&!anchor&&!panel.hidden)remember();
       const wasHidden=panel.hidden;
-      panel.hidden=!show;tab.hidden=mode==='off'||mode==='preview'||show;panel.dataset.layout=next?'wide':'narrow';
+      panel.hidden=!show;tab.hidden=mode==='off'||show;panel.dataset.layout=next?'wide':'narrow';
+      const docked=dockResult(!tab.hidden);
       panel.toggleAttribute('data-docked',!next);
       trigger.setAttribute('aria-expanded',String(show));tab.setAttribute('aria-expanded',String(show));
       function place(node,scale,bounded=false){
@@ -263,22 +252,31 @@
         if(joined())accessory.update(height);
         if(shelf)Object.assign(panel.style,{left:shelf.left+'px',top:shelf.top+'px',transform:'none'});
         else if(next)place(panel,1);
-        else Object.assign(panel.style,{left:(visibleLeft+(visibleRight-visibleLeft-w)/2)+'px',top:(visibleBottom-margin-height)+'px',transform:'none'});
+        else Object.assign(panel.style,{left:(beside?visibleRight-w-margin:visibleLeft+(visibleRight-visibleLeft-w)/2)+'px',top:(visibleBottom-margin-height)+'px',transform:'none'});
+        if(paired)windows.arrangeSearches();
+        if(contextStream.active&&passageSpot&&(g!==geom||wasHidden))contextStream.restore(passageSpot);
         contextStream.layout();
+        if(contextStream.active)passageSpot=contextStream.snapshot();
         if(g!==geom||wasHidden)restoreRow();
-      }else if(!tab.hidden){
+      }else if(!tab.hidden&&!docked){
         // A collapsed search control is a paper tab, not a miniaturized
         // result list. Keep its touch/mouse target readable at every zoom.
         place(tab,1,true);
       }
       geom=g;wide=next;
     }
-    function setMode(next){
+    function setMode(next,animate=true){
+      if(next!=='browse')peers.cancel();
       if(next!=='browse')closeGroups();
       if(!panel.hidden)remember();
+      const folding=next==='tucked'&&!panel.hidden&&q;
+      const unfolding=next==='browse'&&resultTab.isConnected;
+      const play=animate&&(folding||unfolding)?root.V25DeskMotion?.capture(folding?panel:resultTab):null;
       mode=next;
-      if(next!=='preview'&&windows.preview.is('search'))windows.preview.close('screen');
-      layout();persist();
+      layout();
+      if(folding&&resultTab.isConnected)play?.(resultTab);
+      if(unfolding&&!panel.hidden)play?.(panel);
+      persist();
     }
     function open(edit=false){
       if(document.querySelector('dialog[open]'))return;
@@ -291,29 +289,81 @@
         const c=camera(),hx=c.x+mount.bx*c.scale,hy=c.y+mount.by*c.scale;
         if(hx<0||hx>c.w||hy<0||hy>c.h)mount=null;
       }
+      prepareIndex();
       scopeUI();interrupt();if(!onShelf())root.PaperImmersion?.hideChrome();setMode('browse');
       if(edit)input.focus({preventScroll:true});else if(contextStream.active||current>=0&&anchor?.i===current)landOnResult();else end.focus({preventScroll:true});
     }
     function tuck(){
       if(panel.hidden)return;
+      // A directory visit borrowed this panel from a minimized result. Put
+      // the same rows back without animating a directory into a result tab.
+      const borrowed=!q&&previous?.onDesk;
+      if(borrowed)resumeSaved();
       if(onShelf()&&!q){finish();return;}
-      input.blur();setMode('tucked');stage.focus({preventScroll:true});
+      input.blur();setMode('tucked',!borrowed);stage.focus({preventScroll:true});
+    }
+    function chooseBook(){
+      if(!q&&previous?.onDesk)tuck();else finish();
     }
     trigger.onclick=()=>{
       if(onShelf()&&!panel.hidden&&!input.value.trim()){finish();return;}
-      const fresh=joined();if(fresh&&start)finish();open(fresh);
+      const fresh=joined();
+      if(fresh&&start){
+        const parked=resultTab.isConnected;
+        finish();
+        if(parked&&previous)previous.onDesk=true;
+      }
+      open(fresh);
     };
+    minimize.onclick=tuck;
     tab.onclick=()=>open();noteClose.onclick=()=>{if(note)closeNote(note.owner,true);};
     root.V25OverlayBack.register(panel,{
       layer:()=>note?.portal||document.querySelector('.compare-slip:not([hidden])')?48:31,
-      // A verse preview hides the ordinary finder, but closing the verse
-      // reveals that same finder as the next layer.
-      active:()=>!panel.hidden||mode==='preview'&&windows.preview.is('search'),
+      active:()=>!panel.hidden,
       dismiss:()=>note?closeNote(note.owner,true,true):tuck()});
     $('vf-origin').onclick=()=>{if(start){tuck();restore(start);}};
-    function finish(){setMode('off');start=null;scope='all';trails={};scopeUI();input.value='';refresh(true,'locate');stage.focus({preventScroll:true});}
+    function discardPrevious(){
+      previous?.personal?.stop?.();previous=null;resume.hidden=true;
+    }
+    function finish(){
+      root.V25DeskMotion?.stop(panel);
+      setMode('off');
+      if(previous)previous.onDesk=false;
+      // A queued store notification already invalidates a private list, even
+      // if the reader closes it before the next animation frame.
+      const stale=notesFrame&&(queryKind==='notes'||privateQuery);
+      if(!note&&q&&!composing&&!stale&&input.value.trim()===q){
+        // Keep just one in-memory result set. No text is written to storage.
+        // Pending inactive counts belong to the original request, not resume.
+        if(countTimer)completeCounts();
+        else if(notesFrame)countNotes();
+        discardPrevious();
+        previous={owner:identity(),start,q,value:input.value,scope,queryKind,trails,trail:trail(),
+          privateQuery,results,canonical,preview,byBook,personal,totals};
+        personal=null;resume.hidden=false;
+      }
+      start=null;scope='all';trails={};input.value='';refresh(true,'locate');stage.focus({preventScroll:true});
+    }
+    function resumeSaved(focus=false){
+      if(!previous||previous.owner!==identity()){discardPrevious();return;}
+      if(note||composing||q)return;
+      const saved=previous;previous=null;resume.hidden=true;
+      // The empty entry has no active lookup. Don't cancel an already queued
+      // note-store change; it belongs to this result set.
+      input.blur();closeGroups();peers.cancel();
+      ({start,q,scope,queryKind,trails,privateQuery,results,canonical,preview,byBook,personal}=saved);
+      input.value=saved.value;addressChoice=saved.trail.addressChoice;anchor=null;
+      for(const [kind,args] of Object.entries(saved.totals))count(kind,...args);
+      syncActions();scopeUI();renderAddresses();syncAssist();layout();applyTrail(saved.trail);
+      if(focus){
+        const row=contextStream.active?contextStream.element(passageSpot?.index):list.children[anchor?.i??0];
+        (row||end).focus({preventScroll:true});
+      }
+      persist();
+    }
+    resume.onclick=event=>resumeSaved(!event.detail);
     end.onclick=finish;
-    root.V25PaperDock.onTap(stage,()=>{if(note)return;if(mode==='preview')backToResults();else if(!panel.hidden){
+    root.V25PaperDock.onTap(stage,()=>{if(note)return;if(!panel.hidden){
       if(joined()&&accessory.dismissKeyboard?.())return;
       tuck();
     }});
@@ -322,7 +372,7 @@
     });
     scroll.addEventListener('scroll',()=>{
       if(panel.hidden)return;
-      if(contextStream.active){clearTimeout(saveTimer);saveTimer=setTimeout(persist,100);return;}
+      if(contextStream.active){passageSpot=contextStream.snapshot();clearTimeout(saveTimer);saveTimer=setTimeout(persist,100);return;}
       if(restoredBox&&boxKey()!==restoredBox){restoreRow();return;}
       const wideNow=note?stage.clientWidth>=640:wideLayout(stage.clientWidth,Math.min(stage.clientHeight,root.visualViewport?.height||stage.clientHeight));
       if(wide===wideNow&&Math.abs(scroll.scrollTop-restoredTop)>.5){remember();restoredTop=-1;clearTimeout(saveTimer);saveTimer=setTimeout(persist,100);}
@@ -336,18 +386,19 @@
       const b=list.children[current];if(!b||panel.hidden)return;
       restoreRow();
       if(b.offsetTop+b.offsetHeight<=scroll.scrollTop||b.offsetTop>=scroll.scrollTop+scroll.clientHeight){
-        scroll.scrollTop=b.offsetTop;remember(current);
+        scroll.scrollTop=b.offsetTop;remember();
       }
       if(focus)b.focus({preventScroll:true});
       if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
         b.animate([{backgroundColor:'#e7c894',boxShadow:'inset 3px 0 #906634'},{backgroundColor:'#dfcda84a',boxShadow:'inset 2px 0 #9b7447'}],{duration:650,easing:'ease-out'});
       }
     }
-    function backToResults(){setMode('browse');landOnResult();persist();}
     function noteUI(){
       panel.toggleAttribute('data-note-search',!!note);
-      if(noteLibrary&&accessory)input.placeholder=note?'输入经文坐标或搜索关键词':'经文坐标、关键词或笔记';
+      if(noteLibrary&&accessory)input.placeholder=note?'输入经文坐标或搜索关键词':'坐标、关键词或笔记';
       if(note)field.append(forceKeyword);else locateButton.after(forceKeyword);
+      if(note)forceKeyword.removeAttribute('aria-describedby');
+      else forceKeyword.setAttribute('aria-describedby',badges.keyword.id);
       if(note)forceKeyword.removeAttribute('aria-pressed');
       panel.setAttribute('aria-label',note?'笔记经文检索笺':finderName);
       input.setAttribute('aria-label',note?'经文坐标或搜索关键词':finderName);
@@ -359,8 +410,8 @@
       if(note)closeNote(note.owner);
       closeGroups();remember();
       const saved={mode,start,scope,mount,trails,trail:trail(),query:input.value,queryKind};
-      if(windows.preview.is('search'))windows.preview.close('screen');
       const portal=options.owner.closest('#note-library');
+      dockResult(false);
       if(portal)portal.append(panel);
       note={...options,saved,portal};mode='browse';scope='all';mount=null;trails={};
       noteUI();scopeUI();input.value=options.query;refresh(true,'keyword');
@@ -372,13 +423,14 @@
       if(!note||owner&&owner!==note.owner&&!owner.contains(note.owner))return false;
       const {anchor:entry,saved}=note;
       if(windows.preview.is('note-pick'))windows.preview.close('screen');
-      if(note.portal)tab.before(panel);
+      // A minimized query may move the tab into the floating desk. Its
+      // location must never decide where the borrowed picker is returned.
+      if(note.portal)stage.parentElement.append(panel);
       closeGroups();note=null;noteUI();
-      mode=fromBack&&saved.mode!=='off'?'tucked':saved.mode==='preview'?'browse':saved.mode;
+      mode=fromBack&&saved.mode!=='off'?'tucked':saved.mode;
       start=saved.start;scope=saved.scope;mount=saved.mount;trails=saved.trails;input.value=saved.query;
       refresh(true,saved.queryKind);trails=saved.trails;applyTrail(saved.trail);scopeUI();layout();persist();
-      if(!fromBack&&saved.mode==='preview'&&(current>=0||passagePick!=null)&&focus)resumePreview();
-      else if(focus&&entry.isConnected)entry.focus({preventScroll:true});
+      if(focus&&entry.isConnected)entry.focus({preventScroll:true});
       return true;
     }
     function resumePreview(){
@@ -392,40 +444,53 @@
       const neighbor=inline&&located&&scripture.index(located.code)?.rows[i];
       const r=inline?(note&&located?.order===i?located:neighbor):results[i],b=inline?contextStream.element(i):list.children[i];
       if(!r||!b)return;
-      if(inline)passagePick=i;
-      else{const prev=current;current=i;seen.add(i);if(list.children[prev])decorate(list.children[prev],prev);decorate(b,i);}
-      if(focus){closeGroups();input.blur();remember(i);}
+      function markSeen(){
+        if(inline)passagePick=i;
+        else{const prev=current;current=i;seen.add(i);if(list.children[prev])decorate(list.children[prev],prev);decorate(b,i);}
+      }
+      if(focus){closeGroups();remember();input.blur();}
       const keywords=r.matched||results.terms;
       if(note){
         const session=note;
+        markSeen();
         windows.openNotePick(r.locations||{code:r.code,ref:r.ref},{owner:session.owner,picker:session.picker,keywords,
           onClose(reason,refocus){
             if(note===session&&refocus&&reason!=='screen'&&b.isConnected)landOnResult();
           }});
         return;
       }
-      const opened=windows.openPreview(r.locations||[{code:r.code,ref:r.ref}],{
-        kind:'search',label:'搜索命中经文',ariaLabel:'搜索结果经文浮窗',keywords,focus,onBack:true,
+      const source=results,epoch=accountEpoch;
+      const opened=windows.openSearch(r.locations||[{code:r.code,ref:r.ref}],{
+        query:q,
+        label:'搜索命中经文',ariaLabel:'搜索结果经文浮窗',keywords,focus,onBack:true,
         highlightRows:r.locations&&scripture.from(r.locations.filter(loc=>!loc.whole)),
-        onClose:reason=>{
-          if(mode!=='preview'||reason==='screen')return;
-          if(reason==='back'||reason==='dismiss')backToResults();
-          else setMode(reason==='pin'?'tucked':'browse');
+        onClose:(reason,refocus)=>{
+          if(epoch!==accountEpoch)return;
+          if(reason==='pin'&&!windows.hasSearch()&&!note&&source===results&&!panel.hidden){
+            setMode('tucked');return;
+          }
+          layout();
+          if(refocus&&!panel.hidden&&b.isConnected)b.focus({preventScroll:true});
         },
         onJump:loc=>{
-          if(!Number.isInteger(loc.page))return;
-          setMode('read');navigate(loc.page,{bookCode:loc.code,ref:loc.ref,search:true,keywords});
-          layout();if(wide)landOnResult(false);stage.focus({preventScroll:true});persist();
+          if(epoch!==accountEpoch||!Number.isInteger(loc.page))return;
+          const currentList=!note&&source===results&&!panel.hidden;
+          if(currentList)setMode('read');
+          navigate(loc.page,{bookCode:loc.code,ref:loc.ref,search:true,keywords});
+          layout();
+          if(currentList&&onShelf())landOnResult(false);
+          stage.focus({preventScroll:true});persist();
         }
       });
       if(!opened)return;
-      mode='preview';layout();persist();return true;
+      markSeen();
+      mode='browse';layout();persist();return true;
     }
-    function verseRow(row,current){
+    function verseRow(row,current,address=located?.address){
       const el=document.createElement('span'),number=document.createElement('sup');
       el.className='vf-context__verse';el.dataset.ref=row.ref;el.tabIndex=0;el.setAttribute('role','button');
       el.setAttribute('aria-label','打开经文：'+row.name+' '+row.display);el.setAttribute('aria-description',row.text);
-      const a=located?.address;
+      const a=address;
       const intersects=a?.lo!=null&&(row.ch>a.ch||row.ch===a.ch&&row.hi>=a.lo)&&
         (row.ch<(a.endCh??a.ch)||row.ch===(a.endCh??a.ch)&&row.lo<=a.hi);
       el.toggleAttribute('data-current',current||!note&&intersects);
@@ -447,34 +512,73 @@
       applyTrail(t);
       if(focus&&t.current>=0&&!document.querySelector('dialog[open]'))landOnResult();
     }
+    function watchNotes(query,within,countOnly=false){
+      // A queued callback may outlive stop(), or the reader may return to
+      // the same account. Only this subscription owns the active result set.
+      let live=true;
+      const epoch=accountEpoch,view=library?.findNotes(query,within,()=>{
+        if(live&&epoch===accountEpoch)notesChanged();
+      },countOnly);
+      if(!view)return;
+      return {...view,stop(){if(live){live=false;view.stop?.();}}};
+    }
     function notesChanged(){
-      if(!notesFrame)notesFrame=requestAnimationFrame(()=>{notesFrame=null;refreshNotes();});
+      if(previous?.queryKind==='notes'||previous?.privateQuery){discardPrevious();return;}
+      if(!notesFrame)notesFrame=requestAnimationFrame(()=>{
+        notesFrame=null;
+        // A background sync can complete while the finder is closed. It
+        // changes only the notes badge, not a cached public passage or list.
+        if(previous&&previous.owner===identity()){
+          previous.personal?.stop?.();
+            previous.personal=watchNotes(previous.q,previous.scope,true);
+          previous.totals.notes=[noteTotal(previous.personal)];
+          return;
+        }
+        if(composing||!q||note)return;
+        if(queryKind==='notes')refreshNotes();
+        else countNotes();
+      });
     }
     function openFound(i){
       const found=results[i];if(!found)return;
-      closeGroups();input.blur();current=i;seen.add(i);remember(i);
-      if(!library.openFound(found,()=>refreshNotes(true)))refreshNotes();
+      closeGroups();input.blur();current=i;seen.add(i);remember();
+      const epoch=accountEpoch,query=q,within=scope;
+      if(!library.openFound(found,()=>{
+        if(epoch===accountEpoch&&query===q&&within===scope&&!panel.hidden)refreshNotes(true);
+      }))refreshNotes();
+    }
+    function resultButton(kind,rows,i){
+      const r=rows[i],b=document.createElement('button'),hit=document.createElement('span'),
+        ref=document.createElement('strong'),excerpt=document.createElement('span');
+      b.type='button';b.dataset.i=i;ref.textContent=r.heading||(r.book+' '+(r.display||r.ref));
+      if(kind==='locate'){
+        b.className='vf-address-candidate';b.setAttribute('aria-label','定位到 '+ref.textContent);b.setAttribute('aria-description',r.text);
+      }
+      if(kind==='notes')library.paintSnippet(excerpt,r.item,r.terms);
+      else words.paint(excerpt,r.text,r.matched||rows.terms);
+      hit.className='vf-hit';hit.append(ref);if(kind!=='locate')hit.append('　');hit.append(excerpt);
+      b.append(hit);return b;
     }
     function append(count=24){
       const from=list.children.length;
       for(let i=from;i<Math.min(results.length,from+count);i++){
-        const r=results[i],b=document.createElement('button'),hit=document.createElement('span'),
-          ref=document.createElement('strong'),excerpt=document.createElement('span');
-        b.type='button';b.dataset.i=i;ref.textContent=r.heading||(r.book+' '+(r.display||r.ref));
-        if(queryKind==='locate'){
-          b.className='vf-address-candidate';b.setAttribute('aria-label','定位到 '+ref.textContent);b.setAttribute('aria-description',r.text);
-        }
-        if(queryKind==='notes')library.paintSnippet(excerpt,r.item,r.terms);
-        else words.paint(excerpt,r.text,r.matched||results.terms);
-        hit.className='vf-hit';hit.append(ref);if(!b.classList.contains('vf-address-candidate'))hit.append('　');hit.append(excerpt);
-        b.append(hit);decorate(b,i);b.onclick=()=>queryKind==='notes'?openFound(i):isAddressList()?chooseAddress(i):previewResult(i);list.append(b);
+        const b=resultButton(queryKind,results,i);
+        decorate(b,i);b.onclick=()=>queryKind==='notes'?openFound(i):isAddressList()?chooseAddress(i):previewResult(i);list.append(b);
       }
       more.hidden=list.children.length>=results.length;
     }
-    function find(raw,within='all',options){
-      if(!lookup)lookup=catalogue(root.BIBLE_SOURCE,(c,r)=>root.V25OriginalData.lookup(c,r),scripture);
-      return lookup(raw,within,options);
+    let warmTimer;
+    const index=()=>lookup??=catalogue(root.BIBLE_SOURCE,(c,r)=>root.V25OriginalData.lookup(c,r),scripture);
+    function prepareIndex(){
+      clearTimeout(warmTimer);
+      function slice(){
+        if(panel.hidden||index().ready())return;
+        lookup.warm();
+        if(!lookup.ready())warmTimer=setTimeout(slice,4);
+      }
+      warmTimer=setTimeout(slice,0);
     }
+    function find(raw,within='all',options){return index()(raw,within,options);}
     function locate(raw){
       return addresses.finder(raw,{pasted:true}).flatMap(candidate=>{
         const {anchors:[ref],partial,addressInput,span}=candidate,
@@ -482,19 +586,47 @@
         return first?[{...first,locations,heading:lookupLabel(first.name,candidate),partial,addressInput,address:ref}]:[];
       });
     }
-    // A name like 约翰 is a valid location AND a person in the text.
-    // Wait for a pause, never count a phonetic substitute as a literal name.
-    function hintKeywords(){
-      clearTimeout(countTimer);also.hidden=true;forceKeyword.removeAttribute('aria-describedby');
-      if(note||queryKind!=='locate'||!results.length||!/^[\u3400-\u9fff]{1,8}$/u.test(q))return;
-      countTimer=setTimeout(()=>{
-        if(composing||input.value.trim()!==q)return;
+    // Counts describe the queried collection, never the rendered page. The
+    // keyword index can stop at 500: this is already beyond the 99+ ceiling.
+    let totals={};
+    function count(kind,total,truncated=false){
+      totals[kind]=[total,truncated];
+      const badge=badges[kind];
+      badge.textContent=total===null?'—':total===undefined?'…':total>99?'99+':String(total);
+      if(Number.isInteger(total)&&!truncated)badge.dataset.total=total;
+      else delete badge.dataset.total;
+    }
+    function resetCounts(){
+      clearTimeout(countTimer);countTimer=null;totals={};
+      if(notesFrame)cancelAnimationFrame(notesFrame);
+      notesFrame=null;personal?.stop?.();personal=null;
+      for(const kind in badges)count(kind);
+    }
+    const noteTotal=p=>!p||p.login||p.unavailable?null:p.pending?undefined:p.count??p.rows.length;
+    function showNoteCount(){count('notes',noteTotal(personal));}
+    function countNotes(){
+      personal?.stop?.();
+      library??=noteLibrary?.();
+      personal=watchNotes(q,scope,true);
+      showNoteCount();
+    }
+    function updateCounts(candidates){
+      if(!q||note)return;
+      count('locate',(queryKind==='locate'?results:candidates||locate(q)).length);
+      if(canonical)count('keyword',canonical.length,canonical.truncated);
+      if(queryKind==='notes')showNoteCount();
+      // Delay only the inactive scans; invalidate immediately on every edit,
+      // IME composition, scope switch or account change.
+      countTimer=setTimeout(completeCounts,150);
+    }
+    function completeCounts(){
+      clearTimeout(countTimer);countTimer=null;
+      if(composing||input.value.trim()!==q)return;
+      if(!canonical){
         const hits=find(q,scope,{keywordsOnly:true});
-        if(!hits.length||hits.bySound)return;
-        also.textContent=hits.truncated?limit+'+ 节':hits.length+' 节';
-        also.title=scopes.querySelector('[data-scope=books] span').textContent;
-        also.hidden=false;forceKeyword.setAttribute('aria-describedby',also.id);
-      },220);
+        count('keyword',hits.length,hits.truncated);
+      }
+      if(queryKind!=='notes'&&noteLibrary)countNotes();
     }
     const isAddressList=()=>queryKind==='locate'&&results.length>0&&!located;
     order.onclick=()=>{
@@ -507,6 +639,7 @@
     };
     function renderAddresses(){
       keys.reset();contextStream.clear();list.replaceChildren();scroll.scrollTop=0;
+      passageSpot=null;restoredTop=-1;restoredBox='';
       located=queryKind==='locate'?(results[addressChoice]??(results.length===1&&!results[0].partial?results[0]:null)):null;
       passage.hidden=!located;list.hidden=!!located;
       addressBack.hidden=addressChoice==null;
@@ -519,12 +652,12 @@
       if(located){contextStream.start(scripture.index(located.code).rows,located.order);more.hidden=true;}
       else append();
       if(queryKind==='notes'){
-        status.textContent=personal?.login?'':results.length+' 篇';
+        status.textContent='';
       }else if(queryKind==='keyword'&&q){
         const sound=results.bySound?(note?'原词未命中 · 同音匹配 ':'同音匹配 '):'';
         const count=results.truncated?(note?'仅显示前 ':'前 ')+limit+' 节':results.length+' 节';
-        status.textContent=results.length?sound+count:'未找到经文';
-      }else status.textContent=located?located.heading:isAddressList()?results.length+' 个候选地址':'';
+        status.textContent=results.length?(note?sound+count:sound.trim()):'未找到经文';
+      }else status.textContent=located?located.heading:note&&isAddressList()?results.length+' 个候选地址':'';
     }
     function chooseAddress(i){
       if(!isAddressList()||!results[i])return;
@@ -537,6 +670,8 @@
       list.children[i]?.focus();persist();
     };
     function syncActions(){
+      tools.toggleAttribute('data-query',!!input.value.trim());
+      resume.hidden=!!note||!previous||!!input.value.trim();
       clear.hidden=!!note||!input.value;
       forceKeyword.hidden=!input.value.trim();
     }
@@ -546,15 +681,22 @@
       const mine=queryKind==='notes';
       widenSearch.hidden=!empty||(!keywords&&(!mine||personal?.login))||scope==='all';
       if(assist.hidden){input.removeAttribute('aria-describedby');return;}
-      assistCopy.textContent=idle?'如「约3 16」或「约3:16」，空格可代替冒号。也可输入词句搜经文。':
-        mine?(personal?.login?'登录后可搜索自己的笔记。':scope==='all'?'没找到笔记。试试笔记正文里的词，或关联的经文地址。':'当前范围没有笔记，可以扩到全书。'):
-        keywords?(scope==='all'?'试试换个短词，或删掉几个字再搜。':'当前范围没有命中，可以扩到全书。'):
-          '请输入书卷和章节，如「约3:16」。查找经文中的字词，请选「关键词」。';
+      paintAssist(assistCopy,queryKind,personal);
       input.setAttribute('aria-describedby',assistCopy.id);
     }
+    function paintAssist(assistCopy,kind,personal){
+      const idle=!q,mine=kind==='notes',keywords=kind==='keyword';
+      assistCopy.textContent=idle?'如「约3 16」或「约3:16」，空格可代替冒号。也可输入词句搜经文。':
+        mine?(personal?.login?'登录后可搜索自己的笔记。':personal?.pending?'正在读取笔记…':personal?.unavailable?'暂时无法读取笔记。':scope==='all'?'没找到笔记。试试笔记正文里的词，或关联的经文地址。':'当前范围没有笔记，可以扩到全书。'):
+        keywords?(scope==='all'?'试试换个短词，或删掉几个字再搜。':'当前范围没有命中，可以扩到全书。'):
+          '请输入书卷和章节，如「约3:16」。查找经文中的字词，请选「关键词」。';
+    }
     function refresh(force=false,nextKind=queryKind){
+      peers.cancel();
+      const cached=peekHits;peekHits=null;
       syncActions();
       const next=input.value.trim();
+      if(next&&!note&&previous)discardPrevious();
       let candidates;
       if(nextKind==='auto'&&next&&queryKind==='notes')nextKind='notes';
       if(nextKind==='auto'){
@@ -564,59 +706,132 @@
         const addressLike=/\d\s*[:：]|\d\s*[章节篇]/u.test(next.normalize('NFKC'));
         nextKind=!next||candidates.length||addressLike?'locate':'keyword';
       }
-      if(next===q&&queryKind===nextKind&&!force){
-        if(also.hidden)hintKeywords();
-        return;
-      }
+      if(next===q&&queryKind===nextKind&&!force)return;
       if(q!==next||(note&&queryKind!==nextKind))trails={};
+      if(!note)privateQuery=!!next&&(privateQuery||nextKind==='notes'&&q!==next);
       if(!next&&!note){scope='all';byBook=false;}
       q=next;queryKind=nextKind;current=-1;seen.clear();anchor=null;passagePick=null;addressChoice=null;
-      personal?.stop?.();personal=null;canonical=preview=null;
+      resetCounts();canonical=preview=null;
       if(!q)results=[];
       else if(queryKind==='notes'){
         library??=noteLibrary?.();
-        personal=library?.findNotes(q,scope,notesChanged);
+        personal=watchNotes(q,scope);
         results=personal?.rows||[];
       }else if(queryKind==='keyword'){
-        canonical=find(q,scope,{keywordsOnly:true});
+        canonical=cached?.query===q&&cached.scope===scope?cached.rows:find(q,scope,{keywordsOnly:true});
         preview=note?canonical:singleHanPreview(canonical);
         results=byBook?canonical:preview;
       }else results=candidates||locate(q);
       scopeUI();renderAddresses();
-      hintKeywords();syncAssist();
+      updateCounts(candidates);syncAssist();
       layout();persist();
     }
     let composing=false;
     const locateInput=()=>{closeGroups();refresh(false,note?'locate':'auto');};
     // Scope trails and the address trail belong to this exact input only.
     // Switching faces is not navigation, and should not close the keyboard.
+    let peekHits;
+    const kinds=noteLibrary?['locate','keyword','notes']:['locate','keyword'];
+    // A neighbour is never selected speculatively: no IME change, cursor,
+    // live subscription, seen marker, history entry or session write.
+    function peek(i){
+      const kind=kinds[i],saved=trails[slot(kind)],node=scroll.cloneNode(false);
+      let rows,owner;
+      if(kind==='notes'){
+        library??=noteLibrary();
+        owner=library.findNotes(q,scope,()=>{});
+        owner.stop?.();rows=owner.rows;
+      }else if(kind==='keyword'){
+        // Don't synchronously index all 66 books in a pointer event. On a
+        // very early drag show the destination, never a false zero count.
+        if(!index().ready()){
+          const cue=assist.cloneNode(false);cue.hidden=false;
+          cue.textContent='关键词 · '+q;node.append(cue);return {node};
+        }
+        const hits=find(q,scope,{keywordsOnly:true}),sample=singleHanPreview(hits);
+        peekHits={query:q,scope,rows:hits};
+        rows=(saved?.byBook??byBook)?hits:sample;
+        if(sample!==hits){
+          const line=ordering.cloneNode(true);line.hidden=false;
+          line.firstChild.textContent=rows===hits?'按书卷顺序排列':'单字、叠字交错预览';
+          line.lastChild.textContent=rows===hits?'交错显示':'按卷序';node.append(line);
+        }
+      }else rows=locate(q);
+      const address=kind==='locate'&&(rows[saved?.addressChoice]||(rows.length===1&&!rows[0].partial&&rows[0]));
+      if(address){
+        const host=passage.cloneNode(false);host.hidden=false;node.append(host);
+        const stream=root.V25AddressStream.create({viewport:node,host,renderVerse:(r,on)=>verseRow(r,on,address.address)});
+        stream.start(scripture.index(address.code).rows,address.order);
+        return {node,layout(){stream.restore(saved?.passage);stream.layout();}};
+      }
+      if(!rows.length){
+        const hint=assist.cloneNode(false);hint.hidden=false;paintAssist(hint,kind,owner);node.append(hint);
+      }else{
+        const body=list.cloneNode(false);body.hidden=false;node.append(body);
+        // An anchored current result can be at the bottom of the viewport.
+        // Leave a full screen above it and don't reveal an unloaded batch.
+        const first=Math.max(0,(saved?.anchor?.i||0)-16);
+        const end=Math.min(first+40,Math.max(24,saved?.count||0),rows.length);
+        for(let j=first;j<end;j++){
+          const b=resultButton(kind,rows,j);
+          b.toggleAttribute('data-seen',!!saved?.seen?.includes(j));
+          if(saved?.current===j)b.setAttribute('aria-current','true');
+          body.append(b);
+        }
+        if(end<rows.length){const button=more.cloneNode(true);button.hidden=false;node.append(button);}
+        return {node,layout(){
+          const row=body.children[saved?.anchor?.i-first];
+          if(row)node.scrollTop=row.offsetTop-saved.anchor.dy;
+        }};
+      }
+      return {node};
+    }
+    const peers=root.V25PeerMotion.bind({
+      host:panel,surface:()=>scroll,index:()=>kinds.indexOf(queryKind),count:()=>kinds.length,
+      accept:target=>!note&&!composing&&!modes.hidden&&$('vf-groups').hidden&&
+        (scroll.contains(target)||modes.contains(target)||target===controls||target===status||
+          target===panel&&scroll.hasAttribute('data-peer-motion')),
+      preview:peek,choose(i){
+        remember();trails[slot()]=trail();
+        refresh(false,kinds[i]);applyTrail(trails[slot()]);persist();
+      }
+    });
+    input.addEventListener('compositionstart',peers.cancel);
     function chooseKind(next){
       if(note||composing||!input.value.trim())return;
-      closeGroups();
-      if(queryKind===next)return;
-      remember();trails[slot()]=trail();
-      refresh(false,next);applyTrail(trails[slot()]);persist();
+      closeGroups();peers.go(kinds.indexOf(next));
     }
     modes.onmousedown=e=>{if(document.activeElement===input)e.preventDefault();};
     locateButton.onclick=()=>chooseKind('locate');
     notesButton.onclick=()=>chooseKind('notes');
     root.addEventListener('paper-note-scope-changed',()=>{
+      accountEpoch++;
+      discardPrevious();windows.closeSearches();
+      peers.cancel(); // Dismiss a neighbouring preview owned by the previous account.
       // Never carry snippets, a suspended private query or its cursor from
       // one account into another, including the Android guest profile.
-      if(note?.saved.queryKind==='notes')Object.assign(note.saved,{query:'',queryKind:'locate',trails:{},trail:null,scope:'all'});
-      if(queryKind==='notes'){
+      if(note){
+        if(note.saved.queryKind==='notes'||privateQuery)Object.assign(note.saved,{query:'',queryKind:'locate',trails:{},trail:null,scope:'all'});
+        else note.saved.trails=publicTrails(note.saved.trails);
+        privateQuery=false;
+      }else if(queryKind==='notes'||privateQuery){
         input.value='';refresh(true,'locate');
+      }else if(q){
+        trails=publicTrails(trails);
+        resetCounts();
+        if(!composing)updateCounts();
       }
     });
     // Keep the editing focus when a pointer uses the in-field clear button.
     clear.onmousedown=e=>{if(document.activeElement===input)e.preventDefault();};
     clear.onclick=()=>{
       if(note)return;
+      discardPrevious();
       input.value='';locateInput();input.focus({preventScroll:true});
     };
-    input.addEventListener('compositionstart',()=>{composing=true;clearTimeout(countTimer);});
+    input.addEventListener('compositionstart',()=>{composing=true;resetCounts();});
     input.addEventListener('input',e=>{if(!composing&&!e.isComposing)locateInput();else syncActions();});
-    input.addEventListener('compositionend',()=>{composing=false;locateInput();});
+    input.addEventListener('compositionend',()=>{composing=false;closeGroups();refresh(true,note?'locate':'auto');});
     function searchKeywords(){
       if(composing||!input.value.trim())return;
       if(note){closeGroups();refresh(false,'keyword');}
@@ -651,14 +866,16 @@
     root.visualViewport?.addEventListener('scroll',layout,{passive:true});
     coarse.addEventListener?.('change',layout);
     root.addEventListener('pagehide',()=>{remember();persist();});
-    accessory=attachAccessory?.({panel,input,trigger,toolLabel,stage,layout,finish});
-    if(noteLibrary&&accessory)input.placeholder='经文坐标、关键词或笔记';
+    accessory=attachAccessory?.({panel,input,trigger,toolLabel,stage,layout,finish,chooseBook});
+    if(noteLibrary&&accessory)input.placeholder='坐标、关键词或笔记';
     let stored;try{stored=JSON.parse(sessionStorage.getItem(key));}catch{}
     refresh(true);
     if(stored?.start&&['browse','preview','read','tucked'].includes(stored.mode)){
       start=stored.start;scope=root.V25BookFilter.valid(stored.scope)?stored.scope:'all';input.value=stored.q;
-      refresh(true,stored.queryKind==='locate'?'locate':'keyword');trails=stored.trails||{};applyTrail(stored);mode=stored.mode;scopeUI();layout();persist();
-      if(mode==='preview')resumePreview();
+      refresh(true,stored.queryKind==='locate'?'locate':'keyword');trails=publicTrails(stored.trails);applyTrail(stored);
+      // Older sessions hid the finder and stored one active preview.
+      mode=stored.mode==='preview'?'browse':stored.mode;scopeUI();layout();persist();
+      if(stored.mode==='preview')resumePreview();
     }
     return {layout,openNote,closeNote};
   };

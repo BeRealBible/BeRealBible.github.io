@@ -25,6 +25,18 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await page.locator('#stage[data-v25-opening]').waitFor({state:'detached',timeout:12000});
         const pose=()=>page.locator('#stage').evaluate(el=>['spread','x','y','scale'].map(k=>el.dataset[k]));
         const activate=locator=>touch?locator.tap():locator.click();
+        async function returnToList(preview){
+          // Only the tiny window omits the redundant Back button. Its visible
+          // close action must return to the very same result, not end the search.
+          const tiny=await preview.locator('.compare-slip__head').evaluate(n=>{
+            const style=getComputedStyle(n);
+            return n.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)<=265;
+          });
+          const back=preview.getByRole('button',{name:'返回搜索结果'});
+          assert.equal(await back.isVisible(),!tiny);
+          await activate(tiny?preview.getByRole('button',{name:'关闭经文浮窗',exact:true}):back);
+          await preview.waitFor({state:'hidden'});
+        }
         const finder=page.getByRole('complementary',{name:'定位搜索框',exact:true}),input=finder.getByRole('searchbox',{name:'定位搜索框'});
         const trigger=page.getByRole('button',{name:'目录与搜索',exact:true}),
           clear=finder.getByRole('button',{name:'清空输入',exact:true}),
@@ -59,8 +71,8 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
           if(typed!=='萨摩尔')await checkMode(false);
           if(typed==='约翰'){
             await context.locator('[data-current][data-ref="1:1"]').waitFor();
-            await finder.locator('#vf-also').waitFor();
-            assert.equal(await finder.locator('#vf-also').textContent(),'149 节','literal name hits in the full edition');
+            await finder.locator('#vf-force-keyword .vf-count[data-total="149"]').waitFor();
+            assert.equal(await finder.locator('#vf-force-keyword .vf-count').textContent(),'99+','literal name hits in the full edition');
             await input.evaluate(el=>{
               el.setSelectionRange(1,1);
               el.addEventListener('blur',()=>el.dataset.blurred='yes',{once:true});
@@ -99,13 +111,13 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
             const position=await scroll.evaluate(el=>el.scrollTop);
             assert.ok(position>0);
             await activate(locate);await checkMode(false);
-            await finder.locator('#vf-also').waitFor();
-            assert.equal(await finder.locator('#vf-also').textContent(),'119 节','the hint respects the chosen scope');
+            await finder.locator('#vf-force-keyword .vf-count[data-total="119"]').waitFor();
+            assert.equal(await finder.locator('#vf-force-keyword .vf-count').textContent(),'99+','the count respects the chosen scope');
             await activate(force);await checkMode(true);
             assert.ok(await scoped.isVisible()&&Math.abs(await scroll.evaluate(el=>el.scrollTop)-position)<=3,
               'switching back restores both the scope and the keyword reading position');
             await activate(hit);await candidatePreview.waitFor();
-            await activate(candidatePreview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+            await returnToList(candidatePreview);await input.waitFor();
             assert.equal(await input.inputValue(),typed);
             assert.ok(await scoped.isVisible()&&Math.abs(await scroll.evaluate(el=>el.scrollTop)-position)<=3,
               'preview returns to the same scoped hit');
@@ -157,7 +169,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await activate(nearby);await candidatePreview.waitFor();
         await candidatePreview.locator('[data-verse-id="GEN.31:7"][data-cited]').waitFor();
         assert.deepEqual(await pose(),main,'neither address choice nor the inline verse changes the main book');
-        await activate(candidatePreview.getByRole('button',{name:'返回搜索结果'}));
+        await returnToList(candidatePreview);
         await chosen.waitFor();
         await activate(addressBack);
         assert.deepEqual(await candidate.allTextContents(),['创世记 3:16','创世记 31:6']);
@@ -175,7 +187,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
             await activate(context.locator('[data-ref="3:16"]'));await candidatePreview.waitFor();
             await candidatePreview.locator('[data-verse-id="GEN.3:16"][data-cited]').waitFor();
             assert.equal(await candidatePreview.locator('[data-verse-id="GEN.3:17"][data-cited]').count(),0,'clicking an individual verse opens only that verse as cited');
-            await activate(candidatePreview.getByRole('button',{name:'返回搜索结果'}));
+            await returnToList(candidatePreview);
           }
         }
         for(const [spoken,standard] of [
@@ -194,7 +206,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await candidatePreview.waitFor();
         await candidatePreview.locator('[data-verse-id="2KI.2:3"][data-cited]').waitFor();
         assert.match(await candidatePreview.locator('.compare-slip__title').getAttribute('aria-label'),/列王纪下/);
-        await activate(candidatePreview.getByRole('button',{name:'返回搜索结果'}));
+        await returnToList(candidatePreview);
         assert.deepEqual(await pose(),main);
         await input.fill(address);
         const target=context.getByRole('button',{name:'打开经文：创世记 5:15',exact:true});
@@ -246,7 +258,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await activate(neighbor);
         const preview=page.getByRole('complementary',{name:'搜索结果经文浮窗'});
         await preview.waitFor();
-        await activate(preview.getByRole('button',{name:'返回搜索结果'}));
+        await returnToList(preview);
         await context.waitFor();
         assert.equal(await input.inputValue(),address);
         assert.ok(Math.abs(await top()-anchor)<=3,'returning keeps the passage at the same reading position');
@@ -279,7 +291,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.equal(await similar.locator('mark').first().textContent(),'爱是恒久忍耐');
         await activate(similar);await preview.waitFor();
         assert.equal(await preview.locator('mark').first().textContent(),'爱是恒久忍耐');
-        await activate(preview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+        await returnToList(preview);await input.waitFor();
         assert.equal(await input.inputValue(),'爱是恒酒忍耐');
         assert.deepEqual(await pose(),main);
         await input.fill('何西阿2');
@@ -294,7 +306,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await preview.locator('[data-verse-id="HOS.2:1"][data-cited]').waitFor();
         assert.equal(await preview.getByRole('button',{name:'确定插入',exact:true}).count(),0,'toolbar opens an ordinary reading window');
         assert.deepEqual(await pose(),main,'opening a toolbar result keeps the main spread untouched');
-        await activate(preview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+        await returnToList(preview);await input.waitFor();
         assert.equal(await input.inputValue(),'何西阿2 ');
         await input.focus();await enter();
         assert.ok(await context.isVisible()&&!await preview.isVisible()&&!await scopes.isVisible(),'Enter on a coordinate keeps the contextual reader without opening a window');
@@ -312,7 +324,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         assert.ok((await hits.count())>0&&(await hits.allTextContents()).every(s=>s.startsWith('创世记 ')));
         await activate(finder.locator('#vf-list button').first());await preview.waitFor();
         assert.equal(await preview.getByRole('button',{name:'确定插入',exact:true}).count(),0,'keyword hits open the same ordinary reading window');
-        await activate(preview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+        await returnToList(preview);await input.waitFor();
         assert.equal(await input.inputValue(),'创造');
         assert.ok(await clear.evaluate(el=>{
           const shell=el.closest('.vf-field'),field=shell.getBoundingClientRect(),tap=el.getBoundingClientRect(),

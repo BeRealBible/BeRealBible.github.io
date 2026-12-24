@@ -22,19 +22,21 @@ const examples=[
 });
 const sentinels=['私稿甲舟','私稿乙舟','私稿丙舟','私稿丁舟','玻璃蜻蜓','纸船不存在'];
 const rows=examples.map(n=>({note_key:n.id,body:n.text,refs:n.refs,anchor_objects:n.anchorObjects,revision:1}));
-async function run(browser,name){
+async function run(browser,name,cold=false){
   const [width,height]=profiles[name],android=name==='android',touch=name!=='pc';
   const dir=fs.realpathSync(android?app:web);
   assert.equal(fs.existsSync(path.join(dir,'android-host.js')),android,'use merged app assets only for Android');
   const ctx=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,locale:'zh-CN',serviceWorkers:'block',reducedMotion:'reduce',acceptDownloads:false});
   const issues=[];
   let detail='init',page,logoutCalls=0,accountChecks=0,notesCalls=0;
+  let release;
+  const firstSync=new Promise(done=>{release=done;});
   const route=async r=>{
     const req=r.request(),u=new URL(req.url());
     let payload=req.url()+' '+(req.postData()||'');
     try{payload=decodeURIComponent(payload);}catch{}
     if([...sentinels,'哥','盼望','安静','约 3 16'].some(word=>payload.includes(word)))issues.push('query or private content in request');
-    if(!android&&u.origin===api){
+    if((!android||cold)&&u.origin===api){
       const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'apikey,authorization,content-type','access-control-allow-methods':'GET,POST,OPTIONS'};
       const send=json=>r.fulfill({headers,json});
       if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
@@ -42,7 +44,12 @@ async function run(browser,name){
       if(u.pathname.endsWith('/verify')){accountChecks++;return send({access_token:'fixture',refresh_token:'fixture',expires_in:3600,user});}
       if(u.pathname.endsWith('/logout')){logoutCalls++;return send({});}
       if(u.pathname.endsWith('/user'))return send(user);
-      if(u.pathname.includes('paper_v25_note_list')){notesCalls++;return send(rows);}
+      if(u.pathname.includes('paper_v25_note_list')||android&&u.pathname.endsWith('/paper_v25_notes')){
+        notesCalls++;
+        if(cold)await firstSync;
+        if(u.searchParams.get('select')==='note_key,revision')return send(rows.map(({note_key,revision})=>({note_key,revision})));
+        return send(rows);
+      }
       if(u.pathname.includes('paper_v25_note_write'))issues.push('unexpected note write');
       if(u.pathname.endsWith('/paper_v25_sync'))return send({});
       if(!u.pathname.includes('paper_v25_note_'))issues.push('unexpected mock RPC: '+u.pathname);
@@ -51,7 +58,7 @@ async function run(browser,name){
     if(u.origin!==origin||req.method()!=='GET'){issues.push('nonlocal request');return r.abort();}
     if(u.pathname==='/setup')return r.fulfill({contentType:'text/html',body:'<!doctype html><title>guest</title>'});
     if(android&&u.pathname.startsWith('/android/'))return r.fulfill({json:{state:'unavailable'}});
-    if(u.pathname==='/v25/account-config.js')return r.fulfill({contentType:'text/javascript',body:'window.V25_ACCOUNT_CONFIG='+JSON.stringify(android?{}:config)});
+    if(u.pathname==='/v25/account-config.js')return r.fulfill({contentType:'text/javascript',body:'window.V25_ACCOUNT_CONFIG='+JSON.stringify(android&&!cold?{}:config)});
     const f=path.resolve(dir,'.'+(u.pathname==='/'?'/index.html':decodeURIComponent(u.pathname)));
     if(!f.startsWith(dir+path.sep)||!fs.existsSync(f)||!fs.realpathSync(f).startsWith(dir+path.sep)||!fs.statSync(f).isFile()){
       if(u.pathname!=='/favicon.ico')issues.push('missing asset '+u.pathname.slice(0,96));
@@ -95,7 +102,7 @@ async function run(browser,name){
         const key='paper-bible-v25-private-notes-v1:'+encodeURIComponent(scope)+':'+encodeURIComponent(n.id);
         localStorage.setItem(key,JSON.stringify(n));
       }
-    },{android,examples,scope:new URL(api).hostname+':'+user.id});
+    },{android,examples:cold?[]:examples,scope:new URL(api).hostname+':'+user.id});
     await appBoot(page);
     const $=selector=>page.locator(selector),act=locator=>touch?locator.tap():locator.click(),tap=s=>act($(s));
     const input=$('#vf-input'),results=$('#vf-list'),order=$('#vf-order');
@@ -126,6 +133,53 @@ async function run(browser,name){
       await page.evaluate(()=>PaperImmersion.showChrome());
       await act(page.getByRole('button',{name:'目录与搜索',exact:true}));await input.waitFor();
     };
+    const signIn=async()=>{
+      await page.evaluate(()=>V25Account.openDialog());
+      detail='local-signin';
+      await $('#paper-account-email').fill(user.email);await tap('#paper-account-send button[type=submit]');
+      await $('#paper-account-code').fill('123456');await tap('#paper-account-verify button[type=submit]');
+      await $('#paper-account-enable').waitFor();await tap('#paper-account-close');
+      assert.equal(accountChecks,1);
+    };
+    const signOutElsewhere=async()=>{
+      detail='scope-clear';
+      const sibling=await ctx.newPage();await appBoot(sibling);
+      await sibling.evaluate(()=>V25Account.openDialog());
+      await act(sibling.locator('#paper-account-logout'));
+      await page.waitForFunction(()=>!V25Account.notesScope);
+      await page.waitForFunction(()=>!document.querySelector('#vf-list').textContent.includes('私稿'));
+      assert.equal(await $('#note-library:has-text("私稿")').count(),0);
+      await sibling.close();await page.bringToFront();
+      assert.equal(await input.inputValue(),'','account switch must clear the private query');
+      assert.ok(notesCalls>0&&logoutCalls===1,'mock account was not exercised');
+    };
+    if(cold){
+      // No cached rows. The delta-capable Android store is locally usable
+      // before the account's first response; that does not establish a zero.
+      await signIn();await showFinder();
+      detail='first-sync-pending';
+      await input.fill('哥');await mode('locate');
+      await $('#vf-force-keyword .vf-count[data-total="296"]').waitFor();
+      assert.ok(notesCalls>0,'the first account list request is in flight');
+      assert.deepEqual(await $('#vf-mode button .vf-count').allTextContents(),['2','99+','…']);
+      await tap('#vf-notes');await mode('notes');
+      assert.equal(await $('#vf-notes .vf-count').textContent(),'…');
+      assert.ok(await $('#vf-assist-copy').isVisible());
+      assert.match(await $('#vf-assist-copy').textContent(),/正在读取笔记/);
+      release();
+      await $('#vf-notes .vf-count[data-total="2"]').waitFor();
+      assert.equal(await $('#vf-list > button').count(),2);
+      detail='private-query-mode-switch';
+      await input.fill('私稿甲舟');await $('#vf-notes .vf-count[data-total="1"]').waitFor();
+      await tap('#vf-force-keyword');await mode('force-keyword');
+      await $('#vf-notes .vf-count[data-total="1"]').waitFor();
+      assert.equal(await input.inputValue(),'私稿甲舟','the private query survives a mode switch in memory only');
+      await checkPrivate();
+      assert.ok(await page.evaluate(()=>!Object.keys(JSON.parse(sessionStorage.getItem('paper:v25:slip:1')||'{}').trails||{}).some(k=>k.startsWith('notes:'))));
+      await signOutElsewhere();await checkPrivate();
+      console.log('PASS',name,'empty cache, first sync, private query across tabs and logout');
+      return;
+    }
     detail='keyword-switch';
     await showFinder();assert.equal(await $('#vf-mode').isVisible(),false);
     await input.fill('哥');
@@ -134,7 +188,9 @@ async function run(browser,name){
     assert.deepEqual((await $('#vf-list .vf-address-candidate strong').allTextContents()).map(s=>s.split(' ')[0]),['哥林多前书','哥林多后书']);
     await tap('#vf-force-keyword');await mode('force-keyword');
     assert.equal(await input.inputValue(),'哥');
-    assert.match(await $('#vf-status').textContent(),/296\s*节/u);
+    await $('#vf-force-keyword .vf-count[data-total="296"]').waitFor();
+    assert.equal(await $('#vf-force-keyword .vf-count').textContent(),'99+');
+    assert.doesNotMatch(await $('#vf-status').textContent(),/\d+\s*节/u);
     const headings=async()=> (await $('#vf-list button strong').allTextContents()).slice(0,6);
     assert.deepEqual(await headings(),['创世记 46:11','创世记 10:21','出埃及记 6:16','创世记 20:5','出埃及记 6:18','创世记 20:13']);
     const hit=$('#vf-list button').first();
@@ -144,7 +200,17 @@ async function run(browser,name){
       const preview=page.getByRole('complementary',{name:'搜索结果经文浮窗'});
       await preview.waitFor();assert.ok(await preview.locator('mark').count()>0);
       assert.match(await preview.innerText(),match);
-      await act(preview.getByRole('button',{name:'返回搜索结果'}));await input.waitFor();
+      // Only the tiny window omits the redundant Back button. Its visible
+      // close action must return to the very same result, not end the search.
+      const tiny=await preview.locator('.compare-slip__head').evaluate(n=>{
+        const style=getComputedStyle(n);
+        return n.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)<=265;
+      });
+      const back=preview.getByRole('button',{name:'返回搜索结果'});
+      assert.equal(await back.isVisible(),!tiny);
+      await act(tiny?preview.getByRole('button',{name:'关闭经文浮窗',exact:true}):back);
+      await preview.waitFor({state:'hidden'});
+      await input.waitFor();
       assert.equal(await input.inputValue(),'哥');
     }
     detail='keyword-preview';
@@ -163,12 +229,7 @@ async function run(browser,name){
       await $('#verse-finder').getByText(/登录/).first().waitFor();
       assert.ok(!(await results.textContent()).includes('私稿'),'logged-out sessions cannot view persisted account notes');
       // The prompt is informational. Sign in through the actual, locally mocked account form.
-      await page.evaluate(()=>V25Account.openDialog());
-      detail='local-signin';
-      await $('#paper-account-email').fill(user.email);await tap('#paper-account-send button[type=submit]');
-      await $('#paper-account-code').fill('123456');await tap('#paper-account-verify button[type=submit]');
-      await $('#paper-account-enable').waitFor();await tap('#paper-account-close');
-      assert.equal(accountChecks,1);
+      await signIn();
       if(!await input.isVisible())await showFinder();
       if(await input.inputValue()!=='哥')await input.fill('哥');
       if(await $('#vf-notes').getAttribute('aria-pressed')!=='true')await tap('#vf-notes');
@@ -183,10 +244,13 @@ async function run(browser,name){
         return document.querySelectorAll('#vf-list > button').length===expected.length&&items.every((word,i)=>text.includes(word)===expected.includes(i));
       },{items:sentinels.slice(0,4),expected});
       assert.equal(await input.inputValue(),query);assert.ok(!await order.isVisible());
+      assert.equal(await $('#vf-notes .vf-count').textContent(),String(expected.length));
       await checkPrivate();
     }
     // One hit by note text, another by a related book; one result per note.
     await matches('哥',[0,3]);
+    await $('#vf-force-keyword .vf-count[data-total="296"]').waitFor();
+    assert.deepEqual(await $('#vf-mode button .vf-count').allTextContents(),['2','99+','2']);
     await matches('盼望',[0,1]);
     const filter='#vf-scopes [data-scope=books]';
     detail='notes-scope';
@@ -219,16 +283,7 @@ async function run(browser,name){
     if(!android){
       // A second same-origin page signs out; the search owner must invalidate
       // already-rendered rows, not merely hide their container.
-      detail='scope-clear';
-      const sibling=await ctx.newPage();await appBoot(sibling);
-      await sibling.evaluate(()=>V25Account.openDialog());
-      await act(sibling.locator('#paper-account-logout'));
-      await page.waitForFunction(()=>!V25Account.notesScope);
-      await page.waitForFunction(()=>!document.querySelector('#vf-list').textContent.includes('私稿'));
-      assert.equal(await $('#note-library:has-text("私稿")').count(),0);
-      await sibling.close();await page.bringToFront();
-      assert.equal(await input.inputValue(),'','account switch must clear the private query');
-      assert.ok(notesCalls>0&&logoutCalls===1,'mock account was not exercised');
+      await signOutElsewhere();
     }
     await checkPrivate();
     console.log('PASS',name,width+'x'+height,'addresses, mixed and canonical order, live preview, notes scope, body and coordinate terms, detail/return, private storage',android?'guest IndexedDB':'mocked login + cross-tab logout');
@@ -245,14 +300,17 @@ async function run(browser,name){
       })).catch(()=>({})));
     }
     throw e;
-  }finally{await ctx.close();}
+  }finally{release();await ctx.close();}
 }
 (async()=>{
   const browser=await chromium.launch({headless:true,args:['--disable-background-networking','--no-first-run'],...(process.env.BROWSER_EXE?{executablePath:process.env.BROWSER_EXE}:{channel:'chrome'})});
   try{
     for(const profile of which.split(',')){
       assert.ok(Object.hasOwn(profiles,profile),profile);
-      try{await run(browser,profile);}catch(e){console.error(e.stack);process.exitCode=1;}
+      try{
+        await run(browser,profile);
+        await run(browser,profile,true);
+      }catch(e){console.error(e.stack);process.exitCode=1;}
     }
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

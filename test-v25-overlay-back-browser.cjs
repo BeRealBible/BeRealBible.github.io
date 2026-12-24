@@ -40,6 +40,7 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         const material=n=>$(`[data-study-key="study:test-${n}"]`);
         const pinned=$('.compare-slip[data-citation="PSA.23:1"]');
         const finder=$('#verse-finder'),preview=$('#v25-scripture-preview');
+        const result=$('#v25-search-windows .compare-slip[data-kind=search]').first();
 
         // The lower, expanded fixed scripture should wait its turn.
         assert.equal(await page.evaluate(()=>V25ScriptureWindows.open({code:'PSA',ref:'23:1'})),true);
@@ -48,15 +49,15 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
         await page.keyboard.press('Control+k');await finder.waitFor();
         await $('#vf-input').fill('约3:16');
         await finder.getByRole('button',{name:'打开经文：约翰福音 3:16',exact:true}).click();
-        await preview.waitFor();assert.ok(!await finder.isVisible());
+        await result.waitFor();assert.ok(await finder.isVisible());
         await depth(4);
         // A native dialog is above the reader layer and shouldn't dismiss it.
         const help=$('#help-dialog');
         await help.evaluate(el=>el.showModal());await help.waitFor();await depth(5);
         if(scheme==='close-request')await help.evaluate(el=>el.requestClose());
         else await dismiss();
-        await help.waitFor({state:'hidden'});await depth(4);assert.ok(await preview.isVisible());
-        await dismiss();await preview.waitFor({state:'hidden'});await finder.waitFor();await depth(3);
+        await help.waitFor({state:'hidden'});await depth(4);assert.ok(await result.isVisible());
+        await dismiss();await result.waitFor({state:'hidden'});await finder.waitFor();await depth(3);
         assert.ok(await material(1).isVisible()&&await pinned.isVisible());
         assert.equal(await $('#vf-input').inputValue(),'约3:16','closing the preview restores the submitted result');
         await dismiss();await finder.waitFor({state:'hidden'});await depth(2);

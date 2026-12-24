@@ -38,9 +38,12 @@
 #book-volume .paper > .v25-footnote-target{cursor:pointer}
 #v25-compare-layer{position:fixed;inset:0;z-index:46;pointer-events:none}
 #v25-compare-layer .compare-slip{pointer-events:auto;z-index:var(--slip-priority,1)}
+#v25-search-windows{position:fixed;inset:0;z-index:49;pointer-events:none}
+#v25-search-windows .compare-slip{pointer-events:auto;z-index:var(--slip-priority,1)}
 #v25-compare-tabs{
   position:fixed;top:max(9px,env(safe-area-inset-top));left:max(9px,env(safe-area-inset-left));
-  z-index:50;display:flex;flex-wrap:wrap;gap:4px;max-width:min(48vw,calc(100vw - 18px));pointer-events:none
+  z-index:50;display:flex;flex-wrap:wrap;gap:4px;max-width:min(48vw,calc(100vw - 18px));pointer-events:none;
+  max-height:min(29vh,180px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain
 }
 #v25-compare-tabs .compare-slip[data-collapsed]{position:relative;inset:auto!important;pointer-events:auto}
 .compare-slip[data-role=preview]{z-index:49}
@@ -83,17 +86,32 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 .compare-slip[data-collapsed]::before{inset:2px}
 .compare-slip__head{position:relative;display:flex;align-items:stretch;gap:3px;min-height:38px;padding:0 8px 0 0}
 .compare-slip__head::after{content:"";position:absolute;bottom:0;left:14px;right:12px;height:1px;background:var(--slip-rule);pointer-events:none}
-.compare-slip__title{flex:1 1 auto;min-width:0;text-align:left;color:inherit;padding:4px 9px 4px 26px;position:relative;cursor:grab;touch-action:none;user-select:none}
-.compare-slip__title::before{content:"";position:absolute;left:15px;top:50%;width:5px;height:10px;transform:translateY(-50%) skewY(-24deg);background:repeating-linear-gradient(#856042 0 1px,transparent 1px 4px);opacity:.86}
-.compare-slip[data-adjust=move] .compare-slip__title{cursor:grabbing}
+/* Match the text gutter, not the space left by a particular set of tools.
+   The entire header remains the drag target, without a separate grip. */
+.compare-slip__title{flex:1 1 auto;min-width:0;text-align:left;color:inherit;padding:4px 9px 4px 17px;position:relative;cursor:grab;touch-action:none;user-select:none}
+.compare-slip[data-reading-preview] .compare-slip__title{padding-left:16px}
+.compare-slip[data-kind=study] .compare-slip__title{padding-left:17px}
+.compare-slip:not([data-collapsed]) .compare-slip__head{
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
+/* A disabled size key must still be a handle at the ends of the scale. */
+.compare-slip .compare-slip__head button:disabled{pointer-events:none}
+.compare-slip[data-adjust=move] .compare-slip__head,
+.compare-slip[data-adjust=move] .compare-slip__head button{cursor:grabbing}
 .compare-slip__title strong{display:flex;align-items:baseline;gap:.42em;white-space:nowrap;overflow:hidden;font:600 14px/1.25 "SimSun","Songti SC",PaperSerif,serif;letter-spacing:.035em;color:var(--slip-ink)}
 .compare-slip__book{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .compare-slip__address{flex:none;font:600 .94em/1 Georgia,"Times New Roman",serif;font-variant-numeric:tabular-nums;color:var(--slip-red);letter-spacing:0}
-.compare-slip__icon{align-self:center;width:33px;min-height:34px;font:18px/1 Georgia,"Times New Roman",serif;color:#684b32;touch-action:manipulation}
+.compare-slip__icon{align-self:center;width:33px;min-height:34px;font:18px/1 Georgia,"Times New Roman",serif;touch-action:manipulation}
+.compare-slip__icon,.compare-slip__action,.compare-slip .slip-type button{color:#684b32}
+[data-reading-theme] .compare-slip .slip-type button{color:var(--read-ink)}
 .compare-slip__tools{display:flex;align-items:center;gap:1px;flex:none}
 .compare-slip[data-collapsed] .compare-slip__head{min-height:28px;gap:1px;padding-right:2px}
 .compare-slip[data-collapsed] .compare-slip__title{padding:2px 4px 2px 11px;cursor:pointer}
-.compare-slip[data-collapsed] .compare-slip__title::before{display:none}
+/* The tab opens downward. A plus reads as creating a new comparison. */
+.compare-slip[data-collapsed] .compare-slip__minimize::after{
+  content:"";display:inline-block;width:6px;height:6px;transform:translateY(-2px) rotate(45deg);
+  border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor
+}
 .compare-slip[data-collapsed] .compare-slip__title strong{font-size:12px}
 .compare-slip[data-collapsed] .compare-slip__icon{width:24px;min-height:27px;font-size:14px;padding:0}
 .compare-slip button:focus-visible,.compare-slip__scroll:focus-visible{outline:2px solid #9c6a35;outline-offset:-2px}
@@ -113,7 +131,7 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 }
 /* Match the released paper body's font order and ink. The shared window
    sets a layout zoom, not a transform on the text or a rendered snapshot. */
-.compare-slip__paragraph{margin:0 4px;line-height:1.6;font-family:"SimSun","Songti SC","Noto Serif CJK SC","PaperSerif","PaperRares",serif}
+.compare-slip__paragraph{margin:0 4px;line-height:1.6;font-family:PaperSerif,SimSun,"Songti SC","Noto Serif CJK SC",PaperRares,serif}
 /* These two mobile previews live inside <dialog>. Do not inherit the
    settings dialog's 12px grey paragraph rule on wider screens. */
 /* Keep the same text insets when the compact breakpoint flips, so the
@@ -134,16 +152,33 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 }
 .compare-slip__ref{font:600 .66em/0 var(--ui,system-ui,sans-serif);color:#66472d;margin-right:.32em;vertical-align:super;white-space:nowrap}
 .compare-slip__verse[data-cited] .compare-slip__ref{color:inherit}
-/* Tap and selection thicken the same ink without rewrapping. Only a saved
-   highlight paints the paper; only selection mounts the tools. */
+/* Active Han ink uses the shared book face without rewrapping. A saved
+   highlight takes precedence over a wash; only selection mounts the tools. */
 .compare-slip__verse,.compare-slip__chapter-title{transition-property:none}
-.compare-slip__verse[data-saved-verse]{background:#f5d99a;border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.compare-slip__verse:is([data-focused-verse],[data-selected-verse]),.compare-slip__chapter-title[data-selected-chapter],
-.study-notes__verse[data-selected-verse]{color:var(--paper-active-ink);-webkit-text-stroke:.09em currentColor;paint-order:stroke fill}
-.compare-slip__verse:is([data-focused-verse],[data-selected-verse]) :is(.compare-slip__ref,mark),
-.study-notes__verse[data-selected-verse] .compare-slip__ref{-webkit-text-stroke:0}
+.compare-slip__verse[data-saved-verse]{background:var(--book-mark,#f5d99a);border-radius:2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.compare-slip__chapter-title[data-selected-chapter],
+.study-notes__verse[data-selected-verse]{color:var(--paper-active-ink)}
+.compare-slip__verse:is([data-focused-verse],[data-selected-verse]){
+  color:var(--print-active-ink,var(--paper-active-ink));
+  font-family:PaperActivePrint,PaperSerif,SimSun,"Songti SC","Noto Serif CJK SC",PaperRares,serif;
+  font-synthesis:none;-webkit-box-decoration-break:clone;box-decoration-break:clone
+}
+.compare-slip__verse:is([data-focused-verse],[data-selected-verse]) :is(mark,.compare-slip__ref){color:inherit}
+.study-notes__verse[data-selected-verse]{
+  font-family:PaperActiveSerif,PaperSerif,SimSun,"Songti SC","Noto Serif CJK SC",PaperRares,serif;
+  font-synthesis:none
+}
+/* Hosts without the active print face thicken the original glyphs.
+   Keep the baseline font: replacing it here would rewrap the quotation. */
+:root[data-ink-stroke] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]),
+:root[data-ink-stroke] .study-notes__verse[data-selected-verse]{font-family:inherit}
+:root[data-ink-stroke] :is(.compare-slip__verse:is([data-focused-verse],[data-selected-verse]),.compare-slip__chapter-title[data-selected-chapter],.study-notes__verse[data-selected-verse]){
+  color:var(--paper-active-ink);-webkit-text-stroke:.09em currentColor;paint-order:stroke fill
+}
+:root[data-ink-stroke] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]) :is(.compare-slip__ref,mark),
+:root[data-ink-stroke] .study-notes__verse[data-selected-verse] .compare-slip__ref{-webkit-text-stroke:0}
 .compare-slip__scroll[data-verse-picking] .compare-slip__verse{-webkit-touch-callout:none}
-.compare-slip[data-selecting]{grid-template-rows:auto auto minmax(0,1fr)}
+.compare-slip[data-selecting]{grid-template-rows:auto auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
 .compare-slip[data-selecting] .compare-slip__scroll{grid-row:3;user-select:none}
 .compare-slip .paper-selection-tools[data-floating]{
   position:relative;inset:auto;grid-row:2;justify-self:start;align-self:start;z-index:2;
@@ -154,19 +189,22 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
   position:absolute;inset:40px 10px auto;width:auto;max-width:none;max-height:calc(100% - 48px);
   justify-self:stretch;overflow:auto
 }
-.compare-selection-status{
+.compare-slip__manual{position:absolute;z-index:4;inset:auto 10px 42px;display:flex}
+.compare-slip__manual:empty{display:none}
+.compare-slip__manual .paper-copy-field.manual{box-sizing:border-box;width:100%;margin:0;font-size:14px}
+.compare-slip__copy-status,.compare-selection-status{
   position:absolute;z-index:3;right:12px;bottom:10px;max-width:calc(100% - 24px);pointer-events:none;
   padding:5px 8px;border:1px solid #9e7b5255;background:#fcf1d8;color:#5c422a;
   font:12px/1.4 var(--serif,serif)
 }
-.compare-selection-status:empty{display:none}
+.compare-slip__copy-status:empty,.compare-selection-status:empty{display:none}
 @media(pointer:coarse){
   .compare-slip__scroll[data-verse-picking]{user-select:none;-webkit-user-select:none}
   .paper-selection-tools[data-floating]>button{width:31px;height:34px}
 }
 .compare-slip__message{margin:6px 4px;color:#735c43}
-.compare-slip__action{display:inline-grid;place-items:center;flex:none;width:29px;height:32px;margin:0;padding:0;border:0;background:none;border-radius:3px;color:#59402c;touch-action:manipulation}
-.compare-slip__action svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.compare-slip__action{display:inline-grid;place-items:center;flex:none;width:29px;height:32px;margin:0;padding:0;border:0;background:none;border-radius:3px;touch-action:manipulation}
+.compare-slip__action svg,:is(.compare-slip,#verse-finder) .slip-type button svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .compare-slip__action:hover:not(:disabled){color:var(--slip-red);background:#a4774020}
 /* A near miss must hit the same button before an outside pointerdown
    dismisses a preview. Keep the scrollport clipped, not the grip. */
@@ -186,7 +224,7 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
   #v25-compare-tabs{max-width:calc(100vw - 18px)}
   .compare-slip{font-size:14px}
   .compare-slip__head{min-height:34px;padding-right:4px}.compare-slip__title strong{font-size:13px}
-  .compare-slip__title{padding-left:20px;padding-right:4px}.compare-slip__title::before{left:11px}
+  .compare-slip__title{padding-left:15px;padding-right:4px}
   .compare-slip__icon{width:30px;min-height:33px}
   .compare-slip__scroll{padding:5px 8px 16px 11px}.compare-slip__action{width:32px;height:33px}
   .compare-slip__paragraph{font-size:15px}
@@ -195,6 +233,12 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 }
 @media(max-width:639px),(any-pointer:coarse){
   .compare-slip__resize{width:31px;height:31px}
+}
+.compare-slip:not([data-collapsed]) .compare-slip__head:has([data-quote-copy]){container-type:inline-size}
+@container (max-width:255px){
+  .compare-slip__head:has([data-quote-copy]) .compare-slip__title{padding-right:2px}
+  .compare-slip__head:has([data-quote-copy]) .compare-slip__tools button{width:27px}
+  .compare-slip__head:has([data-quote-copy]) strong{gap:.24em;font-size:12px}
 }
 @media(prefers-reduced-transparency:reduce){.compare-slip[data-collapsed],#vf-tab{background:#f4e8cd}}
 @media(forced-colors:active){
@@ -210,3 +254,28 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
   .compare-slip__verse[data-saved-verse] mark{color:HighlightText}
 }
 @media print{.compare-slip,#v25-citation-choice{display:none!important}}
+
+/* Floating readers fold into a named edge tab, independent of book zoom. */
+.desk-flight{
+  position:fixed;inset:0 auto auto 0;z-index:2147483000;pointer-events:none;
+  box-sizing:border-box;padding:6px 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  border:1px solid #98764e85;border-radius:3px;box-shadow:0 4px 14px #2d1d1326;
+  font:600 13px/18px var(--serif,serif);contain:strict
+}
+#v25-compare-tabs{top:max(9px,env(safe-area-inset-top),var(--paper-android-top-overlay,0px))}
+html[data-phone-finder] body:has(#seeverse-return:not([hidden])) #v25-compare-tabs{
+  top:calc(max(12px,env(safe-area-inset-top),var(--paper-android-top-overlay,0px)) + 46px)
+}
+
+/* The tiny hit preview has both Back and Close (both return to the list).
+   Keep the always-visible dismiss control and the full reference. */
+@container (max-width:265px){
+  #v25-search-windows .compare-slip__head [data-action=back]{display:none}
+}
+
+.desk-flight span{display:block;white-space:normal;padding-top:5px;border-top:1px solid #9f704035;margin-top:5px;font-weight:400}
+@container (min-width:240px) and (max-width:302px){
+  .compare-slip .compare-slip__head .compare-slip__tools{gap:0}
+  .compare-slip .compare-slip__head .slip-type button{width:25px}
+  .compare-slip .compare-slip__head .compare-slip__title strong{gap:.22em;letter-spacing:normal}
+}

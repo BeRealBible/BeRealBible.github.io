@@ -1112,6 +1112,10 @@
     onBegin:compare.clearSelection,onMarksChange:compare.refreshHighlights,
     getPage:side=>({page:D.pages[spread+side],index:spread+side,books:D.books})});
   if(onWriteNote)window.addEventListener('paper-note-scope-changed',()=>{
+    // A pending press belongs to the previous reader. Keep capture until
+    // release for normal cleanup, but neither hold nor tap may select text.
+    clearHold();resetShelfTap();
+    if(gesture?.kind==='pending')gesture.cancelled=true;
     selection?.reset();compare.clearSelection();compare.closeMaterials();
   });
   if(onWriteNote)stage.addEventListener('paper-note-login-required',()=>feedback('在线笔记需要登录；这个预览尚未配置账号服务。',4500));
@@ -1401,7 +1405,7 @@
       x=c.x-(g.start.x-g.baseX)/g.baseScale*scale;y=c.y-(g.start.y-g.baseY)/g.baseScale*scale;
       focus=scale===fitScale?'fit':'custom';constrain();transform();return;
     }
-    if(g.kind==='held'||g.wasTurning)return;
+    if(g.cancelled||g.kind==='held'||g.wasTurning)return;
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
     if(g.indexTarget&&g.kind!=='pan'){
       if(Math.hypot(dx,dy)<=MOVE_SLOP)return;

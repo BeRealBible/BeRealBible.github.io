@@ -1,7 +1,9 @@
 /* The directory and the locator keep their original nodes,
    handlers and reading model. No second copy of the 66 books or query state. */
 'use strict';
-window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCurrentBook})=>{
+{
+const touchOnly=document.currentScript?.hasAttribute('data-touch-only');
+window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,chooseBook=finish,dialog,markCurrentBook})=>{
   // Choose the interaction model once. An Android foldable can start with
   // the inner screen open and omit "Mobile"; a convertible PC may have a
   // touch screen as well as a mouse. Resizing neither changes the host nor
@@ -12,36 +14,47 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
   const touchFirst=matchMedia('(pointer: coarse) and (hover: none)').matches&&
     !matchMedia('(any-pointer: fine), (any-hover: hover)').matches;
   const phone=!!(window.PAPER_ANDROID||handset||touchFirst);
+  if(touchOnly&&!phone)return;
   const books=dialog.querySelector('.v25-book-directory__scroll');
   if(!books)return;
   const slot=document.createElement('div');
   slot.className='v25-book-directory vf-directory';
-  const close=document.createElement('button');
-  close.type='button';close.className='vf-dismiss';close.textContent='关闭';
-  close.setAttribute('aria-label','关闭目录与搜索');
-  close.onclick=finish;
+  // Reuse the finder action row when present. Older finder assets leave
+  // their end button in the footer, which is hidden while browsing books.
+  const end=panel.querySelector('.vf-head #vf-end'),close=end||document.createElement('button');
+  close.classList.add('vf-dismiss');
+  if(!end){
+    close.type='button';close.onclick=finish;
+    panel.querySelector('#vf-form').after(close);
+  }
   const reading=()=>!panel.hidden&&!panel.hasAttribute('data-note-search');
   let empty=false,tappedWhileEditing=false,drag=null;
   function syncBooks(){
     const show=!input.value.trim();
     slot.hidden=!show;
     panel.toggleAttribute('data-show-books',show);
+    if(show!==empty){
+      close.textContent=show||!end?'关闭':'×';
+      close.setAttribute('aria-label',show||!end?'关闭目录与搜索':'结束检索');
+    }
     if(show&&!empty){markCurrentBook();books.scrollTop=0;}
     empty=show;
   }
   document.documentElement.setAttribute(phone?'data-phone-finder':'data-pc-finder','');
   slot.append(books);
   panel.querySelector('#vf-scroll').before(slot);
-  panel.querySelector('#vf-form').after(close);
+  const names=dialog.querySelector('.v25-book-names');
+  if(names)panel.querySelector('#vf-form').append(names);
   trigger.setAttribute('aria-label','目录与搜索');trigger.title='目录与搜索';
-  toolLabel.textContent='目录';input.placeholder='输入坐标或关键词，如约3:16';
+  toolLabel.textContent='目录';input.placeholder='坐标或关键词';
   syncBooks();
   // Reveal the list before the finder measures its first row. Hidden rows all
   // have zero height, so measuring early can scroll past the first candidate.
   for(const event of ['input','compositionend'])input.addEventListener(event,()=>{if(reading())syncBooks();},true);
-  // Close the finder before the existing book button opens its actual edge menu.
+  // The finder owns any parked results. Let it put them back before the
+  // selected book opens its real chapter slip.
   books.addEventListener('click',event=>{
-    if(reading()&&event.target.closest?.('button[data-book]'))finish();
+    if(reading()&&event.target.closest?.('button[data-book]'))chooseBook();
   },true);
   const update=height=>{
     panel.style.setProperty('--vf-panel-height',height+'px');
@@ -118,3 +131,4 @@ window.V25PhoneFinder=({panel,input,trigger,toolLabel,stage,finish,dialog,markCu
       return editing;
     }};
 };
+}

@@ -51,15 +51,22 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
         if(near)assert.ok(layout.visible&&!layout.docked&&layout.gap>=12&&layout.gap<=16,JSON.stringify(layout));
         else assert.ok(layout.visible||layout.docked,JSON.stringify(layout));
       }
-      async function oneLine(panel){
+      async function titleLayout(panel,narrow=false){
         const box=await panel.locator('.compare-slip__head').evaluate(head=>{
           const title=head.querySelector('strong'),book=title.querySelector('.compare-slip__book'),ref=title.querySelector('.compare-slip__address');
           const t=title.getBoundingClientRect(),r=ref.getBoundingClientRect(),css=getComputedStyle(title);
+          const b=book.getBoundingClientRect(),z=t.width/parseFloat(css.width);
           return {title:t.height,line:parseFloat(css.lineHeight),wrap:css.whiteSpace,bookClip:getComputedStyle(book).textOverflow,
+            aligned:Math.abs(b.left-t.left)<1&&Math.abs(r.left-t.left)<1,
+            mustWrap:b.width+r.width+parseFloat(css.columnGap)*z>t.width-.5,
+            fits:book.scrollWidth<=book.clientWidth+1&&ref.scrollWidth<=ref.clientWidth+1,
             titleRight:t.right,refRight:r.right,head:head.getBoundingClientRect().height,ref:ref.textContent,
             descriptions:head.querySelectorAll('small').length};
         });
-        assert.ok(box.ref&&box.descriptions===0&&box.title<=box.line+1&&box.head<=40&&box.refRight<=box.titleRight+1,JSON.stringify(box));
+        // The book and address may stack only if the two cannot fit on
+        // one line in a manually narrowed window. Keep both fully legible.
+        const stacked=narrow&&box.mustWrap&&box.aligned&&box.fits&&box.title<=2*box.line+1;
+        assert.ok(box.ref&&box.descriptions===0&&(box.title<=box.line+1||stacked)&&box.head<=40&&box.refRight<=box.titleRight+1,JSON.stringify(box));
         assert.equal(box.wrap,'nowrap');assert.equal(box.bookClip,'ellipsis');
       }
       async function naturalParagraphs(panel){
@@ -129,7 +136,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       const shelf=()=>page.evaluate(()=>[...document.querySelectorAll('.rh-chip')].map(n=>({text:n.textContent,id:n.dataset.id,current:n.getAttribute('aria-current')})));
       const jump=async(q,book,ref)=>{
         await page.keyboard.press('Control+k');await $('#vf-input').fill(q);await $('#vf-context [data-current]').click();
-        await $('#v25-scripture-preview .citation-jump').click();
+        await $('#v25-search-windows .compare-slip:not([hidden]) .citation-jump').click();
         if(await $('#verse-finder').isVisible())await page.keyboard.press('Escape');
         await page.waitForFunction(({book,ref})=>document.querySelector('.rh-chip[aria-current=page]')?.getAttribute('aria-label').endsWith(ref)&&document.getElementById('stage').dataset.book===book,{book,ref});
       };
@@ -182,9 +189,12 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       }),'禁用时图标和文字一同置灰，按钮不移位');
       await bar.locator('[data-float]').click({timeout:4500});await float.waitFor();
       assert.deepEqual(await float.locator('[data-cited]').evaluateAll(rows=>rows.map(row=>row.dataset.ref)),['1:28','1:29']);
-      await oneLine(float);
+      await float.locator('[data-quote-copy]').click();
+      const copied=await page.evaluate(()=>[copyTest.splice(0),BIBLE_SOURCE.books[0].chapters[0].verses.slice(27,29).map(v=>v[1]).join('')]);
+      assert.deepEqual(copied[0],[copied[1]],'copy just the two selected verses from the opened window');
+      await titleLayout(float);
       await naturalParagraphs(float);
-      await iconBar(float,['jump']);
+      await iconBar(float,['copy','jump']);
       await paperTheme(float);
       await citationInk(float);
       if(process.env.COMPARE_SCREENSHOTS)await float.screenshot({path:path.join(process.env.COMPARE_SCREENSHOTS,'selection-red-ink-'+width+'.png')});
@@ -317,22 +327,22 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       }),[true,true],'the history float action uses the same paper treatment as delete');
       await floatAction.click();
       await float.waitFor();assert.equal(await float.getAttribute('data-page'),'9');assert.equal(await stage.getAttribute('data-spread'),main);
-      await oneLine(float);
+      await titleLayout(float);
       await float.locator('[aria-label="关闭经文浮窗"]').click();await page.evaluate(()=>PaperImmersion.hideChrome());await fit();
       await mark('2:1',10,true);await page.keyboard.press('Control+k');await bar.waitFor({state:'detached'});
       assert.equal(await $('.paper-ink-mark--selected').count(),0);assert.ok(await $('#vf-input').isVisible());
       await $('#vf-input').fill('创造');await $('#vf-input').press('Enter');await $('#vf-list button mark').first().waitFor();
       await keywordInk($('#vf-list button mark').first());await $('#vf-list button').first().click();
-      const note=$('#v25-scripture-preview');
+      let note=$('#v25-search-windows .compare-slip[data-kind=search]').first();
       await note.waitFor();assert.equal(await note.getAttribute('data-kind'),'search');
-      await oneLine(note);
+      await titleLayout(note);
       await naturalParagraphs(note);
-      await iconBar(note,['back','jump','pin']);
+      await iconBar(note,['back','copy','jump','pin']);
       await paperTheme(note);
       await citationInk(note);
       await keywordInk(note.locator('p mark').first());
       if(process.env.COMPARE_SCREENSHOTS)await note.screenshot({path:path.join(process.env.COMPARE_SCREENSHOTS,'search-red-ink-'+width+'.png')});
-      assert.ok(await note.locator('p mark').count());assert.equal(await $('#verse-finder').isVisible(),false);
+      assert.ok(await note.locator('p mark').count());assert.equal(await $('#verse-finder').isVisible(),true);
       await note.locator('[aria-label="返回搜索结果"]').click();assert.ok(await $('#verse-finder').isVisible());
       assert.equal(await $('#vf-input').inputValue(),'创造');
       assert.equal(await $('#verse-finder header h2').count(),0);
@@ -349,6 +359,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       await visit({pdf:958});await fit();
       const cue=$('[data-note-page="958"][data-note-ordinal="1"]').first();
       const chooser=$('#v25-citation-choice');
+      note=$('#v25-scripture-preview');
       async function activationOnly(citation,popup=note){
         assert.equal(await citation.evaluate(el=>getComputedStyle(el).cursor),'pointer');
         if(mobile){await citation.tap();await popup.waitFor();return;}
@@ -365,9 +376,9 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       const initialHistory=await shelf();
       await chooser.locator('button').nth(1).click();await chooser.waitFor({state:'hidden'});
       await note.waitFor();assert.equal(await note.getAttribute('data-kind'),'footnote');
-      await oneLine(note);
+      await titleLayout(note);
       await naturalParagraphs(note);
-      await iconBar(note,['jump','pin']);
+      await iconBar(note,['copy','jump','pin']);
       await paperTheme(note);
       await citationInk(note);
       assert.match(await note.locator('.compare-slip__title').textContent(),/^利 /);
@@ -388,7 +399,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
         await ref.waitFor({state:'attached'});
         await content.evaluate(el=>{el.scrollTop=el.querySelector('[data-ref="63:2"]').offsetTop-8;});
         assert.equal(await ref.locator('sup').textContent(),'2');
-        await iconBar(note,['jump','pin']);
+        await iconBar(note,['copy','jump','pin']);
         await note.screenshot({path:path.join(process.env.COMPARE_SCREENSHOTS,'isaiah-icon-bar-'+width+'.png')});
       }
       await visit({pdf:954});await fit();
@@ -423,7 +434,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       const long=$('.compare-slip[data-citation="2TH.3:16"]:not([hidden])');
       const grip=long.locator('.compare-slip__resize');
       for(let i=0;i<7;i++)await grip.press('Shift+ArrowLeft');
-      await oneLine(long);
+      await titleLayout(long,true);
       assert.equal(await long.locator('.compare-slip__address').textContent(),'3:16');
       assert.ok(await float.isVisible(),'opening a different passage must not replace an existing comparison');
 

@@ -45,13 +45,8 @@
           label.id=description;label.textContent=group;button.append(label);
         }
         name.className='v25-book-directory__name';
-        const bits=Array.from(item.book.short);
-        if(bits.length===2&&/^[上下前后一二三]$/.test(bits[1])){
-          const suffix=document.createElement('span');suffix.className='v25-book-directory__suffix';suffix.textContent=bits[1];
-          name.append(document.createTextNode(bits[0]),suffix);
-        }else name.textContent=item.book.short;
         button.append(name);button.onclick=()=>choose(item.i,code);section.append(button);
-        cells.push({button,groupIndex,testament:matches('旧约',code)?'old':'new'});
+        cells.push({button,name,book:item.book,groupIndex,testament:matches('旧约',code)?'old':'new'});
       }
       list.append(section);
     }
@@ -59,10 +54,40 @@
     // Every cell is one book in both orientations.
     const edge=(cell,other)=>!other?'none':other.groupIndex===cell.groupIndex?'1px solid var(--dir-inner-edge)':
       other.testament===cell.testament?'1px solid var(--dir-category-edge)':'2px solid var(--dir-testament-edge)';
-    for(const [i,cell] of cells.entries())for(const cols of [6,11]){
+    for(const [i,cell] of cells.entries())for(const cols of [3,4,6,11]){
       cell.button.style.setProperty('--north-'+cols,edge(cell,cells[i-cols]));
       cell.button.style.setProperty('--west-'+cols,edge(cell,i%cols?cells[i-1]:null));
     }
+    // Only change the printed names. Keep the actual bookmark targets, focus
+    // and the first visible book, even when a full title needs a wider cell.
+    const key='paper:v25:directory-names:1',switcher=document.createElement('div');
+    switcher.className='v25-book-names';
+    switcher.setAttribute('role','group');switcher.setAttribute('aria-label','书卷名称');
+    list.closest('dialog')?.querySelector('.v25-book-directory__reading')?.before(switcher);
+    function show(kind){
+      if(list.dataset.bookNames===kind)return;
+      const scroll=list.parentElement,top=scroll.getBoundingClientRect().top;
+      const first=scroll.scrollTop?cells.find(c=>c.button.getBoundingClientRect().bottom>top):null;
+      list.dataset.bookNames=kind;
+      for(const el of switcher.children)el.setAttribute('aria-pressed',String(el.dataset.bookNamesChoice===kind));
+      for(const {name,book} of cells){
+        const bits=Array.from(book.short);
+        if(kind==='full')name.textContent=book.name;
+        else if(bits.length===2&&/^[上下前后一二三]$/.test(bits[1])){
+          const suffix=document.createElement('span');suffix.className='v25-book-directory__suffix';suffix.textContent=bits[1];
+          name.replaceChildren(bits[0],suffix);
+        }else name.textContent=book.short;
+      }
+      if(first)scroll.scrollTop+=first.button.getBoundingClientRect().top-top;
+    }
+    for(const [kind,text] of [['short','简称'],['full','全称']]){
+      const choice=button(text);choice.dataset.bookNamesChoice=kind;
+      choice.onmousedown=e=>{if(document.activeElement?.id==='vf-input')e.preventDefault();};
+      choice.onclick=()=>{show(kind);try{localStorage.setItem(key,kind);}catch{}};
+      switcher.append(choice);
+    }
+    let initial;try{initial=localStorage.getItem(key);}catch{}
+    show(initial==='full'?'full':'short');
     list.addEventListener('keydown',e=>{
       const i=cells.findIndex(cell=>cell.button===e.target);if(i<0)return;
       const n=parseInt(getComputedStyle(list).getPropertyValue('--dir-columns'),10),col=i%n;
@@ -232,13 +257,15 @@
       button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls',panel.id);
       button.addEventListener('click',show);
     }
-    function menu({button,label,options,value,onChange}){
+    function menu({button,label,options,value,onChange,render}){
       bind(button,()=>open(button,'menu',label,host=>{
         const selected=value(),list=document.createElement('div');
         list.className='v25-book-options';
-        for(const [id,text] of options){
+        for(const option of options){
+          const [id,text]=option;
           const item=document.createElement('button');
-          item.type='button';item.textContent=text;item.setAttribute('aria-pressed',String(id===selected));
+          item.type='button';item.setAttribute('aria-pressed',String(id===selected));
+          if(render)render(item,option);else item.textContent=text;
           item.dataset.value=id;
           item.onclick=()=>{close(true);if(id!==selected)onChange(id);};
           list.append(item);
