@@ -50,8 +50,8 @@
         durable=true;
       }catch{durable=false;}
     }
-    try{
-      const data=JSON.parse(storage?.getItem(storageKey)??storage?.getItem(linksKey)??storage?.getItem(legacyKey)??'[]');
+    function readJournal(raw,target){
+      const data=JSON.parse(raw);
       // Validate the entire writer before replaying any part of it. Skipping
       // a damaged row would discard that draft on the next persist().
       const invalid=()=>{throw Error('Invalid note journal');};
@@ -62,7 +62,7 @@
           !(removing(e)&&e.pending.length===1&&!e.pending[0].refs&&e.base.trim()&&
             e.pending[0].change[0]===0&&e.pending[0].change[1]===e.base.length&&e.pending[0].change[2]===''))invalid();
         const initial=descriptor(e.refs),key=e.noteId??initial.key;
-        if(!validDesc(initial)||!validId(key)||states.has(key)||e.pending.some(edit=>edit.refs!==undefined&&!validDesc(descriptor(edit.refs))))invalid();
+        if(!validDesc(initial)||!validId(key)||target.has(key)||e.pending.some(edit=>edit.refs!==undefined&&!validDesc(descriptor(edit.refs))))invalid();
         const baseDesc=identified(initial,key),last=e.pending.findLast(edit=>edit.refs!==undefined);
         const desc=last?identified(descriptor(last.refs),key):baseDesc;
         const text=removing(e)?e.base:e.pending.reduce((body,edit)=>{
@@ -71,7 +71,20 @@
           if(next.length>TEXT_LIMIT)invalid();
           return next;
         },e.base);
-        states.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});
+        target.set(key,{desc,baseDesc,revision:e.revision,base:e.base,text,pending:e.pending,blocked:e.blocked===true,running:false,failed:false});
+      }
+    }
+    try{
+      readJournal(storage?.getItem(storageKey)??storage?.getItem(linksKey)??storage?.getItem(legacyKey)??'[]',states);
+      // A fresh tab has a new writer ID but shares this account's body
+      // cache. Check sibling journals before a pull can overwrite the only
+      // readable copy. Do not adopt, replay or claim another tab's work.
+      if(!restoreWriter)for(let i=0,n=storage?.length||0;i<n;i++){
+        const key=storage.key(i);
+        if(!key?.startsWith(journalPrefix)||key===storageKey||key===legacyKey||key===linksKey)continue;
+        if(!/^[\w-]+(?::links|:spans)?$/.test(key.slice(journalPrefix.length)))continue;
+        const raw=storage.getItem(key);
+        if(raw!==null)readJournal(raw,new Map());
       }
       for(const {desc,text,pending} of states.values()){
         const first=pending[0];
