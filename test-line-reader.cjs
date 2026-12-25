@@ -1069,6 +1069,13 @@ async function main() {
     assert(!/heading-frames|paper-errata|verse-ink/i.test(p), 'Must never request obsolete coordinate library: ' + p);
   }
 
+  // A data-verse-ink attribute alone is insufficient. The owner command
+  // must also list the inserted shapes so that the real selector binds them.
+  await loadAndGetPage(dataApi,1170);
+  const nextCommands=renderApi.commands(dataApi.pages[1170],1170,books);
+  const added=nextCommands[184].inkExtras;
+  assert(added && added.length===2 && added.map(c=>c.text).join('')==='），');
+  assert(added.every(c=>c.errataInserted && c.index===undefined && c.inkOwner===184));
   await testOldFormatRejection(repoDir, tags1169.length);
   // A full pack check is not a request to materialize every page.
   const other = createReaderVm(repoDir, {});

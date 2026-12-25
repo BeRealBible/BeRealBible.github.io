@@ -121,6 +121,7 @@
       group:t.group??'',
       column:t.column??'',
       row:t.row??'',
+      slot:rawBox,
       physicalInk:true,
       hideHatch
     });
@@ -167,6 +168,16 @@
         }));
       });
     }
+    // Keep the reverse association used by text-selection hit tests.
+    // Insertions have no physical index and must never shift old IDs.
+    for(const extra of [extraText,extraAfter])for(const items of extra.values()){
+      for(const c of items){
+        if(c.inkOwner==null)continue;
+        const anchor=words[c.inkOwner];
+        if(!anchor||anchor.role!=='body'||!anchor.ref||anchor.hideHatch||c.hideHatch||c.paperApparatus)throw Error('Invalid inserted ink owner');
+        (anchor.inkExtras??=[]).push(c);
+      }
+    }
     return {words,extraText,extraAfter};
   }
   function model(i){
@@ -209,7 +220,7 @@
     }
   }
   function text(c){
-    const [x,y,w,h]=c.box;
+    const [x,y,w,h]=c.slot;
     const hit=c.inkOwner==null?' pointer-events="none"':' data-verse-ink="'+c.inkOwner+'" pointer-events="visiblePainted"';
     const meta=c.errataInserted?' data-errata-inserted="true"'+hit+' data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];

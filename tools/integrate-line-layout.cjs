@@ -391,6 +391,7 @@ function transformOriginalRenderJs(src) {
     "      group:t.group??'',",
     "      column:t.column??'',",
     "      row:t.row??'',",
+    '      slot:rawBox,',
     '      physicalInk:true,',
     '      hideHatch',
     '    });',
@@ -444,6 +445,16 @@ function transformOriginalRenderJs(src) {
       : '          return __makeLineWord(ins,ot,anchor,true,owner,f);',
     '        }));',
     '      });',
+    '    }',
+    '    // Keep the reverse association used by text-selection hit tests.',
+    '    // Insertions have no physical index and must never shift old IDs.',
+    '    for(const extra of [extraText,extraAfter])for(const items of extra.values()){',
+    '      for(const c of items){',
+    '        if(c.inkOwner==null)continue;',
+    '        const anchor=words[c.inkOwner];',
+    "        if(!anchor||anchor.role!=='body'||!anchor.ref||anchor.hideHatch||c.hideHatch||c.paperApparatus)throw Error('Invalid inserted ink owner');",
+    '        (anchor.inkExtras??=[]).push(c);',
+    '      }',
     '    }',
     '    return {words,extraText,extraAfter};',
     '  }',
@@ -516,7 +527,10 @@ function transformOriginalRenderJs(src) {
         '  }'
       ];
 
-  let midText = sliceMid.join(eol);
+  // Stable data-x/y/w/h describe the allocated slot, never the chosen
+  // font's ink mask. Selection and old bookmarks use the same box as p[3].
+  let midText = sliceMid.join(eol).replace('const [x,y,w,h]=c.box;', 'const [x,y,w,h]=c.slot;');
+  assert(midText.includes('const [x,y,w,h]=c.slot;'));
   let tailText = sliceTail.join(eol);
 
   if (/\btitleXs\s*=/.test(midText)) {
