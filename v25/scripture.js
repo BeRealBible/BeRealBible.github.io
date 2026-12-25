@@ -71,8 +71,10 @@
       for(const [lo,value] of chapter.verses){
         if(typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
         const ref=ch+':'+lo,hi=aliases.get(lo)?.hi??lo;
-        const row={[sourceKey]:edition,code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page:null,
+        const row={code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page:null,
           display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:paras.has(lo)};
+        // Keep the literal shape fast on the very first (cold) book build.
+        row[sourceKey]=edition;
         if(!chunk){chunk={chapter:ch,index:chunks.length,rows:[]};chunks.push(chunk);}
         row.chunk=chunk.index;chunk.rows.push(row);rows.push(row);
         for(let v=lo;v<=hi;v++)byRef.set(ch+':'+v,row);
