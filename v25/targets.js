@@ -1,4 +1,4 @@
-/* Accessible, non-printing hit areas for original-page footer citations only.
+/* Accessible, non-printing hit areas for printed references and their markers.
    The ink SVG (and the curled/canvas rendering of that ink) stays untouched. */
 (function(root,factory){
   const api=factory();
@@ -28,11 +28,38 @@
       if(canonical(ink.map(cell=>cell[4]).join(''))!==canonical(note.marker+note.citation))continue;
       const l=Math.min(...ink.map(w=>w[0])),t=Math.min(...ink.map(w=>w[1]));
       const right=Math.max(...ink.map(w=>w[0]+w[2])),bottom=Math.max(...ink.map(w=>w[1]+w[3]));
-      // A few source pixels of tolerance (under two page units) keep even
-      // the spaces within a range hoverable, without merging adjacent notes.
-      result.push({note,x:l-4,y:t-3,width:right-l+8,height:bottom-t+6});
+      result.push({note,l,t,right,bottom,row:r});
     }
-    return result;
+    // The line layout can leave less than one source unit between two
+    // citations. Share the gap instead of letting the later button win.
+    return result.map(({note,l,t,right,bottom,row})=>{
+      let x=l-4,y=t-3,end=right+4,base=bottom+3;
+      for(const other of result){
+        if(other.row===row){
+          if(other.right<=l)x=Math.max(x,(l+other.right)/2);
+          if(other.l>=right)end=Math.min(end,(right+other.l)/2);
+        }else{
+          if(other.bottom<=t)y=Math.max(y,(t+other.bottom)/2);
+          if(other.t>=bottom)base=Math.min(base,(bottom+other.t)/2);
+        }
+      }
+      return {note,x,y,width:end-x,height:base-y};
+    });
+  }
+  function bodyTargets(page,footers){
+    const hits=[];
+    for(const {note,y:footerTop} of footers){
+      // Only the audited pair can link. A second circled number on the
+      // same verse is a separate source, not an alias of the first one.
+      const box=page[3][note.bodyIndex],word=page.line11.words[note.bodyIndex];
+      if(!box||box[4]!==note.marker||word?.text!==note.marker||word.hideHatch||
+         note.page!==page[0]||box[1]+box[3]>=footerTop)continue;
+      // Just under a quarter of a body em on each side. This scales with
+      // the sheet and leaves adjacent glyph centres and other markers free.
+      const [x,y,w,h]=box,pad=9;
+      hits.push({note,body:true,x:x-pad,y:y-pad,width:w+2*pad,height:h+2*pad});
+    }
+    return hits;
   }
   function install(win){
     const doc=win.document,stage=doc.getElementById('stage'),book=doc.getElementById('book');
@@ -63,13 +90,15 @@
         if(!(s>0)||!Number.isFinite(ox)||!Number.isFinite(oy))continue;
         const fragment=doc.createDocumentFragment();
         const source=win.BIBLE_SOURCE,bookData=source.books[db.pages[page]?.b];
-        const parallels=win.V25Parallels.targets(db.get(page),db.tags(page),bookData,source);
-        for(const {note,citation,x,y,width,height} of [...targets(db.get(page),notes),...parallels]){
+        const sheet=db.get(page),footers=targets(sheet,notes);
+        const parallels=win.V25Parallels.targets(sheet,db.tags(page),bookData,source);
+        for(const {note,citation,body,x,y,width,height} of [...footers,...parallels,...bodyTargets(sheet,footers)]){
           if(note?!hasText(note):!passages.resolve(citation,source).length)continue;
           const el=doc.createElement('button');el.type='button';el.className='v25-footnote-target';
           el.dataset.footnoteAnchor='';el.dataset.notePage=String(page);
           if(note)el.dataset.noteOrdinal=String(note.ordinal);else el.dataset.parallel=citation;
-          el.setAttribute('aria-label',note?'查看脚注'+note.marker+'引用的经文：'+note.citation:'查看对观经文：'+citation);
+          if(body)el.dataset.noteBody='';
+          el.setAttribute('aria-label',note?(body?'查看正文角标':'查看脚注')+note.marker+'引用的经文：'+note.citation:'查看对观经文：'+citation);
           Object.assign(el.style,{left:(ox+x*s)+'px',top:(oy+y*s)+'px',width:width*s+'px',height:height*s+'px'});
           fragment.appendChild(el);
         }
@@ -83,5 +112,5 @@
     sync();
     return ()=>{observer.disconnect();for(const paper of papers)for(const hit of paper.querySelectorAll(':scope > [data-footnote-anchor]'))hit.remove();};
   }
-  return {targets,install};
+  return {targets,bodyTargets,install};
 });

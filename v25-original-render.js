@@ -155,7 +155,18 @@
     }
     if(lw.superscription)out.superscription=true;
     if(lw.paperApparatus)out.paperApparatus=true;
-    if(lw.rangeDash!==undefined)out.rangeDash=lw.rangeDash;
+    // Two proof insertions are range separators without an original slot.
+    const dash=lw.rangeDash||(inserted&&text==='-'&&!Number.isInteger(lw.inkOwner)&&'reference');
+    if(dash){
+      // LINE11 puts a range mark on the digit centreline. Fit the actual
+      // hyphen ink, not its font's advance; leave the original hit slot alone.
+      const [left,inkW,ascent,inkH]=metricsFor(text,out.fontSpec);
+      const width=Math.min(out.w,out.h*.75),stroke=out.h*.075;
+      out.rangeDash=dash;
+      out.sx=width/inkW;out.sy=stroke/inkH;
+      out.tx=out.x+(out.w-width)/2+left*out.sx;
+      out.ty=out.y+(out.h-stroke)/2+ascent*out.sy;
+    }
     return out;
   }
   function __buildLineInk(p,tags,f){

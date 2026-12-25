@@ -162,10 +162,11 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 /* Use the new gutter immediately on a fold. Even a one-frame transition
    can wrap the chips into extra rows while the focused field is measured. */
 .nl-page .study-notes__editor{padding-top:8px;font:16px/1.65 var(--ui,sans-serif);transition-property:none}
-/* Size against usable space so focusing the field does not scroll the
-   association heading under the toolbar on narrow screens with insets. */
+/* The frame tracks the keyboard; the textarea keeps its resting height.
+   Even a one-frame reduced-motion transition invalidates caret bounds. */
+#note-library,.nl-frame,.nl-page .study-notes__field{transition-property:none}
 .nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);
-  height:clamp(125px,calc(var(--nl-height) - var(--nl-safe-top) - var(--nl-safe-bottom) - 320px),570px)}
+  height:clamp(125px,calc(var(--nl-editor-height,100dvh) - var(--nl-safe-top) - var(--nl-safe-bottom) - 320px),570px)}
 .nl-page .study-notes__ref-input{font-size:16px}
 .nl-page .study-notes__chips button{min-height:28px}
 .nl-page .study-notes__chip-control{min-width:26px}

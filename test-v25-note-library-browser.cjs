@@ -107,7 +107,8 @@ const data=examples.map(([text,...refs],i)=>{
     const pc=await desktop.newPage();await pc.goto(origin+'/');
     await pc.waitForSelector('html[data-pc-finder]',{state:'attached'});
     assert.equal(await pc.locator('#note-library').count(),0);
-    assert.equal(await pc.locator('#memory-more button').count(),2);
+    assert.equal(await pc.locator('#memory-more button').count(),3);
+    assert.equal(await pc.locator('#memory-more #rd-switch').count(),1);
     assert.equal(await pc.locator('#memory-more [aria-controls="memory-deck"]').count(),1);
     assert.equal(await pc.locator('#memory-more [data-highlights]').count(),1);
     await desktop.close();
@@ -135,6 +136,78 @@ const data=examples.map(([text,...refs],i)=>{
       dispatchEvent(new StorageEvent('storage',{key:null}));
     },data);
     complete();
+  }
+  if(process.argv[3]==='--keyboard'){
+    // Both overlay keyboards (visual viewport only) and WebView adjustResize.
+    const field=$('.nl-page .study-notes__field:visible');
+    async function keyboard(height,resize){
+      if(resize)await page.setViewportSize({width:390,height:height||844});
+      else await page.evaluate(h=>{
+        const v=visualViewport;
+        for(const [key,value] of Object.entries({height:h,offsetTop:22})){
+          if(h)Object.defineProperty(v,key,{configurable:true,value});else delete v[key];
+        }
+        v.dispatchEvent(new Event('resize'));
+      },height);
+      await page.waitForTimeout(160);
+    }
+    const geometry=()=>field.evaluate(el=>{
+      const page=el.closest('.nl-page'),bar=page.querySelector('.study-material__header').getBoundingClientRect();
+      const r=el.getBoundingClientRect(),c=getComputedStyle(el),v=visualViewport,lh=parseFloat(c.lineHeight);
+      const line=el.value.slice(0,el.selectionEnd).split('\n').length;
+      const caret=r.top+el.clientTop+parseFloat(c.paddingTop)+(line-1)*lh-el.scrollTop;
+      const save=page.querySelector('.study-notes__save'),s=save.getBoundingClientRect();
+      return {height:r.height,top:r.top,limit:v.offsetTop+v.height,header:bar.bottom,caret,lineEnd:caret+lh,
+        focused:document.activeElement===el,inset:el.style.getPropertyValue('--note-keyboard-inset'),
+        save:s.top>=v.offsetTop-1&&s.bottom<=v.offsetTop+v.height&&save.contains(document.elementFromPoint(s.x+s.width/2,s.y+s.height/2))};
+    });
+    async function check(name,resize){
+      await field.waitFor();
+      const original=await field.inputValue();
+      await field.tap({position:{x:16,y:18}});
+      const normal=await geometry();
+      await shot(name+'-before');
+      await keyboard(406,resize);
+      const shown=await geometry();await shot(name+'-typing');
+      assert.ok(shown.focused&&shown.save&&Math.abs(shown.height-normal.height)<1&&
+        shown.limit-shown.top>=190,name+' should keep the original editor above the keyboard '+JSON.stringify({normal,shown}));
+      const draft=Array(32).fill('编辑测试').join('\n');
+      await field.fill(draft);
+      await keyboard(268,resize);
+      const end=await geometry();await shot(name+'-last-line');
+      assert.ok(end.focused&&end.save&&end.lineEnd<end.limit-3&&end.caret>=end.header,name+' last line '+JSON.stringify(end));
+      if(!resize){
+        for(const width of [812,390]){
+          await page.setViewportSize({width,height:844});await page.waitForTimeout(140);
+          const folded=await geometry();
+          assert.equal(await field.inputValue(),draft);
+          assert.equal(await field.evaluate(el=>el.selectionEnd),draft.length);
+          assert.ok(folded.focused&&folded.save&&folded.caret>=folded.header&&folded.lineEnd<folded.limit&&
+            Math.abs(folded.height-normal.height)<1,name+' fold with keyboard '+JSON.stringify(folded));
+        }
+      }
+      await field.evaluate(el=>{el.setSelectionRange(0,0);el.dispatchEvent(new Event('selectionchange',{bubbles:true}));});
+      await page.waitForTimeout(125);
+      const start=await geometry();
+      assert.ok(start.caret>=start.header&&start.lineEnd<start.limit,name+' first line '+JSON.stringify(start));
+      await keyboard(null,resize);
+      const restored=await geometry();
+      assert.ok(!restored.inset&&Math.abs(restored.height-normal.height)<1&&Math.abs(restored.top-normal.top)<1,
+        name+' keyboard dismissal '+JSON.stringify({normal,restored}));
+      await field.fill(original);
+      console.log('PASS',name,'editor height',normal.height,shown.height,'visible',shown.limit-shown.top);
+    }
+    await tap('.nl-exit');await lib().waitFor({state:'hidden'});
+    await page.evaluate(()=>{V25MemorySync.save([{code:'JHN',ref:'3:16',count:0}]);PaperImmersion.showChrome();});
+    await tap('.rh-more');await tap('#memory-more [aria-controls="memory-deck"]');
+    await tap('.mc-list [data-expand]');await $('.mw-leaf[data-place="0"] .mc-red text').first().waitFor();
+    if(!await $('#memory-deck [data-write-note]').isVisible())await tap('#memory-deck [data-more]');
+    await tap('#memory-deck [data-write-note]');
+    await check('deck-overlay',false);await check('deck-resize',true);
+    await back();await back();await back();await $('#memory-deck').waitFor({state:'hidden'});await enter();
+    await $('.nl-row[data-note-id="N:1"]').tap();await tap('.nl-page [aria-label="编辑笔记"]');
+    await check('library',false);
+    assert.equal(writes.length,0);assert.deepEqual(errors,[]);return;
   }
   const searchMode=async()=>{if(await $('.nl-query').isHidden())await tap('.nl-search');};
   async function order(mode,n=0,opener='.nl-sort'){

@@ -1,14 +1,8 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const assert=require('node:assert/strict');
 const F=require('./footnote-passages'),source=require('./data/bible-source');
-const read=(...parts)=>fs.readFileSync(path.join(__dirname,...parts),'utf8');
-const M=JSON.parse(/const M=(.*?);\r?\n/s.exec(read('v25-original-data.js'))[1]);
+const M=require('./test-footnote-pages.cjs');
 assert.equal(F.seal,M.sha,'wrong original physical edition');
-const packs=new Map();
-function pageAt(n){
-  const k=n>>5;if(!packs.has(k))packs.set(k,JSON.parse(read('paper-pages',M.packs[k])));
-  return packs.get(k)[n&~1][n%2];
-}
 const pages=Array.from({length:1272},(_,n)=>F.notesForPage(n));
 assert.equal(pages.filter(a=>a.length).length,125);
 assert(pages.slice(0,953).every(a=>!a.length));
@@ -18,7 +12,7 @@ for(const row of pages.filter(a=>a.length)){
   assert.deepEqual(row.map(n=>n.ordinal),row.map((_,i)=>i+1));
   for(const n of row){
     assert.equal(F.byOrdinal(n.page,n.ordinal),n);
-    const pg=pageAt(n.page);
+    const pg=M.get(n.page);
     for(const k of ['footerIndex','bodyIndex'])assert.equal(pg[3][n[k]][4],n.marker);
     assert.notEqual(n.footerIndex,n.bodyIndex);
     const resolved=F.passages(n,source);assert(resolved.length,n.citation);

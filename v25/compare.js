@@ -23,6 +23,31 @@
       return {top,bottom:top+Math.max(line.height,parseFloat(style.lineHeight)||0)};
     }finally{mirror.remove();}
   }
+  // Shared by the study slip and the full-screen notebook. Keep the actual
+  // textarea size; make only the part covered by the keyboard scrollable.
+  function revealNoteCaret(editor,scroll,top,bottom,z,settle){
+    let rect=editor.getBoundingClientRect();
+    // A blank draft needs only the first line. Reserving a second line
+    // can scroll the + under the sticky toolbar above a tall keyboard.
+    const body=editor.matches('.study-notes__field');
+    const needed=body?(editor.value?78:48):rect.height+5;
+    const room=Math.min(needed,Math.max(0,bottom-top-5)),lift=rect.top+room-bottom;
+    if(lift>0&&rect.top>top){scroll.scrollTop+=Math.min(lift,rect.top-top)/z;rect=editor.getBoundingClientRect();}
+    if(!body)return; // Single-row association/search controls only need to be visible.
+    const cover=clamp(Math.ceil((rect.bottom-bottom+6)/z),0,editor.clientHeight-33);
+    const padding=cover+'px';
+    if(editor.style.getPropertyValue('--note-keyboard-inset')!==padding){
+      editor.style.setProperty('--note-keyboard-inset',padding);
+      // Chromium may update the textarea's internal scroll height after
+      // the visual viewport resize has painted, not in this layout pass.
+      settle();
+    }
+    const line=caretLine(editor,editor.ownerDocument.defaultView),y=rect.top+editor.clientTop*z;
+    const upper=Math.max(0,(top+3-y)/z),lower=Math.min(editor.clientHeight,(bottom-3-y)/z);
+    if(lower<=upper)return;
+    if(line.bottom-editor.scrollTop>lower)editor.scrollTop=Math.ceil(line.bottom-lower);
+    else if(line.top-editor.scrollTop<upper)editor.scrollTop=Math.max(0,Math.floor(line.top-upper));
+  }
   // A folded slip and its expanded reader can live in different layers,
   // even across a modal dialog. Fly only the paper and its short label:
   // never duplicate an editor, an ID, a large search result or a live toolbar.
@@ -365,28 +390,10 @@
       panel.setAttribute('data-note-keyboard','');
       const area=scroll.getBoundingClientRect(),bottom=Math.min(view.visibleBottom,area.bottom),
         header=scroll.querySelector('.study-material__header'),top=Math.max(view.top,area.top,header?.getBoundingClientRect().bottom||0);
-      let rect=editor.getBoundingClientRect();
-      // A blank draft needs only the first line. Reserving a second line
-      // can scroll the + under the sticky toolbar above a tall keyboard.
-      const body=editor.matches('.study-notes__field');
-      const needed=body?(editor.value?78:48):rect.height+5;
-      const room=Math.min(needed,Math.max(0,bottom-top-5)),lift=rect.top+room-bottom;
-      if(lift>0&&rect.top>top){scroll.scrollTop+=Math.min(lift,rect.top-top)/z;rect=editor.getBoundingClientRect();}
-      if(!body)return; // Single-row association/search controls only need to be visible.
-      const cover=clamp(Math.ceil((rect.bottom-bottom+6)/z),0,editor.clientHeight-33);
-      const padding=cover+'px';
-      if(editor.style.getPropertyValue('--note-keyboard-inset')!==padding){
-        editor.style.setProperty('--note-keyboard-inset',padding);
-        // Chromium may update the textarea's internal scroll height after
-        // the visual viewport resize has painted, not in this layout pass.
+      revealNoteCaret(editor,scroll,top,bottom,z,()=>{
         scheduleKeyboard();
         win.clearTimeout(keyboardSettle);keyboardSettle=win.setTimeout(scheduleKeyboard,65);
-      }
-      const line=caretLine(editor,win),y=rect.top+editor.clientTop*z;
-      const upper=Math.max(0,(top+3-y)/z),lower=Math.min(editor.clientHeight,(bottom-3-y)/z);
-      if(lower<=upper)return;
-      if(line.bottom-editor.scrollTop>lower)editor.scrollTop=Math.ceil(line.bottom-lower);
-      else if(line.top-editor.scrollTop<upper)editor.scrollTop=Math.max(0,Math.floor(line.top-upper));
+      });
     }
     function scheduleKeyboard(){
       if(keyboardFrame)return;
@@ -1087,5 +1094,5 @@
       hasSearch:()=>searches.some(r=>!r.panel.hidden&&!r.panel.hasAttribute('data-collapsed')),
       openNotePick,openCitation,closeCitation,choices,get preview(){return preview;},clearSelection,refreshHighlights,closeMaterials};
   }
-  return {mount,windowRange,slipScale,LIMIT,MAX_PINNED,MAX_EXPANDED};
+  return {mount,windowRange,slipScale,LIMIT,MAX_PINNED,MAX_EXPANDED,revealNoteCaret};
 });

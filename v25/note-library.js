@@ -209,6 +209,10 @@
       readingWidth=innerWidth;
       resume(fraction);
     });
+    let fullHeight=0,fullWidth=0,keyboardFrame=0,keyboardSettle=0,restingTop=null;
+    function scheduleKeyboard(){
+      if(!keyboardFrame)keyboardFrame=requestAnimationFrame(()=>{keyboardFrame=0;viewport();});
+    }
     function viewport(){
       if(!dialog.open)return;
       const v=window.visualViewport;
@@ -216,16 +220,49 @@
       dialog.style.setProperty('--nl-height',ime?v.height+'px':'100dvh');
       dialog.style.setProperty('--nl-top',ime?v.offsetTop+'px':'0px');
       const field=document.activeElement;
-      if(editing&&page?.contains(field)&&field.matches('textarea,input')){
+      const typing=editing&&page?.contains(field)&&field.matches('textarea,input');
+      // Some WebViews resize the layout as well as the visual viewport.
+      // Keep the resting height through focus transfers, not a change of
+      // width. Resizing a desktop finder window is not a keyboard event.
+      if(!editing)restingTop=null;
+      if(!editing||fullWidth!==innerWidth||innerHeight>fullHeight){
+        fullHeight=innerHeight;fullWidth=innerWidth;
+      }
+      const keyboard=editing&&page&&(ime||(!finderOnly&&fullHeight-innerHeight>60));
+      if(keyboard){
+        restingTop??=page.scrollTop;
+        dialog.style.setProperty('--nl-editor-height',fullHeight+'px');
+      }else{
+        dialog.style.removeProperty('--nl-editor-height');
+        if(restingTop!==null){page.scrollTop=restingTop;restingTop=null;}
+      }
+      if(typing){
         const box=field.getBoundingClientRect(),area=page.getBoundingClientRect();
         const top=area.top+$('.nl-page .study-material__header').offsetHeight+5;
+        if(keyboard){
+          if(box.top<top)page.scrollTop+=box.top-top;
+          window.V25Compare.revealNoteCaret(field,page,top,area.bottom,1,()=>{
+            scheduleKeyboard();
+            clearTimeout(keyboardSettle);keyboardSettle=setTimeout(scheduleKeyboard,65);
+          });
+          return;
+        }
+        field.style.removeProperty('--note-keyboard-inset');
         if(box.bottom>area.bottom||box.top<top)page.scrollTop+=Math.min(box.top-top,box.bottom-area.bottom+6);
       }
     }
     window.visualViewport?.addEventListener('resize',viewport);
     window.visualViewport?.addEventListener('scroll',viewport);
     window.addEventListener('resize',viewport);
-    dialog.addEventListener('focusin',()=>requestAnimationFrame(viewport));
+    dialog.addEventListener('focusin',scheduleKeyboard);
+    dialog.addEventListener('focusout',e=>{
+      if(e.target.matches('.study-notes__field'))e.target.style.removeProperty('--note-keyboard-inset');
+    });
+    for(const type of ['input','click','keyup','select','selectionchange','compositionupdate','compositionend'])
+      dialog.addEventListener(type,e=>{
+        if(editing&&e.target===document.activeElement&&e.target.matches('.study-notes__field')&&
+          dialog.style.getPropertyValue('--nl-editor-height'))scheduleKeyboard();
+      },true);
     function message(title,description,button){
       empty.hidden=false;empty.querySelector('h2').textContent=title;empty.querySelector('p').textContent=description;
       for(const b of empty.querySelectorAll('button'))b.hidden=!b.classList.contains(button);
@@ -499,6 +536,8 @@
     });
     function disposePage(){
       peers.cancel();
+      restingTop=null;clearTimeout(keyboardSettle);
+      if(keyboardFrame){cancelAnimationFrame(keyboardFrame);keyboardFrame=0;}
       if(!page)return;
       placeSwitcher();
       reflow.disconnect();closeCitation(page);detail?.dispose();page.remove();page=detail=null;
