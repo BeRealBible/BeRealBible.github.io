@@ -15,7 +15,12 @@
   const VERSION = 'LINE11';
   // Edition-wide body type size, in paper units. Never derive this from a
   // page sample, a glyph's black bounds, the number of characters or the font.
-  const BODY_EM = 37.5;
+  // Match 25.1.92: 11.8 logical units on a 704-high page, expressed
+  // in this edition's 2442-unit paper coordinates. Type size is not pitch.
+  const BODY_EM = 40.93125;
+  const BODY_PITCH = 40.8;
+  const TIGHT_PITCH = 40.4;
+  const RUBRIC_PITCH = 35.5;
   const PAGE_WIDTH = 1578;
   const PAGE_HEIGHT = 2442;
   const FORBIDDEN_KEYS = new Set([
@@ -577,6 +582,39 @@
       }
     }
 
+    // A psalm's printed preface can share v1's legacy ID, but it is
+    // separate small type on the paper. Require the complete superscription
+    // in the content layer, ending immediately before its chapter number.
+    // Compare letters, not editorial brackets/quotes. Never classify a
+    // cramped verse or a partial match as a preface to make it fit.
+    if (code === 'PSA' && typeof scripture.headings === 'function' && page.chapters) {
+      const letters = s => s.replace(/[^\p{Script=Han}]/gu,'');
+      for (const [encoded] of page.chapters) {
+        const chapter = decodeIdxList(encoded, count);
+        const ref = chapter.map(j=>texts[j]).join('') + ':1';
+        const title = scripture.headings({code,ref}).find(h=>h.kind==='superscription');
+        if (!title) continue;
+        const expected = letters(title.text);
+        const end = chapter[0];
+        let start = end, found = '';
+        while (start > 0 && found.length < expected.length) {
+          const j = start-1, tag = tags[j];
+          if (tag.role!=='other' && !(tag.role==='body' && tag.ref===ref)) break;
+          if (!hideArr[j]) found = letters(texts[j])+found;
+          start--;
+        }
+        if (!expected || found!==expected) continue;
+        const lines = new Set();
+        for (let j=start;j<end;j++) if (rowFor[j]) lines.add(rowFor[j]);
+        if (!lines.size || [...lines].some(r=>r.members.some(j=>
+          (j<start || j>=end) && !hideArr[j] && letters(texts[j])))) continue;
+        for (let j=start;j<end;j++) words[j].superscription=true;
+      }
+      for (const L of layoutLines) {
+        if (L.isBody && L.seedSlots.some(j=>words[j].superscription)) L.rubric=true;
+      }
+    }
+
     const dys = [];
     const emSamples = [];
     for (const col of [0, 1]) {
@@ -785,10 +823,11 @@
       // reserve the mark's width at the column edge, not the old endpoint.
       const oldRight=L.availRight, overhang=L.totalRight-oldRight;
       hi=Math.max(oldRight,hi-overhang);
-      const preferred=units*40.8, minimum=units*(BODY_EM+.35);
+      const pitch=L.rubric ? RUBRIC_PITCH : BODY_PITCH;
+      const preferred=units*pitch, minimum=units*(L.rubric ? RUBRIC_PITCH : TIGHT_PITCH);
       const desired=Math.min(preferred,Math.max(minimum,normalEnd-L.availLeft));
       const extra=Math.max(0,desired-(L.availRight-L.availLeft));
-      L.availLeft=Math.max(lo,L.availLeft-Math.min(lead*40.8,extra));
+      L.availLeft=Math.max(lo,L.availLeft-Math.min(lead*pitch,extra));
       L.availRight=Math.min(hi,Math.max(L.availRight,L.availLeft+desired));
       if(L.availRight-L.availLeft<minimum) L.availLeft=Math.max(lo,L.availRight-minimum);
       if(!L.hangLeft.length) L.totalLeft=L.availLeft;
@@ -878,7 +917,7 @@
 
     for (const L of activeLines) {
       L.items.sort((a, b) => a.rank - b.rank);
-      const lineEm = L.bookTitle ? baseEm * 2 : L.isBody ? 40.8 : baseEm * 0.9;
+      const lineEm = L.bookTitle ? baseEm * 2 : L.rubric ? RUBRIC_PITCH : L.isBody ? BODY_PITCH : baseEm * 0.9;
       for (const h of L.hangLeft) {
         allocateSpanBoxes([h.tok], h.lx, h.rx, L.layoutCY, L.halfH, lineEm, false);
       }
@@ -894,6 +933,18 @@
         if (it.cat.visible) visCount++;
       }
       const span = L.availRight - L.availLeft;
+      // In long justified rows let punctuation take back some of its
+      // side bearings before opening up the Han-to-Han gaps. Short rows
+      // keep the narrower marks; never pull their last word to the margin.
+      if (L.isBody && !L.rubric && span > totalW*lineEm) {
+        const marks=L.items.filter(t=>t.cat.visible && /^[，。、；：？！“”‘’（）]+$/u.test(t.text));
+        const count=marks.reduce((n,t)=>n+t.text.length,0);
+        if (count) {
+          const extra=Math.min(.12,(span/lineEm-totalW)/count);
+          for (const mark of marks) mark.cat.weight+=extra*mark.text.length;
+          totalW+=extra*count;
+        }
+      }
       const natW = totalW * lineEm;
 
       if (L.col === 2 && !L.bookTitle && visCount >= 2 && span > natW * 1.35) {

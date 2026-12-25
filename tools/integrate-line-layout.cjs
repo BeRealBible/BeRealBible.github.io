@@ -381,7 +381,7 @@ function transformOriginalRenderJs(src) {
     "    const text=lw.text!==undefined?lw.text:(rawBox[4]??'');",
     '    const hideHatch=Boolean(lw.hideHatch||!text);',
     // The link is validated by the decoder; do not mutate the original role or ID.
-    "    const inkRole=Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;",
+    "    const inkRole=lw.superscription?'superscription':Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;",
     "    const tuple=text?(rawBox[4]===text?rawBox:[rawBox[0],rawBox[1],rawBox[2],rawBox[3],text]):[rawBox[0],rawBox[1],rawBox[2],rawBox[3],' '];",
     isAndroid
       ? "    const base=word(tuple,f,heading,role==='body'&&face,inkRole);"
@@ -405,6 +405,7 @@ function transformOriginalRenderJs(src) {
     '      out.index=index;',
     '      if(lw.inkOwner!==undefined)out.inkOwner=lw.inkOwner;',
     '    }',
+    '    if(lw.superscription)out.superscription=true;',
     '    if(lw.paperApparatus)out.paperApparatus=true;',
     '    if(lw.rangeDash!==undefined)out.rangeDash=lw.rangeDash;',
     '    return out;',
@@ -559,10 +560,11 @@ function transformOriginalRenderJs(src) {
     const [l,iw,a,ih,advance]=metricsFor(text,fontSpec);
     const han=/^\\p{Script=Han}+$/u.test(text);
     const mark=/^[，。、；：！？“”‘’（）《》〈〉【】〔〕·…—-]{1,2}$/u.test(text);
-    const ordinary=role==='body'&&(han||mark);
+    const rubric=role==='superscription';
+    const ordinary=(role==='body'||rubric)&&(han||mark);
     const numeric=/^[0-9]+$/.test(text);
     const [, ,top,body]=metricsFor(numeric?'0':'国',fontSpec);
-    const sy=ordinary?bodyScale:role==='verse'?bodyScale*.66:h/Math.max(numeric?68:88,body,ih);
+    const sy=ordinary ? (rubric ? .102 : bodyScale) : role==='verse' ? bodyScale*.66 : h/Math.max(numeric?68:88,body,ih);
     const sx=ordinary?sy:Math.min(w/Math.max(iw,advance),sy*1.06);
     const tx=ordinary&&mark?x+(w-iw*sx)/2+l*sx:x+(w-advance*sx)/2;
     const ty=ordinary?y+h/2+(top-body/2)*sy:y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
@@ -594,7 +596,7 @@ function transformOriginalRenderJs(src) {
   if (!isAndroid) {
     const next = midText.replace(/    const fontSpec='100px '\+face,\[l,iw,a,ih\][\s\S]*?printHan:true\};/, [
       "    const fontSpec='100px '+face;",
-      '    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.role);',
+      "    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.superscription?'superscription':c.role);",
       '    const word={...c,family:face,fontSpec,sx,sy,tx,ty,printHan:true};'
     ].join(eol));
     assert.notStrictEqual(next,midText,'Print font projection not recognized');
@@ -616,7 +618,7 @@ function transformOriginalRenderJs(src) {
     '        paintSlot(c,z);',
     '      }',''
   ].join(eol)+tailText.slice(motionEnd);
-  midText=midText.replace("return '<text'+meta+", "return '<text'+meta+(c.pairStep==null?'':' x=\"0 '+c.pairStep+'\"')+")
+  midText=midText.replace("return '<text'+meta+", "return '<text'+meta+(c.superscription?' data-superscription=\"\"':'')+(c.pairStep==null?'':' x=\"0 '+c.pairStep+'\"')+")
     .replace('c.fillText(w.text,0,0);','paintSlot(c,w);')
     .replace('c.fillText(t.text,0,0);','paintSlot(c,t);');
   assert(midText.includes('c.pairStep')&&midText.includes('paintSlot(c,w)')&&midText.includes('paintSlot(c,t)'));

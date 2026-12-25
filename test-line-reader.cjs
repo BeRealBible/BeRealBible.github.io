@@ -910,7 +910,9 @@ async function main() {
     assert(Number.isFinite(directCmds[49].pairStep),'Paired marks need separate ink advances');
     for(const c of ordinary){
       assert.strictEqual(c.sx,c.sy,'Do not squeeze individual Han glyphs');
-      assert.strictEqual(c.sy,37.5*704/2442/100,'All body rows use the edition body size');
+      // Fixed reference, deliberately independent of this edition's constant.
+      // 25.1.92 drew its regular paper text at 11.8 units on a 480x704 face.
+      assert.strictEqual(c.sy,.118,'Do not shrink printed body type below the .92 reference');
     }
   }
 
@@ -1110,6 +1112,36 @@ async function main() {
   assert.strictEqual(beforeFinalize.stored,1233);
   assert.strictEqual(dataApi.finalize(),dataApi.meta);
   assert.deepStrictEqual(dataApi.lineStats,beforeFinalize,'finalize decoded or evicted pages');
+
+  // Verify the entire edition's rubric inventory against the independent
+  // text source. An incomplete match or extra small-type line is a failure.
+  const letters=value=>value.replace(/[^\p{Script=Han}]/gu,'');
+  const expectedTitles=win.BIBLE_SOURCE.books.find(b=>b.code==='PSA').chapters
+    .filter(c=>c.superscription).map(c=>letters(c.superscription));
+  const printedTitles=[];
+  for(let n=1;n<dataApi.pages.length;n++){
+    const page=dataApi.pages[n];
+    if(books[page?.b]?.code!=='PSA')continue;
+    const runs=renderApi.commands(page,n,books);
+    let title='';
+    for(const c of runs){
+      if(c.superscription && !c.hideHatch)title+=letters(c.text);
+      if(c.role==='chapter' && title){printedTitles.push(title);title='';}
+    }
+    assert(!title,'Unpaired printed preface at '+n);
+  }
+  assert.strictEqual(expectedTitles.length,116);
+  assert.deepStrictEqual(printedTitles,Array.from(expectedTitles),'Printed title membership drift');
+
+  // The superscription and v1 share one legacy verse ID, not one style.
+  for(const [pageNo,ref] of [[522,'7:1'],[578,'88:1']]){
+    const runs=renderApi.commands(dataApi.pages[pageNo],pageNo,books)
+      .filter(c=>c.ref===ref&&c.role==='body'&&!c.hideHatch&&/^\p{Script=Han}$/u.test(c.text));
+    const rubric=runs.filter(c=>c.superscription);
+    assert(rubric.length>=19 && runs.length>rubric.length,'Only the printed preface gets the small face');
+    assert(runs.slice(0,rubric.length).every(c=>c.superscription&&c.sx===c.sy&&c.sy===.102));
+    assert(runs.slice(rubric.length).every(c=>!c.superscription&&c.sx===c.sy&&c.sy===.118));
+  }
 
 
   console.log(

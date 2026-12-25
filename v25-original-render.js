@@ -59,10 +59,11 @@
     const [l,iw,a,ih,advance]=metricsFor(text,fontSpec);
     const han=/^\p{Script=Han}+$/u.test(text);
     const mark=/^[，。、；：！？“”‘’（）《》〈〉【】〔〕·…—-]{1,2}$/u.test(text);
-    const ordinary=role==='body'&&(han||mark);
+    const rubric=role==='superscription';
+    const ordinary=(role==='body'||rubric)&&(han||mark);
     const numeric=/^[0-9]+$/.test(text);
     const [, ,top,body]=metricsFor(numeric?'0':'国',fontSpec);
-    const sy=ordinary?bodyScale:role==='verse'?bodyScale*.66:h/Math.max(numeric?68:88,body,ih);
+    const sy=ordinary ? (rubric ? .102 : bodyScale) : role==='verse' ? bodyScale*.66 : h/Math.max(numeric?68:88,body,ih);
     const sx=ordinary?sy:Math.min(w/Math.max(iw,advance),sy*1.06);
     const tx=ordinary&&mark?x+(w-iw*sx)/2+l*sx:x+(w-advance*sx)/2;
     const ty=ordinary?y+h/2+(top-body/2)*sy:y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
@@ -128,7 +129,7 @@
     const rawBox=lw.box;
     const text=lw.text!==undefined?lw.text:(rawBox[4]??'');
     const hideHatch=Boolean(lw.hideHatch||!text);
-    const inkRole=Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;
+    const inkRole=lw.superscription?'superscription':Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;
     const tuple=text?(rawBox[4]===text?rawBox:[rawBox[0],rawBox[1],rawBox[2],rawBox[3],text]):[rawBox[0],rawBox[1],rawBox[2],rawBox[3],' '];
     const base=word(tuple,f,heading,inkRole);
     const out=Object.assign({},base,{
@@ -150,6 +151,7 @@
       out.index=index;
       if(lw.inkOwner!==undefined)out.inkOwner=lw.inkOwner;
     }
+    if(lw.superscription)out.superscription=true;
     if(lw.paperApparatus)out.paperApparatus=true;
     if(lw.rangeDash!==undefined)out.rangeDash=lw.rangeDash;
     return out;
@@ -222,7 +224,7 @@
     const cached=projected.get(c);
     if(cached?.family===face)return cached;
     const fontSpec='100px '+face;
-    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.role);
+    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.superscription?'superscription':c.role);
     const word={...c,family:face,fontSpec,sx,sy,tx,ty,printHan:true};
     projected.set(c,word);
     return word;
@@ -241,7 +243,7 @@
     const hit=c.inkOwner==null?' pointer-events="none"':' data-verse-ink="'+c.inkOwner+'" pointer-events="visiblePainted"';
     const meta=c.errataInserted?' data-errata-inserted="true"'+hit+' data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
-    return '<text'+meta+(c.pairStep==null?'':' x="0 '+c.pairStep+'"')+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
+    return '<text'+meta+(c.superscription?' data-superscription=""':'')+(c.pairStep==null?'':' x="0 '+c.pairStep+'"')+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
   // These are the two empty versos facing the actual opening rectos in
   // this edition. Do not turn all blank leaves into title pages or paint
