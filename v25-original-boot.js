@@ -36,7 +36,7 @@
     if(resident.has(k))return Promise.resolve();if(pending.has(k))return pending.get(k);
     const job=(async()=>{let last;for(let i=0;i<3;i++){
       try{
-        const r=await fetch('./paper-pages/'+D.packs[k],{cache:'force-cache',priority});if(!r.ok)throw Error('HTTP '+r.status);
+        const r=await fetch(D.packURL(k),{cache:'force-cache',priority});if(!r.ok)throw Error('HTTP '+r.status);
         const raw=await r.json();
         for(let n=k*32;n<(k+1)*32;n++)if(printed(n)&&!raw[n&~1]?.[n&1])throw Error('缺少印页 '+n);
         D.installPack(k,raw);resident.add(k);return;
