@@ -2,8 +2,10 @@
 // node test-v25-search-core.cjs [--baseline]  (--baseline: pre-extraction catalogue)
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const api=require('./v25/search.js'),source=require('./data/bible-source.js');
-const scripture=require('./v25/scripture.js').create(source),find=api.catalogue(source,null,scripture);
 const baseline=process.argv.includes('--baseline');
+// --baseline replays the original unbound, no-join fixture explicitly.
+const scripture=require('./v25/scripture.js').create(baseline?{...source,joined:{}}:source);
+const find=api.catalogue(source,null,scripture);
 function digest(search,preview){
   // Include every hit in both orders, highlighting and metadata, not just counts.
   const hash=require('node:crypto').createHash('sha256');
@@ -22,8 +24,14 @@ function digest(search,preview){
 }
 const actual=digest(find,api.singleHanPreview);
 console.log('Full corpus orders & terms:',actual);
-assert.equal(actual,'de86cdfef093dd5ec52c9350ed336e6698633ae2877fec20cd00f13728fd3dad','web 2b427c5 and Android fe92c05 before extraction');
+// The old layout-free fixture omitted 3 joined display ranges. Pin the
+// previous production metadata digest (same catalogue, no page lookup).
+const previous='de86cdfef093dd5ec52c9350ed336e6698633ae2877fec20cd00f13728fd3dad';
+const withJoins='9830d8ff0a61117fe9f252f9377afc9c46fb7f2a04099e75d319269663e2b946';
+assert.equal(actual,baseline?previous:withJoins,'catalogue order, terms, scopes and metadata');
 if(!baseline){
+  for(const [code,ref,display] of [['GEN','24:30','24:29–30'],['JOS','21:10','21:9–10'],['DEU','4:33','4:32–33']])
+    assert.equal(scripture.resolve({code,ref})[0]?.display,display);
   assert.equal(require('./v25/search-core.js'),api,'keep the existing CommonJS entry');
   // Browser-format scripts, without DOM, storage, navigator, timers, or a real clock.
   let time=0;

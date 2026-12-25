@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {selection,walk}=require('./v25/memory-cards');
-const scripture=require('./v25/scripture').create({books:['GEN','EXO'].map(code=>({code,
+const scripture=require('./v25/scripture').create({joined:{GEN:{1007:8}},books:['GEN','EXO'].map(code=>({code,
   chapters:[1,2].map(chapter=>({chapter,verses:Array.from({length:9},(_,i)=>[i+1,i===7?'-':'正文'])}))}))},
-  {books:[{code:'GEN',joined:{1007:8}}],pages:[]});
+  {books:[{code:'GEN'},{code:'EXO',joined:{1007:8}}],pages:[]});
 const pick=(...refs)=>selection(scripture,refs.map(ref=>({code:'GEN',ref})));
 assert.equal(pick('1:1').ref,'1:1');
 assert.equal(pick('1:5','1:4','1:2','1:3','1:1','1:1').ref,'1:1–5');

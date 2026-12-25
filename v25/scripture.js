@@ -10,45 +10,169 @@
     return m?{ch:+m[1],lo:+m[2],hi:+(m[3]||m[2])}:null;
   };
   const label=(a,b)=>a.ch+':'+a.lo+(a.ch===b.ch&&a.lo===b.hi?'':'–'+(a.ch===b.ch?'':b.ch+':')+b.hi);
-  function create(source,paper){
+  // Verified content metadata for the immutable rules-3 text (chapter*1000+lo -> hi).
+  // A dash alone may also mean a missing verse. Never take aliases from a layout.
+  const rules3Joins={
+    GEN:{24029:30},
+    EXO:{38014:15},
+    LEV:{3014:15},
+    NUM:{1020:21,1022:23,1024:25,1026:27,1028:29,1030:31,1032:33,1034:35,1036:37,1038:39,1040:41,1042:43,1045:46,4039:40,4043:44,4047:48},
+    DEU:{4032:33,13012:13,13017:18,15004:5,28013:14,28058:59,29010:11,30009:10},
+    JOS:{3010:11,21009:10},
+    JDG:{20027:28},
+    '1SA':{25030:31},
+    '2SA':{3009:10},
+    '1CH':{16012:13,16039:40},
+    '2CH':{30018:19},
+    NEH:{12028:29},
+    EST:{1013:14,8011:12},
+    JOB:{3002:3,10020:21,38037:38,38039:40},
+    PSA:{8006:8,49008:9,63005:6,76008:9,92002:3,105005:6,116018:19},
+    PRO:{23031:32,26018:19},
+    ECC:{7027:28},
+    ISA:{4003:4,65006:7},
+    JER:{34008:9,34018:19,43005:6},
+    EZK:{16056:57,18010:11,39026:27},
+    HOS:{12004:5},
+    ZEP:{2001:2},
+    LUK:{1001:2,2034:35,21029:30},
+    ACT:{1024:25,4029:30},
+    EPH:{6002:3},
+    COL:{2020:21}
+  };
+
+  // Build fresh rows for the requesting view only. The source, ID and order
+  // never depend on ink. No second 31k-row cache behind the production view.
+  // Scope live objects without changing serialized legacy row/mark shapes.
+  const sourceKey=Symbol('content edition');
+  function buildBook(book,joins,edition){
+    const {code}=book,rows=[],byRef=new Map(),chunks=[];
+    for(const chapter of book.chapters){
+      const ch=Number(chapter.chapter),paras=new Set(chapter.paragraphs||[]);
+      const titles=new Map(),aliases=new Map();
+      if(joins){
+        const text=new Map(chapter.verses);
+        for(const [lo,value] of chapter.verses){
+          const hi=joins[ch*1000+lo];
+          if(!Number.isInteger(hi)||hi<=lo||hi-lo>=text.size||
+             typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
+          let end=lo;
+          while(end<hi&&text.get(end+1)==='-')end++;
+          if(end===hi)for(let v=lo;v<=hi;v++)aliases.set(v,{lo,hi});
+        }
+      }
+      for(const [n,t] of chapter.titles||[]){
+        const ref=aliases.get(n)?.lo??n;
+        if(!titles.has(ref))titles.set(ref,[]);
+        if(t?.trim())titles.get(ref).push(t.trim());
+      }
+      let chunk=null;
+      for(const [lo,value] of chapter.verses){
+        if(typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
+        const ref=ch+':'+lo,hi=aliases.get(lo)?.hi??lo;
+        const row={[sourceKey]:edition,code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page:null,
+          display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:paras.has(lo)};
+        if(!chunk){chunk={chapter:ch,index:chunks.length,rows:[]};chunks.push(chunk);}
+        row.chunk=chunk.index;chunk.rows.push(row);rows.push(row);
+        for(let v=lo;v<=hi;v++)byRef.set(ch+':'+v,row);
+      }
+    }
+    return {book,rows,byRef,chunks};
+  }
+
+  // Headings are anchored before a row, not verses. A title's wording and
+  // its printed page are not its identity. Ordinals are local to the edition.
+  function headingsFor(row,book){
+    const before=row.id,code=row.code,contentEdition=row[sourceKey];
+    const list=row.titles.map((text,i)=>({kind:'heading',code,before,text,contentEdition,id:'heading:'+before+':'+(i+1)}));
+    if(row.lo===1){
+      const text=book.chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;
+      if(text)list.push({kind:'superscription',code,before,text,contentEdition,id:'superscription:'+before});
+    }
+    return list;
+  }
+
+  // Optional per-volume manifest, in the edition's reading order. Explicit
+  // empty links denote print-only material. Unknown links are errors, not
+  // instructions to borrow the previous verse. Never load a bitmap/ink pack.
+  function linkFragments(data,entries,{contentEdition,edition}){
+    const units=new Map(),byUnit=new Map(),byFragment=new Map();
+    for(const row of data.rows){
+      units.set(row.id,row);
+      if(row.titles.length||row.lo===1){
+        for(const h of headingsFor(row,data.book))units.set(h.id,h);
+      }
+    }
+    for(const f of entries){
+      if(!f||typeof f.id!=='string'||!f.id||byFragment.has(f.id)||
+         !Number.isSafeInteger(f.page)||f.page<1||!Array.isArray(f.units)||
+         new Set(f.units).size!==f.units.length)throw Error('Invalid visual fragment');
+      const fragment=Object.freeze({...f,units:Object.freeze(f.units.slice()),
+        code:data.book.code,fragment:f.id,contentEdition,edition});
+      const members=fragment.units.map(id=>{
+        const unit=units.get(id);
+        if(!unit)throw Error('Unknown reading unit: '+id);
+        if(!byUnit.has(id))byUnit.set(id,[]);
+        byUnit.get(id).push(fragment);
+        // Keep the first destination for existing navigation consumers.
+        if(unit.page===null)unit.page=f.page;
+        return unit;
+      });
+      byFragment.set(f.id,{fragment,members});
+    }
+    return {byUnit,byFragment};
+  }
+
+  function createContent(source){
     const books=new Map(source.books.map((book,index)=>[book.code,{...book,index}]));
-    const print=new Map((paper?.books||[]).map(b=>[b.code,b]));
-    const cache=new Map();
+    const joins=source.joined??(source.edition==='rules-3'?rules3Joins:null);
+    return view(books,joins,source.edition,null);
+  }
+  function create(source,paper){
+    const content=createContent(source);
+    return paper?content.bind(paper):content;
+  }
+  function view(books,joins,edition,paper){
+    if((paper?.contentEdition!=null&&paper.contentEdition!==edition)||
+       (paper?.fragments&&(!paper.edition||!paper.contentEdition)))throw Error('Layout / text edition mismatch');
+    const cache=new Map(),links=new Map();
+    function bind(layout){return view(books,joins,edition,layout);}
     function index(code){
       if(cache.has(code))return cache.get(code);
       const book=books.get(code);if(!book)return null;
-      const printed=print.get(code),rows=[],byRef=new Map(),chunks=[];
-      const aliases=new Map();
-      for(const [k,end] of Object.entries(printed?.joined||{})){
-        const ch=Math.floor(Number(k)/1000),lo=Number(k)%1000;
-        for(let v=lo;v<=end;v++)aliases.set(ch+':'+v,{ch,lo,hi:end});
+      const data=buildBook(book,joins?.[code],edition);
+      const entries=paper?.fragments?.[code];
+      if(entries!=null){
+        links.set(code,linkFragments(data,entries,paper));
+      }else if(paper?.lookup){
+        for(const r of data.rows)r.page=paper.lookup(code,r.ref)??null;
       }
-      for(const chapter of book.chapters){
-        const ch=Number(chapter.chapter),paras=new Set(chapter.paragraphs||[]),titles=new Map(),text=new Map(chapter.verses);
-        for(const [n,t] of chapter.titles||[]){
-          const ref=aliases.get(ch+':'+n)?.lo||n;
-          if(!titles.has(ref))titles.set(ref,[]);
-          if(t?.trim())titles.get(ref).push(t.trim());
-        }
-        let chunk=null;
-        for(const [lo,value] of chapter.verses){
-          if(typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
-          const ref=ch+':'+lo,join=aliases.get(ref);
-          // An edition with real separately numbered bodies keeps them separate.
-          const hi=join?.lo===lo&&Array.from({length:join.hi-lo},(_,i)=>text.get(lo+i+1)).every(v=>v?.trim()==='-')?join.hi:lo;
-          const page=paper?.lookup?.(code,ref)??null;
-          const row={code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page,
-            display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:paras.has(lo)};
-          // The window buffers canonical chapters within one book. The
-          // printed page on a row is only the "show in main book" destination.
-          if(!chunk){chunk={chapter:ch,index:chunks.length,rows:[]};chunks.push(chunk);}
-          row.chunk=chunk.index;chunk.rows.push(row);rows.push(row);
-          for(let v=lo;v<=hi;v++)byRef.set(ch+':'+v,row);
-        }
-      }
-      const data={book,rows,byRef,chunks};cache.set(code,data);return data;
+      cache.set(code,data);return data;
     }
+    function headings(loc){
+      const row=resolve(loc)[0];
+      return row?headingsFor(row,books.get(row.code)):[];
+    }
+    function isForeign(loc){
+      return (loc[sourceKey]!=null&&loc[sourceKey]!==edition)||
+             (loc.contentEdition!=null&&loc.contentEdition!==edition);
+    }
+    function fragments(unit){
+      if(!unit||isForeign(unit)||unit.fragment!=null)return [];
+      index(unit.code);
+      return links.get(unit.code)?.byUnit.get(unit.id)?.slice()||[];
+    }
+    function at(loc){
+      if(!paper?.fragments||loc?.edition!==paper.edition||loc.contentEdition!==edition)return;
+      index(loc.code);
+      return links.get(loc.code)?.byFragment.get(loc.fragment);
+    }
+    function unitsAt(loc){return at(loc)?.members.slice()||[];}
+    function fragmentAt(loc){return at(loc)?.fragment??null;}
     function resolve(loc){
+      if(!loc||isForeign(loc))return [];
+      if(loc.fragment!=null)return unitsAt(loc).filter(unit=>!unit.kind);
+      if(loc.kind==='heading'||loc.kind==='superscription')return [];
       const code=loc?.code||loc?.bookCode||paper?.books?.[paper?.pages?.[loc?.page]?.b]?.code;
       const ref=loc?.ref||((loc?.chapter&&loc?.verse)?loc.chapter+':'+loc.verse:paper?.pages?.[loc?.page]?.start);
       const pos=parse(ref),b=index(code);if(!pos||!b)return [];
@@ -108,7 +232,7 @@
         return body+'\n( '+name+' '+names.join(',')+' 和合本 )';
       }).join('\n\n');
     }
-    return {index,resolve,from,groups,pinSelection,quote,label};
+    return {index,resolve,from,groups,pinSelection,quote,label,bind,headings,fragments,unitsAt,fragmentAt};
   }
-  return {create,parse};
+  return {create,createContent,parse};
 });
