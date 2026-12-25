@@ -899,6 +899,19 @@ async function main() {
     const cmdFn = renderApi.commands;
     const directCmds = renderApi.commands(dataApi.pages[1169], 1169, books);
     assert(directCmds, 'renderApi.commands must return output for page 1169');
+    const ordinary=directCmds.filter(c=>c.role==='body'&&!c.hideHatch&&/^\p{Script=Han}+$/u.test(c.text));
+    assert(ordinary.length>100,'Expected a full page of ordinary body type');
+    for(const i of [40,49]){
+      const mark=directCmds[i];
+      assert.strictEqual(mark.role,'other','Retain the physical role for old IDs');
+      assert.strictEqual(mark.sx,ordinary[0].sx,'An owned mark uses body type');
+      assert.strictEqual(mark.sy,ordinary[0].sy);
+    }
+    assert(Number.isFinite(directCmds[49].pairStep),'Paired marks need separate ink advances');
+    for(const c of ordinary){
+      assert.strictEqual(c.sx,c.sy,'Do not squeeze individual Han glyphs');
+      assert.strictEqual(c.sy,37.5*704/2442/100,'All body rows use the edition body size');
+    }
   }
 
   const paintRuns = invokeCanvasPainters(renderApi, env.createElementStub, dataApi.pages[1169], 1169, books);

@@ -13,6 +13,9 @@
   'use strict';
 
   const VERSION = 'LINE11';
+  // Edition-wide body type size, in paper units. Never derive this from a
+  // page sample, a glyph's black bounds, the number of characters or the font.
+  const BODY_EM = 37.5;
   const PAGE_WIDTH = 1578;
   const PAGE_HEIGHT = 2442;
   const FORBIDDEN_KEYS = new Set([
@@ -100,18 +103,21 @@
     }
     const cps = Array.from(text);
     const n = cps.length;
+    if (/^\p{Script=Han}+$/u.test(text)) {
+      return { weight:n, hScale:.96, yOff:0, visible:true, knownCat:true, han:true };
+    }
     if (role === 'verse') {
-      const w = n === 1 ? 0.55 : n === 2 ? 0.85 : Math.min(1.4, 0.44 * n);
+      const w = n === 1 ? 0.51 : n === 2 ? 0.82 : Math.min(1.4, 0.42 * n);
       return { weight: w, hScale: 0.74, yOff: -0.1, visible: true, knownCat: true };
     }
     if (rangeDash || /^[—―─…]+$/u.test(text)) {
       return { weight: Math.min(2.0, 0.95 * n), hScale: 0.84, yOff: 0, visible: true, knownCat: true };
     }
     if (/^[，。、；：？！]+$/u.test(text)) {
-      return { weight: 0.68 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
+      return { weight: 0.46 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
     }
     if (/^[“”‘’（）()\[\]〔〕【】〈〉《》·\-–~'"`]+$/u.test(text)) {
-      return { weight: 0.55 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
+      return { weight: 0.5 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
     }
     if (/^[0-9A-Za-z.,:/]+$/.test(text)) {
       return { weight: 0.56 * n, hScale: 0.86, yOff: 0, visible: true, knownCat: true };
@@ -753,6 +759,46 @@
       }
     }
 
+    // Printed endpoints are typically the outer Han ink, not the width of
+    // the leading verse marker and hanging punctuation. Use available
+    // whitespace on the same line before tightening the inter-letter gaps.
+    // In particular, a dropped chapter number cannot eat the next short line.
+    for (const L of layoutLines) {
+      if (!L.isBody || !L.items.length) continue;
+      L.items.sort((a,b)=>a.rank-b.rank);
+      const low = L.col === 0 ? 2 : gutter+2;
+      const high = L.col === 0 ? gutter-2 : PAGE_WIDTH-2;
+      const normalEnd = L.col === 0 ? col0Right : col1Right;
+      let lo = low, hi = high, units=0, lead=0, started=false;
+      for(const C of chapterBoxes) {
+        if(C.col===L.col && L.layoutCY>=C.top-baseCharH*.45 && L.layoutCY<=C.bot+baseCharH*.45)
+          lo=Math.max(lo,C.right+2.5);
+      }
+      for(const t of L.items) {
+        units+=t.cat.weight;
+        if(t.cat.han)started=true;
+        if(!started)lead+=t.cat.weight;
+      }
+      if(!started) continue;
+      if(L.hangLeft.length)lo=L.availLeft;
+      // A hanging mark follows a short line when it uses extra space;
+      // reserve the mark's width at the column edge, not the old endpoint.
+      const oldRight=L.availRight, overhang=L.totalRight-oldRight;
+      hi=Math.max(oldRight,hi-overhang);
+      const preferred=units*40.8, minimum=units*(BODY_EM+.35);
+      const desired=Math.min(preferred,Math.max(minimum,normalEnd-L.availLeft));
+      const extra=Math.max(0,desired-(L.availRight-L.availLeft));
+      L.availLeft=Math.max(lo,L.availLeft-Math.min(lead*40.8,extra));
+      L.availRight=Math.min(hi,Math.max(L.availRight,L.availLeft+desired));
+      if(L.availRight-L.availLeft<minimum) L.availLeft=Math.max(lo,L.availRight-minimum);
+      if(!L.hangLeft.length) L.totalLeft=L.availLeft;
+      for(const h of L.hangRight){
+        h.lx+=L.availRight-oldRight;
+        h.rx+=L.availRight-oldRight;
+      }
+      L.totalRight=L.availRight+overhang;
+    }
+
     const activeLines = layoutLines.filter((L) => L.items.length > 0 || L.hangLeft.length > 0 || L.hangRight.length > 0);
     activeLines.sort((a, b) => a.layoutCY - b.layoutCY || a.totalLeft - b.totalLeft);
 
@@ -832,7 +878,7 @@
 
     for (const L of activeLines) {
       L.items.sort((a, b) => a.rank - b.rank);
-      const lineEm = L.bookTitle ? baseEm * 2 : L.isBody ? baseEm : baseEm * 0.9;
+      const lineEm = L.bookTitle ? baseEm * 2 : L.isBody ? 40.8 : baseEm * 0.9;
       for (const h of L.hangLeft) {
         allocateSpanBoxes([h.tok], h.lx, h.rx, L.layoutCY, L.halfH, lineEm, false);
       }
@@ -903,6 +949,7 @@
 
   return {
     VERSION,
+    BODY_EM,
     PAGE_WIDTH,
     PAGE_HEIGHT,
     hashTags,

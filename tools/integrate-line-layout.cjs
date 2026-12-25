@@ -380,10 +380,12 @@ function transformOriginalRenderJs(src) {
     '    const rawBox=lw.box;',
     "    const text=lw.text!==undefined?lw.text:(rawBox[4]??'');",
     '    const hideHatch=Boolean(lw.hideHatch||!text);',
+    // The link is validated by the decoder; do not mutate the original role or ID.
+    "    const inkRole=Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;",
     "    const tuple=text?(rawBox[4]===text?rawBox:[rawBox[0],rawBox[1],rawBox[2],rawBox[3],text]):[rawBox[0],rawBox[1],rawBox[2],rawBox[3],' '];",
     isAndroid
-      ? "    const base=word(tuple,f,heading,role==='body'&&face);"
-      : '    const base=word(tuple,f,heading);',
+      ? "    const base=word(tuple,f,heading,role==='body'&&face,inkRole);"
+      : '    const base=word(tuple,f,heading,inkRole);',
     '    const out=Object.assign({},base,{',
     '      text,',
     '      role,',
@@ -549,40 +551,75 @@ function transformOriginalRenderJs(src) {
 
   // The physical slot is the interaction area. The transient mask for the
   // motion atlas is instead the actual ink extent. Neither is serialized.
-  const slotLayout = `  // A LINE11 slot is an advance, not a tight ink box. The same font's
-  // reference glyph establishes the baseline: never grow a dot or a single
-  // horizontal stroke to the full height of a line. Fit the *advance* too,
-  // as the SVG hit region includes bearings that the canvas ink omits.
-  function slotInk(text,fontSpec,x,y,w,h){
+  const slotLayout = `  // Standard body type never stretches. Adjust advances between characters,
+  // not glyph outlines. Keep real Unicode marks; trim their side bearings
+  // optically rather than substituting ASCII punctuation in the text.
+  const bodyScale=root.V25LineLayout.BODY_EM*H/root.V25LineLayout.PAGE_HEIGHT/100;
+  function slotInk(text,fontSpec,x,y,w,h,role){
     const [l,iw,a,ih,advance]=metricsFor(text,fontSpec);
+    const han=/^\\p{Script=Han}+$/u.test(text);
+    const mark=/^[，。、；：！？“”‘’（）《》〈〉【】〔〕·…—-]{1,2}$/u.test(text);
+    const ordinary=role==='body'&&(han||mark);
     const numeric=/^[0-9]+$/.test(text);
     const [, ,top,body]=metricsFor(numeric?'0':'国',fontSpec);
-    const sy=h/Math.max(numeric?68:88,body,ih);
-    const sx=Math.min(w/Math.max(iw,advance),sy*1.06);
-    const tx=x+(w-advance*sx)/2;
-    const ty=y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
+    const sy=ordinary?bodyScale:role==='verse'?bodyScale*.66:h/Math.max(numeric?68:88,body,ih);
+    const sx=ordinary?sy:Math.min(w/Math.max(iw,advance),sy*1.06);
+    const tx=ordinary&&mark?x+(w-iw*sx)/2+l*sx:x+(w-advance*sx)/2;
+    const ty=ordinary?y+h/2+(top-body/2)*sy:y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
+    // A pair of marks can share one source slot. Preserve a single text
+    // node and hit identity, but remove the two fonts' unused side bearings.
+    if(ordinary&&mark&&text.length===2){
+      const [l0,w0]=metricsFor(text[0],fontSpec),[l1,w1]=metricsFor(text[1],fontSpec);
+      const gap=Math.max(3,Math.min(18,(w/sx-w0-w1)/3));
+      const inkW=(w0+gap+w1)*sx, inkX=x+(w-inkW)/2;
+      return {sx,sy,tx:inkX+l0*sx,ty,inkX,inkY:ty-a*sy,inkW,inkH:ih*sy,pairStep:w0+gap+l1-l0};
+    }
     return {sx,sy,tx,ty,inkX:tx-l*sx,inkY:ty-a*sy,inkW:iw*sx,inkH:ih*sy};
+  }
+  function paintSlot(c,v){
+    if(v.pairStep==null){c.fillText(v.text,0,0);return;}
+    c.fillText(v.text[0],0,0);
+    c.fillText(v.text[1],v.pairStep,0);
   }`;
-  const stock = sliceWordAndWarmComments.join(eol);
+  const stock = sliceWordAndWarmComments.join(eol)
+    .replace('function word(w,f,heading){','function word(w,f,heading,role){')
+    .replace('function word(w,f,heading,face){','function word(w,f,heading,face,role){');
   const paintWord = stock.replace(/    const \[l,iw,a,ih\]=metricsFor\(text,fontSpec\),sx=width[^\n]*\n    return \{text,x:xx,[^\n]+/, [
     '    const xx=f.ox+x*f.s,yy=f.oy+y*f.s;',
-    '    const {sx,sy,tx,ty,inkX,inkY,inkW,inkH}=slotInk(text,fontSpec,xx,yy,width*f.s,height*f.s);',
+    '    const {sx,sy,tx,ty,inkX,inkY,inkW,inkH,pairStep}=slotInk(text,fontSpec,xx,yy,width*f.s,height*f.s,role);',
     '    const box=[(inkX-f.ox)/f.s,(inkY-f.oy)/f.s,inkW/f.s,inkH/f.s,text];',
-    '    return {text,x:xx,y:yy,w:width*f.s,h:height*f.s,sx,sy,tx,ty,family,weight,fontSpec,box};'
+    '    return {text,x:xx,y:yy,w:width*f.s,h:height*f.s,sx,sy,tx,ty,family,weight,fontSpec,box,pairStep};'
   ].join(eol));
   assert.notStrictEqual(stock,paintWord,'Physical font adapter not recognized');
   if (!isAndroid) {
     const next = midText.replace(/    const fontSpec='100px '\+face,\[l,iw,a,ih\][\s\S]*?printHan:true\};/, [
       "    const fontSpec='100px '+face;",
-      '    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h);',
+      '    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.role);',
       '    const word={...c,family:face,fontSpec,sx,sy,tx,ty,printHan:true};'
     ].join(eol));
     assert.notStrictEqual(next,midText,'Print font projection not recognized');
     midText=next;
   }
-  // Fallback paints a command already measured for this font, not a second
-  // letter fit inside that command's mask.
-  tailText=tailText.replace(/const a=word\(\[\.\.\.z\.box\.slice\(0,4\),z\.text\],f,[^;]+;/,'const a=z;');
+  // Never use maxWidth to squeeze a row of glyphs, or derive a font size
+  // from sampled ink bounds. Keep the motion-only model outside the live LRU.
+  const motionStart=tailText.indexOf(isAndroid?'      if(!printFamily()&&root.V25MotionAtlas':'      // The motion atlas');
+  const motionEnd=tailText.indexOf('    }finally{c.restore();}',motionStart);
+  if(motionStart<0||motionEnd<0)throw Error('Unrecognized impression paint');
+  tailText=tailText.slice(0,motionStart)+[
+    '      let lastFont;',
+    "      c.textBaseline='alphabetic';c.textAlign='left';",
+    '      for(const z of displayWords({words:v.words,extraText:v.pre,extraAfter:v.post})){',
+    '        if(z.hideHatch||!z.text)continue;',
+    '        if(lastFont!==z.fontSpec)c.font=lastFont=z.fontSpec;',
+    isAndroid?'        c.fillStyle=theme?.fg||impression(z,i);':'        c.fillStyle=fg;',
+    '        c.setTransform(ratio*z.sx,0,0,ratio*z.sy,ratio*z.tx,ratio*z.ty);',
+    '        paintSlot(c,z);',
+    '      }',''
+  ].join(eol)+tailText.slice(motionEnd);
+  midText=midText.replace("return '<text'+meta+", "return '<text'+meta+(c.pairStep==null?'':' x=\"0 '+c.pairStep+'\"')+")
+    .replace('c.fillText(w.text,0,0);','paintSlot(c,w);')
+    .replace('c.fillText(t.text,0,0);','paintSlot(c,t);');
+  assert(midText.includes('c.pairStep')&&midText.includes('paintSlot(c,w)')&&midText.includes('paintSlot(c,t)'));
   const assembled = [
     sliceHead.join(eol).replace("Math.max(1,a+d)]","Math.max(1,a+d),v.width||Math.max(1,l+r)]")
       .replace('actualBoundingBoxAscent||80','actualBoundingBoxAscent??80')

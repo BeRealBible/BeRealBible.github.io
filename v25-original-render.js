@@ -51,28 +51,44 @@
   }
   // Two OCR frames are actually strokes of the hatching in the original print.
   // Whole-frame guards deliberately fail open if another edition ever reuses the index.
-  // A LINE11 slot is an advance, not a tight ink box. The same font's
-  // reference glyph establishes the baseline: never grow a dot or a single
-  // horizontal stroke to the full height of a line. Fit the *advance* too,
-  // as the SVG hit region includes bearings that the canvas ink omits.
-  function slotInk(text,fontSpec,x,y,w,h){
+  // Standard body type never stretches. Adjust advances between characters,
+  // not glyph outlines. Keep real Unicode marks; trim their side bearings
+  // optically rather than substituting ASCII punctuation in the text.
+  const bodyScale=root.V25LineLayout.BODY_EM*H/root.V25LineLayout.PAGE_HEIGHT/100;
+  function slotInk(text,fontSpec,x,y,w,h,role){
     const [l,iw,a,ih,advance]=metricsFor(text,fontSpec);
+    const han=/^\p{Script=Han}+$/u.test(text);
+    const mark=/^[，。、；：！？“”‘’（）《》〈〉【】〔〕·…—-]{1,2}$/u.test(text);
+    const ordinary=role==='body'&&(han||mark);
     const numeric=/^[0-9]+$/.test(text);
     const [, ,top,body]=metricsFor(numeric?'0':'国',fontSpec);
-    const sy=h/Math.max(numeric?68:88,body,ih);
-    const sx=Math.min(w/Math.max(iw,advance),sy*1.06);
-    const tx=x+(w-advance*sx)/2;
-    const ty=y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
+    const sy=ordinary?bodyScale:role==='verse'?bodyScale*.66:h/Math.max(numeric?68:88,body,ih);
+    const sx=ordinary?sy:Math.min(w/Math.max(iw,advance),sy*1.06);
+    const tx=ordinary&&mark?x+(w-iw*sx)/2+l*sx:x+(w-advance*sx)/2;
+    const ty=ordinary?y+h/2+(top-body/2)*sy:y+Math.max(a*sy,Math.min(h+(a-ih)*sy,h/2+(top-body/2)*sy));
+    // A pair of marks can share one source slot. Preserve a single text
+    // node and hit identity, but remove the two fonts' unused side bearings.
+    if(ordinary&&mark&&text.length===2){
+      const [l0,w0]=metricsFor(text[0],fontSpec),[l1,w1]=metricsFor(text[1],fontSpec);
+      const gap=Math.max(3,Math.min(18,(w/sx-w0-w1)/3));
+      const inkW=(w0+gap+w1)*sx, inkX=x+(w-inkW)/2;
+      return {sx,sy,tx:inkX+l0*sx,ty,inkX,inkY:ty-a*sy,inkW,inkH:ih*sy,pairStep:w0+gap+l1-l0};
+    }
     return {sx,sy,tx,ty,inkX:tx-l*sx,inkY:ty-a*sy,inkW:iw*sx,inkH:ih*sy};
+  }
+  function paintSlot(c,v){
+    if(v.pairStep==null){c.fillText(v.text,0,0);return;}
+    c.fillText(v.text[0],0,0);
+    c.fillText(v.text[1],v.pairStep,0);
   }
   const stock=i=>i%2?[[0,'#dcd5bf'],[.09,'#fffdf1'],[.9,'#fffef5'],[1,'#f9f6eb']]:[[0,'#f9f6eb'],[.1,'#fffef5'],[.91,'#fffdf1'],[1,'#dcd5bf']];
   function fit(w,h){const s=Math.min(W/w,H/h);return {s,ox:(W-w*s)/2,oy:(H-h*s)/2}}
-  function word(w,f,heading){
+  function word(w,f,heading,role){
     const [x,y,width,height,text]=w,family=font(text,heading),weight=family===HEADING_FAMILY?600:400,fontSpec=(weight===600?'600 ':'')+'100px '+family;
     const xx=f.ox+x*f.s,yy=f.oy+y*f.s;
-    const {sx,sy,tx,ty,inkX,inkY,inkW,inkH}=slotInk(text,fontSpec,xx,yy,width*f.s,height*f.s);
+    const {sx,sy,tx,ty,inkX,inkY,inkW,inkH,pairStep}=slotInk(text,fontSpec,xx,yy,width*f.s,height*f.s,role);
     const box=[(inkX-f.ox)/f.s,(inkY-f.oy)/f.s,inkW/f.s,inkH/f.s,text];
-    return {text,x:xx,y:yy,w:width*f.s,h:height*f.s,sx,sy,tx,ty,family,weight,fontSpec,box};
+    return {text,x:xx,y:yy,w:width*f.s,h:height*f.s,sx,sy,tx,ty,family,weight,fontSpec,box,pairStep};
   }
   // Warm only the measured LETTER advances of the neighbouring leaf while
   // the reader is idle. No DOM, page image, layout or secondary book model.
@@ -112,8 +128,9 @@
     const rawBox=lw.box;
     const text=lw.text!==undefined?lw.text:(rawBox[4]??'');
     const hideHatch=Boolean(lw.hideHatch||!text);
+    const inkRole=Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;
     const tuple=text?(rawBox[4]===text?rawBox:[rawBox[0],rawBox[1],rawBox[2],rawBox[3],text]):[rawBox[0],rawBox[1],rawBox[2],rawBox[3],' '];
-    const base=word(tuple,f,heading);
+    const base=word(tuple,f,heading,inkRole);
     const out=Object.assign({},base,{
       text,
       role,
@@ -205,7 +222,7 @@
     const cached=projected.get(c);
     if(cached?.family===face)return cached;
     const fontSpec='100px '+face;
-    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h);
+    const {sx,sy,tx,ty}=slotInk(c.text,fontSpec,c.x,c.y,c.w,c.h,c.role);
     const word={...c,family:face,fontSpec,sx,sy,tx,ty,printHan:true};
     projected.set(c,word);
     return word;
@@ -224,7 +241,7 @@
     const hit=c.inkOwner==null?' pointer-events="none"':' data-verse-ink="'+c.inkOwner+'" pointer-events="visiblePainted"';
     const meta=c.errataInserted?' data-errata-inserted="true"'+hit+' data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
-    return '<text'+meta+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
+    return '<text'+meta+(c.pairStep==null?'':' x="0 '+c.pairStep+'"')+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }
   // These are the two empty versos facing the actual opening rectos in
   // this edition. Do not turn all blank leaves into title pages or paint
@@ -279,11 +296,11 @@
         for(const w of displayWords(v)){
           if(w.hideHatch||w.x+w.w<box.x-4||w.x>box.x+box.w+4||w.y+w.h<box.y-4||w.y>box.y+box.h+4)continue;
           if(w.fontSpec!==last){last=w.fontSpec;c.font=last;}
-          c.setTransform(ratio*w.sx,0,0,ratio*w.sy,ratio*(w.tx-box.x),ratio*(w.ty-box.y));c.fillText(w.text,0,0);
+          c.setTransform(ratio*w.sx,0,0,ratio*w.sy,ratio*(w.tx-box.x),ratio*(w.ty-box.y));paintSlot(c,w);
         }
         c.restore();
       }else{
-        for(const t of displayWords(v))if(!t.hideHatch){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';c.fillText(t.text,0,0);c.restore();}
+        for(const t of displayWords(v))if(!t.hideHatch){c.save();c.transform(t.sx,0,0,t.sy,t.tx,t.ty);c.font=t.fontSpec;c.textBaseline='alphabetic';c.textAlign='left';paintSlot(c,t);c.restore();}
       }
       if(extraInk.length){c.save();c.transform(f.s,0,0,f.s,f.ox,f.oy);for(const rect of extraInk)c.fillRect(...rect);c.restore();}
     }else paintTitle(c,titleForFace(page,i,books));
@@ -318,53 +335,15 @@
       paintStock(c,i,theme);
       if(!p){paintTitle(c,titleForFace(page,i,books));return;}
       const f=fit(p[1],p[2]),v=motionInk(store,i,p,f),s=ratio*f.s,ox=ratio*f.ox,oy=ratio*f.oy;
-      // The motion atlas contains only the original Song cut. For user-
-      // selected system faces use the existing physical-row fallback.
-      if(!face&&root.V25MotionAtlas?.paint(c,v,i,s,ox,oy,z=>{
-        // Preserve the actual printed token when a glyph is not in the
-        // redistributable atlas (including our three pre-existing PaperGlyph
-        // faces). Never draw a lookalike or drop an unknown character.
-        const a=z;
-        c.save();c.setTransform(ratio*a.sx,0,0,ratio*a.sy,ratio*a.tx,ratio*a.ty);
-        c.textAlign='left';c.textBaseline='alphabetic';c.font=a.fontSpec;c.fillStyle=fg;c.fillText(z.text,0,0);c.restore();
-      },theme)){
-        c.setTransform(s,0,0,s,ox,oy);c.fillStyle=fg;for(const a of v.ink)c.fillRect(...a);return;
+      let lastFont;
+      c.textBaseline='alphabetic';c.textAlign='left';
+      for(const z of displayWords({words:v.words,extraText:v.pre,extraAfter:v.post})){
+        if(z.hideHatch||!z.text)continue;
+        if(lastFont!==z.fontSpec)c.font=lastFont=z.fontSpec;
+        c.fillStyle=fg;
+        c.setTransform(ratio*z.sx,0,0,ratio*z.sy,ratio*z.tx,ratio*z.ty);
+        paintSlot(c,z);
       }
-      let row=null,lastFont='';
-      c.textBaseline='middle';c.textAlign='left';c.fillStyle=fg;
-      function flush(){
-        if(!row)return;
-        const size=row.samples?row.height/row.samples:Math.max(8,row.bottom-row.top);
-        const middle=row.samples?row.centres/row.samples:(row.top+row.bottom)/2;
-        // Quantise only transient ink sizes to the actual thumbnail pixel
-        // grid. A different fractional font transform for every printed row
-        // forces software rasterisers to build hundreds of CJK glyph caches.
-        const height=s*size*1.10,width=(row.right-row.left)*s;
-        const px=Math.max(3,Math.round(Math.max(height*.84,Math.min(height*1.16,width/row.units))));
-        const fontName=(row.bold?'600 ':'')+px+'px '+row.family;
-        if(fontName!==lastFont){c.font=lastFont=fontName;}
-        c.setTransform(1,0,0,1,ox+row.left*s,oy+middle*s);
-        c.fillText(row.text,0,0,width);row=null;
-      }
-      function put(z){
-        if(z.hideHatch)return;
-        const [x,y,w,h]=z.box,t=z.text;if(!t||!(w>0&&h>0))return;
-        const cy=y+h/2,bold=z.weight===600,family=face&&bodyHan(z)?face:font(t,bold);
-        // Numbers printed higher/smaller than body and oversized chapter
-        // initials have a different baseline. Keep them in their own runs.
-        const kind=z.role==='verse'||z.role==='chapter'?z.role:bold?'heading':'type';
-        const anchor=/[\p{L}\p{N}]/u.test(t)&&h>=12&&h>=w*.36&&h<=w*2.6;
-        if(row&&(row.family!==family||row.bold!==bold||row.kind!==kind||x<row.prevX-2||
-          x>row.right+Math.max(18,.64*(row.samples?row.height/row.samples:h))||
-          Math.abs(cy-(row.samples?row.centres/row.samples:(row.top+row.bottom)/2))>Math.max(15,row.samples?row.height/row.samples*.64:22)||
-          (anchor&&row.samples&&(h>row.height/row.samples*1.58||h<row.height/row.samples*.60))))flush();
-        if(!row)row={left:x,prevX:x,right:x+w,top:y,bottom:y+h,text:'',units:0,height:0,centres:0,samples:0,bold,family,kind};
-        row.prevX=x;row.right=Math.max(row.right,x+w);row.top=Math.min(row.top,y);row.bottom=Math.max(row.bottom,y+h);row.text+=t;
-        for(const ch of t)row.units+=ch.codePointAt(0)<128?.52:1;
-        if(anchor){row.samples++;row.height+=h;row.centres+=cy;}
-      }
-      for(const z of v.words){for(const a of v.pre.get(z.index)||none)put(a);put(z);for(const a of v.post.get(z.index)||none)put(a);}
-      flush();c.setTransform(s,0,0,s,ox,oy);for(const a of v.ink)c.fillRect(...a);
     }finally{c.restore();}
   }
   async function preparePhysicalFonts(indices,inkReady=Promise.resolve()){
