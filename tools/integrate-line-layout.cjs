@@ -9,56 +9,6 @@ function detectEol(text) {
   return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
-function findMatchingBrace(src, openIdx) {
-  assert.strictEqual(src[openIdx], '{', 'Expected opening brace at ' + openIdx);
-  let depth = 0;
-  let i = openIdx;
-  const len = src.length;
-  while (i < len) {
-    const ch = src[i];
-    if (ch === "'" || ch === '"' || ch === '`') {
-      const quote = ch;
-      i += 1;
-      while (i < len) {
-        if (src[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (quote === '`' && src[i] === '$' && src[i + 1] === '{') {
-          const innerEnd = findMatchingBrace(src, i + 1);
-          i = innerEnd + 1;
-          continue;
-        }
-        if (src[i] === quote) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '/') {
-      i += 2;
-      while (i < len && src[i] !== '\n') i += 1;
-      continue;
-    }
-    if (ch === '/' && src[i + 1] === '*') {
-      i += 2;
-      while (i < len && !(src[i] === '*' && src[i + 1] === '/')) i += 1;
-      i += 2;
-      continue;
-    }
-    if (ch === '{') {
-      depth += 1;
-    } else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) return i;
-    }
-    i += 1;
-  }
-  throw new Error('Unmatched opening brace at index ' + openIdx);
-}
-
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -122,135 +72,98 @@ function transformIndexHtml(src) {
   assert(/v25-live-rows\.js/.test(out), 'v25-live-rows.js script must be retained in index.html');
   assert(/v25-original-render\.js/.test(out), 'v25-original-render.js script must be retained in index.html');
 
-  return out;
+  const storeTag = newTag.replace('line-layout.js','line-store.js');
+  return out.replace(dataTag,dataTag+eol+'  '+storeTag);
 }
 
-function transformOriginalDataJs(src) {
-  const eol = detectEol(src);
+// Keep the pinned platform file unchanged. It supplies the edition, page
+// table, lookup and tag reader; neither platform calls its old box loader.
+function installLineStore(root, revision) {
+  'use strict';
+  const index = root.V25OriginalData;
+  const raw = new Map(), cache = new Map(), pending = new Map(), installed = new Set();
+  const limit = 8;
+  let content, decoded = 0, hits = 0;
+  const printed = n => index.pages[n]?.b >= 0;
+  const packURL = k => './paper-pages/'+index.packs[k]+'?layout=LINE11-'+revision[k];
 
-  assert(/\bconst\s+M\s*=/.test(src), 'Expected const M metadata table in v25-original-data.js');
-  assert(/\bfunction\s+readTags\s*\(\s*n\s*\)/.test(src), 'Expected function readTags(n) in v25-original-data.js');
-
-  const storeAnchorRe = /const\s+store\s*=\s*new\s+Map(?:\(\))?\s*,\s*(loaded\s*=\s*new\s+Set(?:\(\))?\s*,\s*work\s*=\s*new\s+Map(?:\(\))?\s*,\s*hot\s*=\s*new\s+Map(?:\(\))?\s*;)/g;
-  const storeMatches = [...src.matchAll(storeAnchorRe)];
-  if (storeMatches.length !== 1) {
-    throw new Error('Expected unique store/loaded/work/hot declaration in v25-original-data.js');
-  }
-
-  const storeReplacement = [
-    'const __lineRaw=new Map(),__lineLru=new Map(),__lineStat={stored:0,decoded:0,cacheHits:0};let __lineScripture=null;',
-    'const store={',
-    'get size(){return __lineRaw.size;},',
-    'has(n){return __lineRaw.has(n);},',
-    'set(n,val){',
-    'if(val!==null){',
-    "if(!val||typeof val!=='object'||Array.isArray(val)||val.v!=='LINE11'||val.n!==n)throw new Error('Invalid LINE11 page '+n);",
-    'if(!__lineRaw.get(n))__lineStat.stored+=1;',
-    '}else if(__lineRaw.get(n)){',
-    '__lineStat.stored=Math.max(0,__lineStat.stored-1);',
-    '}',
-    '__lineLru.delete(n);',
-    '__lineRaw.set(n,val);',
-    'return store;',
-    '},',
-    'get(n){',
-    'if(!__lineRaw.has(n))return undefined;',
-    'const rawPage=__lineRaw.get(n);',
-    'if(rawPage===null)return null;',
-    'if(__lineLru.has(n)){',
-    'const hit=__lineLru.get(n);',
-    '__lineLru.delete(n);',
-    '__lineLru.set(n,hit);',
-    '__lineStat.cacheHits+=1;',
-    'return hit;',
-    '}',
-    "const g=typeof window!=='undefined'?window:globalThis;",
-    'const layout=g.V25LineLayout;',
-    "if(!layout||typeof layout.decode!=='function')throw new Error('V25LineLayout.decode unavailable');",
-    'if(!__lineScripture){',
-    'const sc=g.V25Scripture;',
-    "if(!sc||typeof sc.createContent!=='function'||!g.BIBLE_SOURCE)throw new Error('V25Scripture/BIBLE_SOURCE unavailable');",
-    '__lineScripture=sc.createContent(g.BIBLE_SOURCE);',
-    '}',
-    'const decoded=layout.decode(rawPage,__lineScripture,readTags(n));',
-    '__lineStat.decoded+=1;',
-    '__lineLru.set(n,decoded);',
-    'if(__lineLru.size>8)__lineLru.delete(__lineLru.keys().next().value);',
-    'return decoded;',
-    '},',
-    'delete(n){',
-    'if(__lineRaw.get(n))__lineStat.stored=Math.max(0,__lineStat.stored-1);',
-    '__lineLru.delete(n);',
-    'return __lineRaw.delete(n);',
-    '},',
-    'clear(){__lineRaw.clear();__lineLru.clear();__lineStat.stored=0;},',
-    'keys(){return __lineRaw.keys();}',
-    '},$1'
-  ].join('');
-
-  let out = src.replace(storeAnchorRe, storeReplacement);
-
-  const installMatch = /\bfunction\s+installPack\s*\([^)]*\)\s*\{/.exec(out);
-  if (!installMatch) {
-    throw new Error('Expected function installPack in v25-original-data.js');
-  }
-  const installBraceStart = out.indexOf('{', installMatch.index);
-  const installBraceEnd = findMatchingBrace(out, installBraceStart);
-  const installBody = out.slice(installBraceStart, installBraceEnd + 1);
-
-  let updatedInstallBody = installBody
-    .replace(/!\s*Array\.isArray\(\s*p\s*\)/g, "(Array.isArray(p)||!p||typeof p!=='object')")
-    .replace(/!\s*Array\.isArray\(\s*p\[3\]\s*\)/g, "(typeof p?.count!=='number')");
-
-  const oldCheckRe = /(?:Array\.isArray\(\s*p(?:\[3\])?\s*\)\s*&&\s*)*p\[0\]\s*===\s*n\s*\+\s*j\s*&&\s*(?:Array\.isArray\(\s*p(?:\[3\])?\s*\)\s*&&\s*)*p\[3\](?:\?\.|\.)length\s*===\s*t\[3\]/;
-  if (!oldCheckRe.test(updatedInstallBody)) {
-    throw new Error('Expected p[0]===n+j&&p[3].length===t[3] check inside installPack');
-  }
-  updatedInstallBody = updatedInstallBody.replace(
-    oldCheckRe,
-    "(!Array.isArray(p)&&p!==null&&typeof p==='object'&&p.v==='LINE11'&&p.n===n+j&&p.count===t[3])"
-  );
-
-  if (/\bp\[[0-3]\]/.test(updatedInstallBody)) {
-    throw new Error('Residual old array-slot index check remained in installPack');
-  }
-
-  out = out.slice(0, installBraceStart) + updatedInstallBody + out.slice(installBraceEnd + 1);
-  const originalFinalize = "function finalize(){if(loaded.size!==Object.keys(M.packs).length||Object.keys(M.pg).some(n=>!store.get(+n)))throw Error('原纸经文数据未加载完整');return meta}";
-  const updatedFinalize = "function finalize(){if(loaded.size!==Object.keys(M.packs).length||Object.keys(M.pg).some(n=>!__lineRaw.get(+n)))throw Error('原纸经文数据未加载完整');return meta}";
-  if (out.includes(originalFinalize)) {
-    const finalizePos = out.indexOf(originalFinalize);
-    if (out.indexOf(originalFinalize, finalizePos + originalFinalize.length) !== -1) {
-      throw new Error('Expected unique finalize() in pack loader');
+  function installPack(k, pack) {
+    k = String(k);
+    if (!Object.hasOwn(revision, k)) throw Error('未知印页包 '+k);
+    if (installed.has(k)) return;
+    const entries = Object.entries(pack);
+    for (const [key, pair] of entries) {
+      const n = Number(key);
+      if (!Number.isInteger(n) || String(n)!==key || n%2!==0 ||
+          Math.floor(n/32)!==Number(k) || !Array.isArray(pair) || pair.length!==2)
+        throw Error('印页包错误');
+      for (let j=0;j<2;j++) {
+        const p=pair[j], id=n+j;
+        if (!printed(id) && p===null) continue;
+        if (!printed(id) || !p || p.v!=='LINE11' || p.n!==id || p.count!==index.tags(id).length)
+          throw Error('印页文字数与索引不符 '+id);
+      }
     }
-    out = out.slice(0, finalizePos) + updatedFinalize + out.slice(finalizePos + originalFinalize.length);
-  } else if (!out.includes(updatedFinalize)) {
-    throw new Error('Missing finalize() in pack loader');
+    // Validate the whole bundle first; a failed request must remain retryable.
+    for (const [key, pair] of entries) {
+      if (pair[0]) raw.set(Number(key),pair[0]);
+      if (pair[1]) raw.set(Number(key)+1,pair[1]);
+    }
+    installed.add(k);
   }
-
-  const exportRe = /([ \t]*)(window\.V25OriginalData\s*=\s*window\.OriginalPaperData\s*=\s*api\s*;)/;
-  if (!exportRe.test(out)) {
-    throw new Error('Expected window.V25OriginalData=window.OriginalPaperData=api; in v25-original-data.js');
+  function get(n) {
+    n=Number(n);
+    if (!printed(n)) return null;
+    if (cache.has(n)) {
+      const p=cache.get(n);
+      cache.delete(n); cache.set(n,p); hits++;
+      return p;
+    }
+    if (!raw.has(n) && root.PAPER_ANDROID===true) {
+      // Synchronous access is reserved for packs bundled inside the host.
+      const k=Math.floor(n/32), xhr=new XMLHttpRequest();
+      xhr.open('GET',packURL(k),false);
+      xhr.send();
+      if (xhr.status!==200) throw Error('本地印页包缺失 '+k);
+      installPack(k,JSON.parse(xhr.responseText));
+    }
+    if (!raw.has(n)) return undefined;
+    content ??= root.V25Scripture.createContent(root.BIBLE_SOURCE);
+    const p=root.V25LineLayout.decode(raw.get(n),content,index.tags(n));
+    decoded++;
+    cache.set(n,p);
+    if (cache.size>limit) cache.delete(cache.keys().next().value);
+    return p;
   }
-
-  const telemetryPatch = [
-    '$1$2',
-    '$1const __lineApiDesc={',
-    "$1  lineVersion:{enumerable:true,get(){return __lineStat.stored>0?'LINE11':null;}},",
-    '$1  lineDecodeCount:{enumerable:true,get(){return __lineStat.decoded;}},',
-    "$1  lineStats:{enumerable:true,get(){return Object.freeze({version:__lineStat.stored>0?'LINE11':null,stored:__lineStat.stored,decoded:__lineStat.decoded,cacheHits:__lineStat.cacheHits,cacheSize:__lineLru.size,cacheLimit:8});}}",
-    '$1};',
-    '$1if(Object.isFrozen(api)){',
-    '$1  window.V25OriginalData=window.OriginalPaperData=Object.freeze(Object.create(Object.getPrototypeOf(api),Object.assign(Object.getOwnPropertyDescriptors(api),__lineApiDesc)));',
-    '$1}else{',
-    '$1  Object.defineProperties(api,__lineApiDesc);',
-    '$1}'
-  ].join(eol);
-
-  out = out.replace(exportRe, telemetryPatch);
-
-  new vm.Script(out, { filename: 'v25-original-data.js' });
-  return out;
+  async function load(n) {
+    n=Number(n);
+    if (!printed(n)) return null;
+    if (raw.has(n)) return get(n);
+    const k=Math.floor(n/32);
+    if (!pending.has(k)) {
+      const job=fetch(packURL(k)).then(r=>{
+        if (!r.ok) throw Error('加载纸本失败');
+        return r.json();
+      }).then(pack=>installPack(k,pack)).finally(()=>pending.delete(k));
+      pending.set(k,job);
+    }
+    await pending.get(k);
+    return get(n);
+  }
+  function finalize() {
+    if (installed.size!==Object.keys(index.packs).length || index.pages.some((p,n)=>p.b>=0&&!raw.has(n)))
+      throw Error('原纸经文数据未加载完整');
+    return index.meta;
+  }
+  // Preserve the metadata identity and any early references to the adapter.
+  Object.assign(index,{get,load,installPack,finalize,packURL});
+  Object.defineProperties(index,{
+    lineVersion:{enumerable:true,get:()=>raw.size?'LINE11':null},
+    lineDecodeCount:{enumerable:true,get:()=>decoded},
+    lineStats:{enumerable:true,get:()=>Object.freeze({
+      version:index.lineVersion,stored:raw.size,decoded,cacheHits:hits,cacheSize:cache.size,cacheLimit:limit
+    })}
+  });
 }
 
 function detectSyncPageGetter(warmText, modelText) {
@@ -718,8 +631,9 @@ function main() {
     }
   }
 
-  const indexOut = transformIndexHtml(fs.readFileSync(srcIndexPath, 'utf8'));
-  const data = transformOriginalDataJs(fs.readFileSync(srcDataPath, 'utf8'));
+  const srcHtml = fs.readFileSync(srcIndexPath, 'utf8');
+  const indexOut = transformIndexHtml(srcHtml);
+  const data = fs.readFileSync(srcDataPath, 'utf8');
   // Preserve the pinned APK's file list but never request an old cached pack
   // under a legacy URL. The query is derived from actual bytes, not the date.
   assert(args[2], 'Pass LINE11 compiler output directory as third argument');
@@ -732,21 +646,19 @@ function main() {
     assert(pages.length && pages.every(p=>p.v==='LINE11' && Math.floor(p.n/32)===+key));
     versions[key]=require('node:crypto').createHash('sha256').update(bytes).digest('hex').slice(0,14);
   }
-  const helper = "const lineRevision="+JSON.stringify(versions)+";\n"+
-    "const packURL=k=>'./paper-pages/'+M.packs[k]+'?layout=LINE11-'+lineRevision[k];\n";
-  const dataOut = data.replace("async function load(n)",helper+"async function load(n)")
-    .replace("fetch('./paper-pages/'+M.packs[k])","fetch(packURL(k))")
-    .replace('const api={edition:', 'const api={packURL,edition:');
+  const storeOut='('+installLineStore.toString()+')(window,'+JSON.stringify(versions)+');\n';
   const boot = fs.readFileSync(path.join(srcRepo,'v25-original-boot.js'),'utf8');
   const bootOut = boot.replace(/fetch\('\.\/paper-pages\/'\+(?:D\.packs\[k\]|name),/, 'fetch(D.packURL(k),');
-  assert(boot!==bootOut && dataOut.includes('fetch(packURL(k))') && dataOut.includes('api={packURL,'));
-  new vm.Script(dataOut);new vm.Script(bootOut);
+  assert(boot!==bootOut);
+  new vm.Script(storeOut);new vm.Script(bootOut);
   const renderOut = transformOriginalRenderJs(fs.readFileSync(srcRenderPath, 'utf8'));
 
   fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(path.join(outDir, 'index.html'), indexOut, 'utf8');
   fs.writeFileSync(path.join(outDir, 'v25-original-boot.js'), bootOut, 'utf8');
-  fs.writeFileSync(path.join(outDir, 'v25-original-data.js'), dataOut, 'utf8');
+  fs.writeFileSync(path.join(outDir, 'v25-original-data.js'), data, 'utf8');
+  fs.mkdirSync(path.join(outDir,'v25'),{recursive:true});
+  fs.writeFileSync(path.join(outDir, 'v25/line-store.js'), storeOut, 'utf8');
   fs.writeFileSync(path.join(outDir, 'v25-original-render.js'), renderOut, 'utf8');
 }
 
@@ -756,6 +668,6 @@ if (require.main === module) {
 
 module.exports = {
   transformIndexHtml,
-  transformOriginalDataJs,
+  installLineStore,
   transformOriginalRenderJs
 };

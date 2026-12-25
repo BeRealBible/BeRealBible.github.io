@@ -613,6 +613,8 @@ function verifyStaticFiles(repoDir) {
 
   const lineLayoutIdx = indexHtml.indexOf('v25/line-layout.js');
   const origDataIdx = indexHtml.indexOf('v25-original-data.js');
+  const storeIdx = indexHtml.indexOf('v25/line-store.js');
+  assert(storeIdx>origDataIdx && storeIdx<indexHtml.indexOf('v25-original-render.js'));
   assert(lineLayoutIdx !== -1, 'index.html must include v25/line-layout.js');
   assert(origDataIdx !== -1 && lineLayoutIdx < origDataIdx, 'v25/line-layout.js must appear before v25-original-data.js');
 
@@ -690,6 +692,7 @@ async function testOldFormatRejection(repoDir, expectedSlotCount1169) {
   badEnv.runRepoScript('v25-live-rows.js');
   badEnv.runRepoScript('v25/line-layout.js');
   badEnv.runRepoScript('v25-original-data.js');
+  badEnv.runRepoScript('v25/line-store.js');
 
   const origDecode = badEnv.win.V25LineLayout.decode;
   badEnv.win.V25LineLayout.decode = function (...args) {
@@ -737,6 +740,7 @@ async function testOldFormatRejection(repoDir, expectedSlotCount1169) {
   wrongCountEnv.runRepoScript('v25-live-rows.js');
   wrongCountEnv.runRepoScript('v25/line-layout.js');
   wrongCountEnv.runRepoScript('v25-original-data.js');
+  wrongCountEnv.runRepoScript('v25/line-store.js');
 
   let wrongRejected = false;
   let wrongRes = null;
@@ -766,6 +770,7 @@ async function main() {
   env.runRepoScript('v25-live-rows.js');
   env.runRepoScript('v25/line-layout.js');
   env.runRepoScript('v25-original-data.js');
+  env.runRepoScript('v25/line-store.js');
 
   const preWinKeys = new Set(Object.keys(win));
   const prePaperKeys = new Set(Object.keys(win.PaperPage));
@@ -1068,6 +1073,7 @@ async function main() {
   // A full pack check is not a request to materialize every page.
   const other = createReaderVm(repoDir, {});
   vm.runInContext(fs.readFileSync(path.join(repoDir, 'v25-original-data.js'), 'utf8'),other.ctx);
+  other.runRepoScript('v25/line-store.js');
   const incomplete=other.win.V25OriginalData;
   for (const [k,name] of Object.entries(dataApi.packs)) {
     const bytes=fs.readFileSync(path.join(repoDir,'paper-pages',name));
