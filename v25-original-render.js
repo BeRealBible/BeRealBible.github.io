@@ -331,6 +331,8 @@
     reviewedInk(root.V25EnclosureProof,store,i,p,f,words,extraText,extraAfter);
     finishStops(store,i,p,f,words,[extraText,extraAfter]);
     finishRanges(store,i,p,f,words,extraText,extraAfter);
+    // Bind selection to the final corrected ink, never to the input of a typesetting pass.
+    root.V25VerseInk?.link(store,i,p[3],words,extraText,extraAfter);
     const v={version,p,tags,words,f,extraText,extraAfter,extraInk:retainedInk(p,patch.skip)};models.set(i,v);if(models.size>8)models.delete(models.keys().next().value);return v;
   }
   // Project only the already corrected body ink. The edition's row solver,
@@ -359,7 +361,8 @@
   }
   function text(c){
     const [x,y,w,h]=c.box;
-    const meta=c.errataInserted?' data-errata-inserted="true" pointer-events="none" data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
+    const hit=c.inkOwner==null?' pointer-events="none"':' data-verse-ink="'+c.inkOwner+'" pointer-events="visiblePainted"';
+    const meta=c.errataInserted?' data-errata-inserted="true"'+hit+' data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
     return '<text'+meta+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';
   }

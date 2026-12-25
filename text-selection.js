@@ -72,6 +72,18 @@
         }g.marks.length=0;}
       }
     }
+    // Existing IDs, text, order and parts belong to historical annotations.
+    // Expand the view only AFTER indexing, and route taps to the same unit.
+    const expanded=new Set();
+    commands.forEach((c,i)=>{
+      if(c.inkOwner==null||!c.physicalInk||c.role!=='other'||c.index!==i)return;
+      const a=c.inkOwner,owner=lookup[a]?.[0];
+      if(!owner||owner.word||!verseOf(owner)||commands[a].index!==a||
+          !lookup[a].every(u=>u===owner))return;
+      (owner.inkParts??=owner.parts.slice()).push({i,start:0,end:c.text.length});
+      expanded.add(owner);lookup[i]=Array(c.text.length).fill(owner);
+    });
+    for(const u of expanded)u.inkParts.sort((a,b)=>a.i-b.i||a.start-b.start);
     return {units,lookup};
   }
   // Presentation spaces are not part of the copied Chinese text. Keep actual
@@ -494,18 +506,35 @@
         const unit=chapters.get(id);unit.parts.push({i,start:0,end:c.text.length});chapterByInk.set(i,unit);
       });
       const entry={svg,index,side,nodes,list,mapping:new WeakMap(),bookName:book?.name,key,page,chapters,chapterByInk,...indexFace(page,list)};
-      nodes.forEach((el,i)=>entry.mapping.set(el,i));cache.set(svg,entry);return entry;
+      nodes.forEach((el,i)=>entry.mapping.set(el,i));
+      // Independent correction boxes stay outside text[data-role]; physical
+      // indices (including erased slots) must never shift by one.
+      if(list.some(c=>c.inkExtras)){
+        entry.added=new Map();
+        for(const el of svg.querySelectorAll('text[data-verse-ink]')){
+          const i=Number(el.getAttribute('data-verse-ink')),c=list[i];
+          if(c?.index!==i||!c.inkExtras||!entry.lookup[i]?.length)continue;
+          if(!entry.added.has(i))entry.added.set(i,[]);
+          entry.added.get(i).push(el);entry.mapping.set(el,i);
+        }
+      }
+      cache.set(svg,entry);return entry;
     }
     function hit(x,y,target){
       // Do not snap the column, row or paper margin to its nearest verse.
       // Pointer capture is taken at the stage; use the down target when present.
-      const node=target?.closest?.('text[data-role]')||doc.elementFromPoint?.(x,y)?.closest?.('text[data-role]');
+      const ink=el=>el?.closest?.('text[data-role]')||el?.closest?.('text[data-verse-ink]');
+      const node=ink(target)||ink(doc.elementFromPoint?.(x,y));
       if(!node)return null;
       const side=papers.findIndex(p=>p.contains(node)),svg=node.ownerSVGElement;
       if(side<0||!svg||svg!==papers[side].querySelector('svg'))return null;
       const entry=model(side,svg),point=localPoint(svg,x,y);
       if(!entry||!point)return null;
       const i=entry.mapping.get(node);if(i===undefined)return null;
+      if(entry.nodes[i]!==node){
+        const unit=entry.lookup[i][0];
+        return unit&&verseOf(unit)&&!unit.word?{entry,unit,point:{x:point.x,y:point.y}}:null;
+      }
       if(scripture&&entry.list[i].physicalInk&&entry.list[i].role==='heading')return null;
       let n;
       try{
@@ -551,7 +580,7 @@
       const geometry=mode==='selected'?doc.createElementNS(SVG,'g'):g;
       if(geometry!==g){geometry.setAttribute('data-selection-geometry','');g.appendChild(geometry);}
       if(verse&&entry.rows===undefined)entry.rows=physicalRows(entry.list);
-      for(const {i,start,end} of unit.parts){
+      for(const {i,start,end} of unit.inkParts||unit.parts){
         const node=entry.nodes[i],c=entry.list[i],line=[c.column,c.row,c.y].join('/');
         if(body&&(c.role==='chapter'||c.role==='verse'))continue; // labels are not verse text
         const fallback=entry.rows?.get(i);
@@ -562,6 +591,12 @@
         let rects=[];
         try{
           if(c.physicalInk&&entire){
+            // Aliases can start on the next line (Gen 44:22). Extend
+            // emphasis, never the old band's bounds or toolbar geometry.
+            if(body&&c.inkOwner!=null)continue;
+            if(body&&mode!=='saved'&&c.inkExtras)for(const el of entry.added?.get(i)||[]){
+              el.setAttribute(EMPHASIS,mode);inkNodes[mode].add(el);
+            }
             // Use measured ink, not the much larger em-square.
             boxes.push({x:c.x,y:c.y,width:c.w,height:c.h,line,row,rowCenter,rowHeight});continue;
           }
