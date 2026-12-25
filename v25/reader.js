@@ -466,7 +466,7 @@
     });
     const first=ink.find(c=>c.role!=='heading');
     if(!first)return null;
-    const id=side*2+((first.x+first.w/2)<240?0:1);
+    const id=side*2+first.printColumn;
     const lane=readingColumns().find(c=>c.id===id);
     const left=side*480+first.x,right=left+first.w;
     // Prefer a full reading column, but on a very large zoom the exact
@@ -478,7 +478,7 @@
     }
     if(704*scale>view.h+2){
       const lead=ink.slice(0,ink.indexOf(first)).filter(c=>c.role==='heading'&&
-        (c.x+c.w/2<240)===(first.x+first.w/2<240)&&first.y-c.y<=48&&c.y<=first.y);
+        c.printColumn===first.printColumn&&first.y-c.y<=48&&c.y<=first.y);
       const top=Math.min(first.y,...lead.map(c=>c.y));
       y=Math.min(Math.min(88,view.h*.15)-top*scale,view.h-18-(first.y+first.h)*scale);
     }
@@ -728,40 +728,14 @@
     positionReadingShortcuts();
     startShortcutTimer=setTimeout(hideStartShortcut,4000);
   }
-  // Cache actual ink extents per displayed spread, in the same physical
-  // coordinates as the camera. Printed blank columns never become stops.
-  function edgeLine(words,end){
-    const edge=words.reduce((a,b)=>(end?b.y+b.h>a.y+a.h:b.y<a.y)?b:a);
-    const mid=edge.y+edge.h/2,tolerance=Math.max(4,edge.h*.55);
-    let top=edge.y,bottom=edge.y+edge.h;
-    for(const word of words){
-      if(Math.abs(word.y+word.h/2-mid)>tolerance)continue;
-      top=Math.min(top,word.y);bottom=Math.max(bottom,word.y+word.h);
-    }
-    return {at:end?bottom:top,half:(bottom-top)/2};
-  }
+  // Geometry is bound to the displayed edition and the current spread.
   function readingColumns(){
     if(columnGeometry?.spread===spread)return columnGeometry.columns;
     const columns=[];
     for(let side=0;side<2;side++){
-      const groups=Array.from({length:2},()=>({left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity,words:[]}));
-      const header=[];
-      for(const c of Page.commands?.(D.pages[spread+side],spread+side,D.books)||[]){
-        if(!c.physicalInk||c.hideHatch||![c.x,c.y,c.w,c.h].every(Number.isFinite))continue;
-        if(c.role==='other'&&c.y>=0&&c.y<90&&c.h>=5&&c.h<=18&&/[\d\u3400-\u9fff]/u.test(c.text))header.push(c);
-        if(!['body','verse','heading','chapter'].includes(c.role))continue;
-        const lane=c.x+c.w/2<240?0:1,a=groups[lane],offset=side*480;
-        a.left=Math.min(a.left,c.x+offset);a.right=Math.max(a.right,c.x+c.w+offset);
-        a.top=Math.min(a.top,c.y);a.bottom=Math.max(a.bottom,c.y+c.h);
-        if(c.role==='body')a.words.push(c);
-      }
-      // The running head belongs to the page, not to either column's ink
-      // bounds. Don't move a folio horizontally to force it into a lane.
-      const pageTop=Math.min(...groups.map(a=>a.top));
-      const headerTop=Math.min(...header.filter(c=>c.y+c.h<pageTop+1).map(c=>c.y));
-      groups.forEach(({words,...a},lane)=>{
-        if(words.length)columns.push({...a,id:side*2+lane,side,first:edgeLine(words,false),last:edgeLine(words,true),headerTop});
-      });
+      const page=spread+side;
+      const commands=Page.commands?.(D.pages[page],page,D.books);
+      columns.push(...core.printedColumns(commands,side,window.V25LineLayout));
     }
     columnGeometry={spread,columns};
     return columns;
@@ -797,17 +771,19 @@
     const {lane,anchorY}=target,paperY=(anchorY-y)/scale;
     // Screen proportions, not device names: unfolded phones and horizontal
     // touch viewports benefit from a little context to the right of the lane.
-    const v=readingArea(),wide=wideReading(v);
-    // Match the reference phone view: leave a little paper on both sides
-    // with enough leading margin for the paper's chapter markers.
-    const width=v.w*(wide?.72:.84),centre=v.left+v.w*(wide?.43:.52);
     searchAnchor=null;
-    scale=clamp(width/(lane.right-lane.left),fitScale,MAX_SCALE);
-    focus='custom';x=centre-(lane.left+lane.right)/2*scale;y=anchorY-paperY*scale;
+    framePrintedLane(lane,paperY,anchorY);
+    save();
+  }
+  function framePrintedLane(lane,paperY,anchorY){
+    const v=readingArea(),wide=wideReading(v);
+    const frame=core.columnFrame(lane,v,wide,window.V25LineLayout,fitScale,MAX_SCALE);
+    scale=frame.scale;
+    focus='custom';x=frame.x;y=anchorY-paperY*scale;
     // The last lane may need desk space on the right. Allow only the extra
     // distance this explicit fit requested, at this spread, width and scale.
     adaptRightEdge={spread,w:v.w,scale,x};
-    constrain();preferReadingColumn(lane.id);transform();save();
+    constrain();preferReadingColumn(lane.id);transform();
   }
   const wideReading=v=>v.w>=520&&v.w>=v.h*.68;
   function offerAdapt(){
@@ -853,12 +829,13 @@
     return {direction,from,next};
   }
   function columnPose(lane,direction){
-    const v=readingArea(),w=(lane.right-lane.left)*scale,wide=wideReading(v);
-    const pad=clamp(v.w*(wide?.43:.52)-w/2,6,v.w*.33);
+    const v=readingArea(),wide=wideReading(v);
+    const rule=window.V25LineLayout.PRINT_VIEW[wide?'wide':'narrow'];
+    const columnX=core.columnX(lane,v,rule.center,scale);
     // Include the real header when present, but do not let a title page's
     // large top margin push the body off a short/zoomed visual viewport.
     const top=Number.isFinite(lane.headerTop)?Math.min(9-lane.headerTop*scale,v.h*.48-lane.top*scale):18-lane.top*scale;
-    return {x:v.left+pad-lane.left*scale,y:direction>0?v.top+top:v.bottom-18-lane.bottom*scale};
+    return {x:columnX,y:direction>0?v.top+top:v.bottom-18-lane.bottom*scale};
   }
   function offerReverseColumn(from){
     const columns=readingColumns(),next=columns[columns.indexOf(from)-1];

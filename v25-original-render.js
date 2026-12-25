@@ -132,13 +132,15 @@
     const inkRole=lw.superscription?'superscription':Number.isInteger(lw.inkOwner)&&!lw.paperApparatus?'body':role;
     const tuple=text?(rawBox[4]===text?rawBox:[rawBox[0],rawBox[1],rawBox[2],rawBox[3],text]):[rawBox[0],rawBox[1],rawBox[2],rawBox[3],' '];
     const base=word(tuple,f,heading,inkRole);
-    const out=Object.assign({},base,{
+    // word() returns a fresh command. Extending it avoids a large property table per glyph.
+    const out=Object.assign(base,{
       text,
       role,
       ref:t.ref||'',
       group:t.group??'',
       column:t.column??'',
       row:t.row??'',
+      printColumn:lw.printColumn,
       slot:rawBox,
       physicalInk:true,
       hideHatch

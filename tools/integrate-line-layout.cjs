@@ -82,7 +82,7 @@ function installLineStore(root, revision) {
   'use strict';
   const index = root.V25OriginalData;
   const raw = new Map(), cache = new Map(), pending = new Map(), installed = new Set();
-  const limit = 8;
+  const limit = 8, bookViews = new Map(), maxBooks = 2;
   let content, decoded = 0, hits = 0;
   const printed = n => index.pages[n]?.b >= 0;
   const packURL = k => './paper-pages/'+index.packs[k]+'?layout=LINE11-'+revision[k];
@@ -128,8 +128,15 @@ function installLineStore(root, revision) {
       installPack(k,JSON.parse(xhr.responseText));
     }
     if (!raw.has(n)) return undefined;
+    // resolve() indexes a whole book lazily. Keep ONE edition and reuse its
+    // immutable source, not a second unbounded 66-book index or a bound
+    // reading view with per-layout page numbers. Keep both sides of a seam.
+    const page=raw.get(n), code=page.code;
     content ??= root.V25Scripture.createContent(root.BIBLE_SOURCE);
-    const p=root.V25LineLayout.decode(raw.get(n),content,index.tags(n));
+    const view=bookViews.get(code) ?? content.bind(null);
+    const p=root.V25LineLayout.decode(page,view,index.tags(n));
+    bookViews.delete(code); bookViews.set(code,view);
+    if (bookViews.size>maxBooks) bookViews.delete(bookViews.keys().next().value);
     decoded++;
     cache.set(n,p);
     if (cache.size>limit) cache.delete(cache.keys().next().value);
@@ -161,7 +168,8 @@ function installLineStore(root, revision) {
     lineVersion:{enumerable:true,get:()=>raw.size?'LINE11':null},
     lineDecodeCount:{enumerable:true,get:()=>decoded},
     lineStats:{enumerable:true,get:()=>Object.freeze({
-      version:index.lineVersion,stored:raw.size,decoded,cacheHits:hits,cacheSize:cache.size,cacheLimit:limit
+      version:index.lineVersion,stored:raw.size,decoded,cacheHits:hits,cacheSize:cache.size,cacheLimit:limit,
+      contentBooks:bookViews.size
     })}
   });
 }
@@ -386,13 +394,15 @@ function transformOriginalRenderJs(src) {
     isAndroid
       ? "    const base=word(tuple,f,heading,role==='body'&&face,inkRole);"
       : '    const base=word(tuple,f,heading,inkRole);',
-    '    const out=Object.assign({},base,{',
+    '    // word() returns a fresh command. Extending it avoids a large property table per glyph.',
+    '    const out=Object.assign(base,{',
     '      text,',
     '      role,',
     "      ref:t.ref||'',",
     "      group:t.group??'',",
     "      column:t.column??'',",
     "      row:t.row??'',",
+    '      printColumn:lw.printColumn,',
     '      slot:rawBox,',
     '      physicalInk:true,',
     '      hideHatch',

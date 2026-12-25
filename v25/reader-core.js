@@ -154,7 +154,84 @@
     return {begin, cancel};
   }
 
-  const api = Object.freeze({shelfTaps, handoff, environment, showCase, boardLayout, boardPose, visibleFrame, fit, warmQueue,
+  function edgeLine(words,end){
+    const edge=words.reduce((a,b)=>(end?b.y+b.h>a.y+a.h:b.y<a.y)?b:a);
+    const mid=edge.y+edge.h/2,tolerance=Math.max(4,edge.h*.55);
+    let top=edge.y,bottom=edge.y+edge.h;
+    for(const word of words){
+      if(Math.abs(word.y+word.h/2-mid)>tolerance)continue;
+      top=Math.min(top,word.y);bottom=Math.max(bottom,word.y+word.h);
+    }
+    return {at:end?bottom:top,half:(bottom-top)/2};
+  }
+
+  // A line owns its print column. Never let a hanging mark cross the
+  // page midpoint and become a neighbour's first/last word. Full-width
+  // headings and running heads (column 2) are not reading stops.
+  function printedColumns(commands,side,profile){
+    if(!commands?.length||!profile)return [];
+    const width=profile.PRINT_WIDTH*Math.min(480/profile.PAGE_WIDTH,704/profile.PAGE_HEIGHT);
+    const groups=[0,1].map(()=>({inkLeft:Infinity,inkRight:-Infinity,top:Infinity,bottom:-Infinity,
+      start:Infinity,end:-Infinity,words:[]}));
+    const header=[],offset=side*480;
+    function include(a,c){
+      a.inkLeft=Math.min(a.inkLeft,c.x+offset);
+      a.inkRight=Math.max(a.inkRight,c.x+c.w+offset);
+    }
+    for(const c of commands){
+      if(!c.physicalInk||c.hideHatch||![c.x,c.y,c.w,c.h].every(Number.isFinite))continue;
+      if(c.role==='other'&&c.y>=0&&c.y<90&&c.h>=5&&c.h<=18&&/[\d\u3400-\u9fff]/u.test(c.text))header.push(c);
+      const a=groups[c.printColumn];
+      if(!a)continue;
+      if(c.inkExtras)for(const extra of c.inkExtras){
+        if(!extra.hideHatch&&groups[extra.printColumn])include(groups[extra.printColumn],extra);
+      }
+      if(!['body','verse','heading','chapter'].includes(c.role)){
+        if(Number.isInteger(c.inkOwner))include(a,c);
+        continue;
+      }
+      include(a,c);
+      a.top=Math.min(a.top,c.y);a.bottom=Math.max(a.bottom,c.y+c.h);
+      if(c.role==='body')a.words.push(c);
+      // Headings and small psalm superscriptions have their own measure.
+      // Reserve room for the dropped chapter number but keep this edition's
+      // regular text measure even on a short last line or an indented poem.
+      if(c.role!=='heading'&&!c.superscription){
+        a.start=Math.min(a.start,c.x+offset);a.end=Math.max(a.end,c.x+c.w+offset);
+      }
+    }
+    const pageTop=Math.min(...groups.map(a=>a.top));
+    const headerTop=Math.min(...header.filter(c=>c.y+c.h<pageTop+1).map(c=>c.y));
+    const columns=[];
+    groups.forEach(({words,start,end,...a},col)=>{
+      if(!words.length)return;
+      const first=edgeLine(words,false),last=edgeLine(words,true);
+      const entryTop=Number.isFinite(headerTop)?headerTop:Math.max(0,a.top-first.half*3);
+      const middle=Number.isFinite(start)?(start+end)/2:(a.inkLeft+a.inkRight)/2;
+      const left=middle-width/2;
+      columns.push({...a,id:side*2+col,side,left,right:left+width,first,last,headerTop,entryTop});
+    });
+    return columns;
+  }
+
+  // Only the viewport and the edition set the scale. Optical overhang may
+  // translate the camera inside its margins; it never changes the scale.
+  function columnFrame(lane,v,wide,profile,minScale,maxScale){
+    const rule=wide?profile.PRINT_VIEW.wide:profile.PRINT_VIEW.narrow;
+    const scale=clamp(v.w*rule.share/(lane.right-lane.left),minScale,maxScale);
+    const x=columnX(lane,v,rule.center,scale);
+    return {scale,x};
+  }
+  function columnX(lane,v,center,scale){
+    const nominal=v.left+v.w*center-(lane.left+lane.right)*scale/2;
+    const space=v.w-(lane.inkRight-lane.inkLeft)*scale;
+    if(space<0)return v.left+6-lane.left*scale;
+    const pad=Math.min(6,space/2);
+    return clamp(nominal,v.left+pad-lane.inkLeft*scale,v.left+v.w-pad-lane.inkRight*scale);
+  }
+
+
+  const api = Object.freeze({printedColumns, columnFrame, columnX, shelfTaps, handoff, environment, showCase, boardLayout, boardPose, visibleFrame, fit, warmQueue,
     initialPosition, bookmark});
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.V25ReaderCore = api;

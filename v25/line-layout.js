@@ -13,6 +13,14 @@
   'use strict';
 
   const VERSION = 'LINE11';
+  // This edition prints sixteen regular characters in a full column.
+  // Width is in original paper units; it is not the scan's widest line.
+  const PRINT_WIDTH = 652;
+  const PRINT_VIEW = Object.freeze({
+    narrow: Object.freeze({share: .84, center: .52}),
+    wide: Object.freeze({share: .72, center: .43}),
+  });
+
   // Edition-wide body type size, in paper units. Never derive this from a
   // page sample, a glyph's black bounds, the number of characters or the font.
   // Match 25.1.92: 11.8 logical units on a 704-high page, expressed
@@ -118,11 +126,16 @@
     if (rangeDash || /^[—―─…]+$/u.test(text)) {
       return { weight: Math.min(2.0, 0.95 * n), hScale: 0.84, yOff: 0, visible: true, knownCat: true };
     }
-    if (/^[，。、；：？！]+$/u.test(text)) {
-      return { weight: 0.46 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
+    // Mixed marks can share a source slot (e.g. ），). Sum their advances
+    // without splitting the slot that carries the original verse identity.
+    let stops = 0, brackets = 0;
+    for (const c of cps) {
+      if (/[，。、；：？！]/u.test(c)) stops++;
+      else if (/[“”‘’（）()\[\]〔〕【】〈〉《》·\-–~'"`]/u.test(c)) brackets++;
+      else break;
     }
-    if (/^[“”‘’（）()\[\]〔〕【】〈〉《》·\-–~'"`]+$/u.test(text)) {
-      return { weight: 0.5 * n, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
+    if (stops + brackets === n) {
+      return { weight: 0.46 * stops + 0.5 * brackets, hScale: 0.88, yOff: 0, visible: true, knownCat: true };
     }
     if (/^[0-9A-Za-z.,:/]+$/.test(text)) {
       return { weight: 0.56 * n, hScale: 0.86, yOff: 0, visible: true, knownCat: true };
@@ -391,7 +404,8 @@
     const rowFor = new Array(count).fill(null);
     const layoutLines = [];
 
-    const makeSlotToken = (j, rank) => {
+    const makeSlotToken = (j, rank, printColumn) => {
+      words[j].printColumn = printColumn;
       const role = tags[j] && tags[j].role;
       const w = words[j];
       return {
@@ -431,7 +445,7 @@
       for (let m = 0; m < members.length; m++) {
         const rank = m * 100000;
         slotRank.set(members[m], rank);
-        items.push(makeSlotToken(members[m], rank));
+        items.push(makeSlotToken(members[m], rank, column));
       }
       layoutLines.push({
         isBody: true,
@@ -475,7 +489,7 @@
       for (let m = 0; m < members.length; m++) {
         const rank = m * 100000;
         slotRank.set(members[m], rank);
-        items.push(makeSlotToken(members[m], rank));
+        items.push(makeSlotToken(members[m], rank, col));
       }
       layoutLines.push({
         isBody: false,
@@ -556,6 +570,7 @@
         for (let k = 0; k < itemTexts.length; k++) {
           const txt = itemTexts[k];
           const obj = {
+            printColumn: targetLine.col,
             text: txt,
             box: null,
             bold: Boolean(flags & 1),
@@ -779,7 +794,7 @@
             limL = Math.max(limL, C.right + 1.5);
           }
         }
-        const tok = makeSlotToken(slotIdx, computeItemRank(L, slotIdx, side === 0 ? -1 : 1, attSeq++));
+        const tok = makeSlotToken(slotIdx, computeItemRank(L, slotIdx, side === 0 ? -1 : 1, attSeq++), L.col);
         const hw = Math.min(baseEm * 0.62, 22);
         if (side === 0 && L.totalLeft - 0.5 - hw >= limL) {
           const rx = L.totalLeft - 0.5;
@@ -901,6 +916,7 @@
     }
 
     for (const C of chapterBoxes) {
+      for (const j of C.members) words[j].printColumn = C.col;
       const chapTokens = C.members.map((j, idx) => ({
         j,
         rank: idx,
@@ -980,8 +996,11 @@
     const raw = new Array(count);
     for (let j = 0; j < count; j++) {
       const b = slotBoxes[j] || [1, 1, 8, 8];
-      raw[j] = [b[0], b[1], b[2], b[3], rawTexts[j]];
-      words[j].box = [b[0], b[1], b[2], b[3], words[j].text];
+      // Historical IDs use raw text. Renderers read corrected text. Share
+      // the immutable geometry tuple only when both representations agree.
+      raw[j] = Object.freeze([b[0], b[1], b[2], b[3], rawTexts[j]]);
+      words[j].box = rawTexts[j] === words[j].text ? raw[j]
+        : Object.freeze([b[0], b[1], b[2], b[3], words[j].text]);
     }
 
     const p = [page.n, PAGE_WIDTH, PAGE_HEIGHT, raw];
@@ -1000,6 +1019,8 @@
 
   return {
     VERSION,
+    PRINT_WIDTH,
+    PRINT_VIEW,
     BODY_EM,
     PAGE_WIDTH,
     PAGE_HEIGHT,
