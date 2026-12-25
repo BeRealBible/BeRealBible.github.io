@@ -44,7 +44,8 @@
   // Build fresh rows for the requesting view only. The source, ID and order
   // never depend on ink. No second 31k-row cache behind the production view.
   // Scope live objects without changing serialized legacy row/mark shapes.
-  const sourceKey=Symbol('content edition');
+  // Identical across independently loaded copies (e.g. cross-host checks).
+  const sourceKey=Symbol.for('v25.scripture.contentEdition');
   function buildBook(book,joins,edition){
     const {code}=book,rows=[],byRef=new Map(),chunks=[];
     for(const chapter of book.chapters){

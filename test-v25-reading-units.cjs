@@ -51,6 +51,12 @@ const origin=api.createContent(sample);
 const ref=n=>({code:'GEN',ref:'1:'+n});
 const ids=xs=>xs.map(x=>x.id);
 const first=origin.resolve(ref(1))[0],second=origin.resolve(ref(2))[0];
+// A second independent reader must recognize the same scoped identity,
+// without a new key leaking into old JSON storage.
+delete require.cache[require.resolve('./v25/scripture.js')];
+const sibling=require('./v25/scripture.js').createContent(sample);
+assert.deepEqual(sibling.resolve(ref(1)),[first]);
+assert(!JSON.stringify(first).includes('demo'));
 assert.deepEqual(first.titles,['开头']);
 assert.deepEqual(second.titles,['一题','二题']);
 assert.deepEqual(origin.resolve(ref(4))[0].titles,['合节前']);
