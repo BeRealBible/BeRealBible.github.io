@@ -318,14 +318,48 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await tool('close-deck');assert.ok(!await $('#memory-deck').isVisible());
         assert.deepEqual(await camera(),bookPosition,'从卡片返回原读经位置');
         await open();await openRow(0);
-        const refs=await $(scroll).evaluate(el=>{
+        const light=await page.evaluate(()=>{
+          if(BIBLE_SOURCE.edition!=='paper-b'&&V25LineLayout.VERSION!=='PAPER1')return false;
+          if(BIBLE_SOURCE.edition!=='paper-b'||V25LineLayout.VERSION!=='PAPER1'||
+             !/^[a-f0-9]{64}$/.test(BIBLE_SOURCE.contentHash)||BIBLE_SOURCE.contentHash!==V25OriginalData.contentHash)
+            throw Error('PAPER1 底本与当前版次不匹配');
+          return true;
+        });
+        const refs=await $(scroll).evaluate((el,light)=>{
           const nodes=[...el.querySelectorAll('text[data-role=body]')];
           return {red:[...new Set(nodes.filter(n=>n.closest('.mc-red')).map(n=>n.dataset.ref))],
-            pages:[...new Set(nodes.filter(n=>n.dataset.ref==='3:6').map(n=>n.closest('[data-sheet]').dataset.sheet))],
+            pages:light?[...el.querySelectorAll('[data-sheet],[data-page],[data-pdf],[data-physical-idx]')].map(n=>n.tagName)
+              :[...new Set(nodes.filter(n=>n.dataset.ref==='3:6').map(n=>n.closest('[data-sheet]').dataset.sheet))],
             context:nodes.some(n=>n.dataset.ref==='3:5'&&!n.closest('.mc-red')),
             first:nodes[0].dataset.ref,last:nodes.at(-1).dataset.ref,oneChapter:nodes.every(n=>n.dataset.ref.startsWith('3:'))};
-        });
-        assert.deepEqual(refs,{red:['3:6','3:7','3:8'],pages:['10','11'],context:true,first:'3:1',last:'3:24',oneChapter:true});
+        },light);
+        assert.deepEqual(refs,{red:['3:6','3:7','3:8'],pages:light?[]:['10','11'],context:true,first:'3:1',last:'3:24',oneChapter:true});
+        if(light){
+          // The first selected verse crossed a physical page. Verify every
+          // letter on both sides from the text-only source, not a page ID.
+          const proof=await $(scroll).evaluate(el=>{
+            const chapter=BIBLE_SOURCE.books.find(b=>b.code==='GEN').chapters.find(c=>c.chapter===3);
+            const nodes=[...el.querySelectorAll('text[data-role=body]')];
+            const read=items=>items.map(t=>t.textContent).join('');
+            return {
+              expected:chapter.verses,paragraphs:chapter.paragraphs,
+              numbers:[...el.querySelectorAll('text[data-role=verse]')].map(t=>[t.dataset.ref,t.textContent]),
+              body:read(nodes),red:read(nodes.filter(t=>t.closest('.mc-red'))),
+              headings:read([...el.querySelectorAll('text[data-role=heading]')]),
+              nonBody:el.querySelectorAll('.mc-red text[data-role=heading]').length,
+              fragments:chapter.verses.map(([v])=>read(nodes.filter(t=>t.dataset.ref==='3:'+v))),
+            };
+          });
+          assert.equal(proof.expected.length,24);
+          const body=proof.expected.map(([,t])=>t);
+          assert.deepEqual(proof.numbers,proof.expected.map(([n])=>['3:'+n,String(n)]),'章内每节只标一次');
+          assert.deepEqual(proof.fragments,body,'全章上下文逐节与底本文字一致');
+          assert.equal(proof.body,body.join(''),'全章按经节顺序，不按纸面行序拼接');
+          assert.equal(proof.red,body.slice(5,8).join(''),'选段包含全部标点，且不染相邻经文');
+          assert.equal(proof.nonBody,0);
+          assert.ok(proof.paragraphs.includes(8),'选段经过第八节段落起点');
+          assert.match(proof.headings,/人违背命令.*神的宣判.*亚当和夏娃被赶出伊甸园/);
+        }
         const top=()=>$(scroll).evaluate(el=>el.scrollTop);
         const initial=await top();
         await idle();assert.ok(!await toolsVisible(),'卡片闲置五秒后隐藏工具');
@@ -400,7 +434,14 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await tool('list');assert.ok(await toolsVisible());assert.equal(await $('.mc-item').count(),12);
         await assertNoCount('.mc-item,.mc-caption');
         await openRow(6);
-        assert.equal(await $(scroll).evaluate(el=>new Set([...el.querySelectorAll('.mc-red')].map(n=>n.closest('[data-side]').dataset.side)).size),2);
+        if(light){
+          assert.equal(await label(),'创世记 1:19–20');
+          assert.equal(await $(scroll+' [data-side]').count(),0,'轻量上下文不伪造跨栏');
+          const {checkTextCards}=require('./test-v25-memory-range-browser.cjs');
+          await checkTextCards($(scroll+' svg'),[{code:'GEN',ch:1,red:['1:19','1:20']}]);
+        }else{
+          assert.equal(await $(scroll).evaluate(el=>new Set([...el.querySelectorAll('.mc-red')].map(n=>n.closest('[data-side]').dataset.side)).size),2);
+        }
         await tool('list');await openRow(2);
         assert.equal(await top(),0);await shot('first');
         if(mobile){
@@ -627,13 +668,17 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await $(menu+' [data-limit][aria-checked=true]').getAttribute('data-limit'),'10');
         await choose(0);assert.equal(await $('.mc-item').count(),7);
         await tool('close-deck');
-        // Cross-column and cross-page continuations use one column edge.
-        // Poetry, by contrast, must retain its original hanging indent.
+        // PAPER1: verify text fidelity without paper geometry. Old readers
+        // must still honor all original column and hanging-indent checks.
         const samples=[{code:'2CO',ref:'5:19',count:0},{code:'GEN',ref:'3:6',count:0},{code:'PSA',ref:'19:10',count:0}];
         await page.evaluate(({dataKey,samples})=>localStorage.setItem(dataKey,JSON.stringify(samples)),{dataKey,samples});
         await open();await openRow(0);
         const sheets=$('.mw-leaf .mw-scroll svg');
         await sheets.nth(2).waitFor({state:'attached'});
+        if(light){
+          const {checkTextCards}=require('./test-v25-memory-range-browser.cjs');
+          await checkTextCards(sheets,samples.map(s=>({code:s.code,ch:parseInt(s.ref,10),red:[s.ref]})));
+        }else{
         const offsets=await sheets.evaluateAll(svgs=>{
           const x=start=>{
             const line=svgs.flatMap(s=>[...s.querySelectorAll('g[data-line]')])
@@ -647,9 +692,10 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.ok(Math.abs(offsets.page)<2,'创 3:6 跨页行首错位：'+offsets.page);
         assert.ok(offsets.poetry>9&&offsets.poetry<15,'诗 19:10 的诗行缩进不应被抹平：'+offsets.poetry);
         console.log('PASS 跨栏、跨页与诗行缩进（原纸单位）',offsets);
+        }
         await shot('ink');await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/独立展开/收回定位/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、原纸拼接、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/独立展开/收回定位/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、'+(light?'整章文字与跨节选段':'原纸拼接')+'、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}

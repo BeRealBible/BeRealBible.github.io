@@ -7,7 +7,15 @@ const root=fs.realpathSync(process.argv[2]),out=path.resolve(process.argv[3]),pr
 assert.ok(profile==='pc'||profile==='touch');fs.mkdirSync(out);
 const touch=profile==='touch',origin='https://paper.reader.invalid',sheet='#stage .paper > svg[data-pdf="1169"]';
 const expected='（天上地上的各（或作“全”）家都是从他得名），';
-const body=Array.from({length:23},(_,i)=>i+27).filter(i=>i!==28);
+const previous='因此，我在父面前屈膝，',next='求他按着他丰盛的荣耀，藉着他的灵，叫你们心里的力量刚强起来。';
+const red='rgb(189, 27, 18)';
+const gestures=[
+ {name:'variant',ref:'3:15',match:/^全$/},
+ {name:'closing-quote',ref:'3:15',match:/^”$/},
+ {name:'final-punctuation',ref:'3:15',match:/，$/},
+ {name:'outer-parenthesis',ref:'3:15',match:/^（$/,outer:true}
+];
+const neighbor={ref:'3:16',match:/^求$/};
 const result={profile,errors:[],steps:[],failures:[]};
 const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(result,null,2));
 (async()=>{
@@ -40,12 +48,20 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   const paper=page.locator(sheet),tools=page.locator('.paper-selection-tools:visible');
   await paper.waitFor();
   result.android=await page.evaluate(()=>window.PAPER_ANDROID===true);
-  result.before=await paper.evaluate(svg=>[...svg.querySelectorAll('text[data-physical-idx]')].filter(n=>+n.dataset.physicalIdx>=27&&+n.dataset.physicalIdx<=51).map(n=>[+n.dataset.physicalIdx,n.textContent,n.dataset.role,n.dataset.ref]));
+  result.before=await paper.evaluate(svg=>[...svg.querySelectorAll('text')]
+    .filter(n=>['3:14','3:15','3:16'].includes(n.dataset.ref)&&n.dataset.role!=='heading')
+    .map(n=>[n.dataset.ref,n.dataset.role,n.textContent]));
   await shot('before');save();
-  assert.equal(result.before.filter(([i])=>body.includes(i)).map(r=>r[1]).join(''),expected,'effective printed string');
-  assert.equal(result.before.find(r=>r[0]===28)[1],'15');
-  async function point(i){
-   const p=await paper.locator('text[data-physical-idx="'+i+'"]').evaluate(n=>{
+  const printed=(ref,role)=>result.before.filter(([r,k])=>r===ref&&k===role).map(row=>row[2]).join('');
+  assert.equal(printed('3:14','body'),previous);
+  assert.equal(printed('3:15','body'),expected,'effective printed string');
+  assert.equal(printed('3:16','body'),next);
+  assert.deepEqual(result.before.filter(([,k])=>k==='verse'),[['3:14','verse','14'],['3:15','verse','15'],['3:16','verse','16']]);
+  assert.equal(result.before.map(row=>row[2]).join(''),'14'+previous+'（15'+expected.slice(1)+'16'+next,'outer parenthesis precedes its number');
+  async function point({ref,match,outer}){
+   const glyphs=paper.locator('text[data-role=body][data-ref="'+ref+'"]').filter({hasText:match});
+   assert.equal(await glyphs.count(),outer?2:1,'unambiguous printed target '+ref+' '+match);
+   const p=await glyphs.first().evaluate(n=>{
     const b=n.getBoundingClientRect();
     for(const dy of [.5,.25,.75,.1,.9])for(const dx of [.5,.25,.75,.1,.9]){
      const x=Math.round(b.x+b.width*dx),y=Math.round(b.y+b.height*dy);
@@ -53,10 +69,10 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
     }
     return {box:[b.x,b.y,b.width,b.height],top:document.elementFromPoint(b.x+b.width*.5,b.y+b.height*.5)?.outerHTML.slice(0,120)};
    });
-   assert.ok(p.x&&p.y,'visible slot '+i+': '+JSON.stringify(p));return p;
+   assert.ok(p.x&&p.y,'visible glyph '+ref+' '+match+': '+JSON.stringify(p));return p;
   }
-  async function press(i,hold){
-   const p=await point(i);
+  async function press(target,hold){
+   const p=await point(target);
    if(touch){
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
     if(hold)await page.waitForTimeout(550);
@@ -69,28 +85,24 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
    await page.waitForTimeout(425);
    return p;
   }
-  async function state(i,name,mode){
-   const point=await press(i,mode==='selected');
+  async function state(target,name,mode){
+   const point=await press(target,mode==='selected');
    const data=await paper.evaluate(svg=>{
-    const rows=[...svg.querySelectorAll('text[data-physical-idx]')];
+    const rows=[...svg.querySelectorAll('text')];
     return {gesture:svg.closest('#stage').dataset.lastGesture,
-       marks:rows.filter(n=>n.hasAttribute('data-paper-emphasis')).map(n=>[+n.dataset.physicalIdx,n.dataset.paperEmphasis,getComputedStyle(n).fill]),
-       local:rows.filter(n=>[28,38,39,40,41,49,50].includes(+n.dataset.physicalIdx)).map(n=>[+n.dataset.physicalIdx,n.textContent,n.dataset.paperEmphasis,getComputedStyle(n).fill])};
+       marks:rows.filter(n=>n.hasAttribute('data-paper-emphasis')).map(n=>[n.dataset.ref,n.dataset.role,n.textContent,n.dataset.paperEmphasis,getComputedStyle(n).fill]),
+       numbers:rows.filter(n=>n.dataset.role==='verse'&&['3:14','3:15','3:16'].includes(n.dataset.ref)).map(n=>[n.textContent,getComputedStyle(n).fill])};
    });
-   const bar=await tools.count(),step={name,i,point,bar,...data};
+   const bar=await tools.count(),step={name,ref:target.ref,target:String(target.match),point,bar,...data};
    result.steps.push(step);save();
    const check=(ok,reason)=>{if(!ok)result.failures.push(name+': '+reason)};
-   if(mode==='neighbor'){
-    check(data.marks.some(([j,k])=>j===i&&k==='focus')&&!data.marks.some(([j])=>body.includes(j))&&!bar,'neighbor must clear previous focus');
-    return;
-   }
-   await shot(name);
-   const marks=data.marks.filter(([,k])=>k===mode).map(([j])=>j);
-   const missing=body.filter(j=>!marks.includes(j)),extra=data.marks.filter(([j])=>!body.includes(j)).map(([j])=>j);
-   check(!missing.length&&!extra.length,'missing slots '+JSON.stringify(missing)+', extra '+JSON.stringify(extra));
+   const adjacent=mode==='neighbor',wanted=adjacent?'focus':mode;
+   check(data.marks.map(row=>row[2]).join('')===(adjacent?next:expected),'complete verse only; no prior focus');
+   check(data.marks.every(([ref,role,,kind,color])=>ref===target.ref&&role==='body'&&kind===wanted&&color===red),'body ownership, ink color or emphasis');
+   check(data.numbers.length===3&&data.numbers.every(([,color])=>color!==red),'verse numbers remain independent');
    check(bar===Number(mode==='selected'),'toolbar');
-   const normal=data.local.find(([j])=>j===28)[3],active=data.local.find(([j])=>j===39)[3];
-   check(active!==normal&&data.marks.every(([,k,color])=>k===mode&&color===active),'ink color or emphasis');
+   if(adjacent)return;
+   await shot(name);
    if(mode==='selected'&&bar){
     const copy=tools.locator('button[data-copy]');
     if(touch)await copy.tap();else await copy.click();
@@ -102,11 +114,11 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
    }
    save();
   }
-  for(const i of [39,40,49]){
-   await state(51,'clear-before-'+i,'neighbor');
-   await state(i,'tap-'+i,'focus');
+  for(const target of gestures){
+   await state(neighbor,'clear-before-'+target.name,'neighbor');
+   await state(target,'tap-'+target.name,'focus');
   }
-  for(const i of [39,40,49])await state(i,'hold-'+i,'selected');
+  for(const target of gestures)await state(target,'hold-'+target.name,'selected');
   // Pre-fix identity comes from the original page grouping, before either correction was selectable.
   // Seed local guest storage only; use both historical encodings across the two input profiles.
   const prior=await page.evaluate(touch=>{
@@ -121,7 +133,7 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   await paper.waitFor();
   const bands=await paper.locator('.paper-ink-mark--saved rect').count();
   await shot('restored');
-  await press(39,true);
+  await press({ref:'3:15',match:/^全$/},true);
   const pen=tools.locator('button[data-highlight]');
   const marked=await pen.count()===1&&await pen.getAttribute('aria-pressed')==='true';
   const unchanged=await page.evaluate(entries=>entries.every(([k,v])=>localStorage.getItem(k)===v),prior);
