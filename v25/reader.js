@@ -1007,7 +1007,7 @@
       const pageData=D.pages[page];
       const bookCode=requested?.bookCode||D.books[pageData?.b]?.code;
       if(flow.navigate({code:bookCode,ref:requested?.ref||pageData?.start||'1:1'},entryId)){
-        if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes);
+        if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes,requested.fromMemory==='related');
       }else feedback('没有找到这处经文');
       return;
     }
@@ -1038,7 +1038,7 @@
       if(lane===null&&!pose&&view.w<560&&focus!=='fit')focusPage(page%2?'right':'left',true);
       constrain();restoreBoard(still);preferReadingColumn(lane);transform();save();stage.dataset.lastGesture=destinationKey?'book-switch':'directory';stage.dataset.jumpState='committed';
       searchAnchor=requested?.search?preciseRef:null;
-      if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes);
+      if(requested?.fromMemory||requested?.fromNotes)memory?.offerReturn(readingLocation(),requested.fromNotes,requested.fromMemory==='related');
       const location=readingLocation();
       // Desktop navigation turns the current physical copy; it never
       // steals a matching chapter's seat or allocates a sixth book.
@@ -1079,11 +1079,12 @@
   const onWriteNote=study?.notesEnabled&&((locations,chapters,focus)=>study.open(studyObjects(locations,chapters),focus,'write'));
   const memory=window.V25MemoryWeb?.mount({stage,paper,scripture,
     onWriteEntry:rows=>study?.writeEntry(rows),
+    noteLibrary:()=>study?.mountLibrary(true),
     highlights:platform.native||document.documentElement.hasAttribute('data-highlight-cards')?()=>selection?.verseHighlights:null,
     openSettings:()=>study?.openSettings(),
     openPreview:(locs,options)=>compare.openPreview(locs,options),
     closePreview:reason=>compare.preview.close(reason),
-    read:({page,code,ref})=>jump(page,null,null,{bookCode:code,ref,search:true,fromMemory:true}),
+    read:({page,code,ref},fromMemory=true)=>jump(page,null,null,{bookCode:code,ref,search:true,fromMemory}),
     current:readingLocation});
   compare=window.V25ScriptureWindows=window.V25Compare.mount({stage,scripture,feedback,memory,
     onStudy:openStudy,hasStudy,onWriteNote,onHide:container=>finder?.closeNote(container),

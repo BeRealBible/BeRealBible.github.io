@@ -53,7 +53,7 @@
 }
 .mw :is([data-total],[data-mw-counter]):disabled{opacity:1;cursor:default}
 .mw .mw-nav button[aria-expanded=true],#seeverse-reader .mw-nav button[aria-pressed=true]{color:var(--mc-red);background:#9b683115}
-.mw .mw-nav svg,.mw .mc-caption svg,.mw .mw-menu [data-again] svg{
+.mw .mw-nav svg,.mw .mc-caption svg,.mw .mw-menu [data-again] svg,.mw .mw-related svg{
   display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;
   stroke-linecap:round;stroke-linejoin:round;pointer-events:none
 }
@@ -61,7 +61,7 @@
 #memory-more .mw-ink-status{
   padding:0 9px 6px;color:#89472f;font:13px/1.5 var(--ui,system-ui,sans-serif)
 }
-.mw .mw-menu,.mw .mw-more{
+.mw .mw-menu,.mw .mw-more,.mw .mw-related{
   position:absolute;z-index:8;bottom:calc(var(--rail) + 4px);width:max-content;min-width:132px;
   max-height:calc(100% - var(--rail) - 12px);max-width:calc(100% - 16px);overflow:auto;
   padding:5px;background:#fffaf0;box-shadow:0 6px 20px #51381f26,0 1px 3px #47341a14;
@@ -71,6 +71,22 @@
   display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;
   padding:0 12px;height:39px;font-size:14px;text-align:left;white-space:nowrap
 }
+.mw [data-related] span::after{
+  content:"";display:inline-block;width:4px;height:4px;border:solid currentColor;border-width:0 1px 1px 0;
+  transform:rotate(45deg);vertical-align:3px;margin-left:4px
+}
+.mw .mw-related{
+  box-sizing:border-box;min-width:0;left:50%;transform:translateX(-50%);overscroll-behavior:contain
+}
+.mw .mc-shell .mw-related>button{
+  display:flex;align-items:center;text-align:left;gap:7px;padding:0 8px;width:100%;min-height:44px;
+  font:500 14px/1.35 var(--ui,system-ui,sans-serif);white-space:nowrap
+}
+.mw .mw-related>button+button{border-top:1px solid var(--mc-line);border-radius:0}
+.mw .mw-related svg{width:16px;height:16px;flex:none}
+.mw .mw-related button:disabled{color:var(--read-muted,#756a5d);opacity:.68;cursor:default}
+.mw .mw-related button:enabled [aria-live]{font-weight:600;color:var(--read-accent,var(--mc-red))}
+.mw .mw-related:not([hidden])+.mw-related-away{position:absolute;inset:0;z-index:7;touch-action:none}
 .mw .mw-menu{bottom:auto;width:min(206px,calc(100% - 16px));box-sizing:border-box;grid-template-columns:1fr 1fr}
 .mw .mw-menu:not([hidden]){display:grid}
 .mw .mc-shell .mw-menu>button{justify-content:center;gap:6px;padding:0 4px}

@@ -201,8 +201,8 @@ const data=examples.map(([text,...refs],i)=>{
     await page.evaluate(()=>{V25MemorySync.save([{code:'JHN',ref:'3:16',count:0}]);PaperImmersion.showChrome();});
     await tap('.rh-more');await tap('#memory-more [aria-controls="memory-deck"]');
     await tap('.mc-list [data-expand]');await $('.mw-leaf[data-place="0"] .mc-red text').first().waitFor();
-    if(!await $('#memory-deck [data-write-note]').isVisible())await tap('#memory-deck [data-more]');
-    await tap('#memory-deck [data-write-note]');
+    await tap('#memory-deck .mw-nav [data-related]');
+    await tap('#memory-deck .mw-related [data-write-note]');
     await check('deck-overlay',false);await check('deck-resize',true);
     await back();await back();await back();await $('#memory-deck').waitFor({state:'hidden'});await enter();
     await $('.nl-row[data-note-id="N:1"]').tap();await tap('.nl-page [aria-label="编辑笔记"]');

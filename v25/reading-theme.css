@@ -309,7 +309,7 @@ html[data-reading-theme] :is(body,.stage-wrap,#stage,#reader-rule-loading,.pcz-i
 [data-reading-theme] #memory-deck.mw::backdrop,[data-reading-theme] #memory-deck.mw[data-study-mode]{
   background:var(--read-bg)
 }
-[data-reading-theme] :is(#memory-more,.mw .mw-menu,#memory-deck .mw-more,.mc-card,
+[data-reading-theme] :is(#memory-more,.mw .mw-menu,#memory-deck .mw-more,#memory-deck .mw-related,.mc-card,
  #memory-deck .mw-leaf,#memory-deck .mc-list .mc-item){
   color:var(--read-ink)!important;background:var(--read-field)!important;
   border-color:var(--read-line)!important;box-shadow:var(--rt-shadow)!important

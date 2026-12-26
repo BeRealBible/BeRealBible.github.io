@@ -218,7 +218,7 @@
     return {close,restore,set,get limit(){return limit;},get open(){return !popup.hidden;}};
   }
 
-  function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry}){
+  function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry,noteLibrary}){
     const print=strip(paper),verified=new Set();
     window.V25MemorySync.connect(row=>{
       const id=row.code+'.'+row.ref;
@@ -245,10 +245,17 @@
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
           '<button data-order aria-expanded="false" aria-haspopup="menu" aria-controls="mw-options">'+icon('M5 6h15M5 12h10M5 18h5M17 16l3 3 3-3M20 11v8')+'<span>最新</span></button>',
           '<button data-edit disabled>'+icon('M15 5l4 4M4 20l4.5-1L21 6.5a1.4 1.4 0 0 0 0-2L19.5 3a1.4 1.4 0 0 0-2 0L5 15.5 4 20Z')+'编辑</button>',
-          '<button data-write-note disabled>'+icon('M17 14v6H4V5h8M10 15l1-4 8-8 3 3-8 8z')+'记笔记</button>',
+          '<button data-related disabled aria-expanded="false" aria-haspopup="menu" aria-controls="mw-related">'+
+            icon('M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2')+'<span>相关</span></button>',
           '<button data-copy title="复制经文" disabled>'+icon('M8 6V3h12v13h-3M4 7h12v14H4z')+'复制</button>',
           '<button data-float title="在小窗打开" disabled>'+floatIcon+'小窗</button>',
           '<button data-more aria-haspopup="menu" aria-controls="mw-more" aria-expanded="false">'+icon('M5 12h.2m6.7 0h.2m6.7 0h.2')+'更多</button></nav>',
+        '<div class="mw-related" id="mw-related" hidden role="menu" aria-label="相关">',
+          '<button role="menuitem" data-go-reader>'+icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14')+'去读经</button>',
+          '<button role="menuitem" data-write-note>'+icon('M17 14v6H4V5h8M10 15l1-4 8-8 3 3-8 8z')+'记笔记</button>',
+          '<button role="menuitem" data-related-notes disabled>'+icon('M5 3h14v18H5zM3 8h4M3 13h4M3 18h4M10 8h6M10 12h6M10 16h3')+
+            '<span>看已有笔记<span aria-live="polite"></span></span></button></div>',
+        '<div class="mw-related-away" aria-hidden="true"></div>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
           '<button role="menuitem" data-settings>设置</button>',
           '<button role="menuitem" data-close-deck>返回读经</button></div>',
@@ -268,36 +275,23 @@
     document.body.append(more,dialog,back);
     const $=s=>dialog.querySelector(s),shell=$('.mc-shell'),list=$('.mc-list'),stageCards=$('.mc-study');
     const order=$('[data-order]'),toast=$('.mc-toast'),filters=menu(shell,()=>deal(studying()),nextGroup,showTools);
-    const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]'),copyButton=$('[data-copy]'),writeButton=$('[data-write-note]');
+    const nav=$('.mw-nav'),extra=$('.mw-more'),moreButton=$('[data-more]'),small=$('[data-float]'),copyButton=$('[data-copy]');
+    const related=$('.mw-related'),relatedButton=$('[data-related]'),existing=$('[data-related-notes]');
     const manage=$('.mw-manage'),confirmBox=$('#mw-confirm'),picked=new Set();
     const edit=$('[data-edit]'),discard=$('#mw-discard'),saveRange=$('[data-save-range]');
     const editor=window.V25MemoryRange.mount(dialog,scripture,message=>notice(message,null,2300),savedRange);
     const deckMore=document.documentElement.hasAttribute('data-deck-more');
     const switcher=!!highlights&&!deckMore;
-    writeButton.hidden=!onWriteEntry;
-    // Move the same controls, not copies: the five-slot deck always has
-    // its original Edit and Preview buttons. Ink has direct actions.
-    function placeActions(){
-      if(!deckMore)return;
-      if(marked){
-        for(const button of [writeButton,copyButton])button.removeAttribute('role');
-        small.before(writeButton,copyButton);
-      }else{
-        for(const button of [writeButton,copyButton])button.setAttribute('role','menuitem');
-        extra.prepend(copyButton,writeButton);
-      }
-    }
+    $('[data-write-note]').hidden=!onWriteEntry;
     // Two sources share the list, print rail, toolbar and Back layers. Only
     // the deck is a writable card journal. Highlights expose chapter runs.
     let marked=false;
-    placeActions();
     const unit=()=>marked?' 组':' 张';
     const source=()=>marked?'highlights':'deck';
     function useSource(name){
       listTop=0;
       if(name===source())return;
       marked=name==='highlights';
-      placeActions();
       const title=marked?'高亮管理':'背经卡片',label=marked?'高亮':'背经';
       dialog.toggleAttribute('data-highlights',marked);
       dialog.setAttribute('aria-label',title);
@@ -339,12 +333,12 @@
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
     // A single, page-bound shortcut for both reading surfaces. Never persist
     // a note query or reopen a stale session after moving to another chapter.
-    let resumeNotes=null;
-    const forget=()=>{back.hidden=true;anchor=null;resumeNotes=null;};
-    function offerReturn(loc=current(),resume=null){
+    let resumeNotes=null,directReturn=false;
+    const forget=()=>{back.hidden=true;anchor=null;resumeNotes=null;directReturn=false;};
+    function offerReturn(loc=current(),resume=null,direct=false){
       forget();
       if(!resume&&(session!==scope()||!deck.length))return;
-      resumeNotes=resume;
+      resumeNotes=resume;directReturn=direct;
       back.textContent=resume?'‹ 返回笔记':marked?'‹ 返回高亮':'‹ 返回背经';
       anchor=position(loc);back.hidden=false;
     }
@@ -367,6 +361,7 @@
       tell('已加入背经卡片 · 从「更多」查看');return true;
     }
     function hideExtra(restore=false){
+      hideRelated();
       extra.hidden=true;moreButton.setAttribute('aria-expanded','false');
       if(restore)focus(moreButton);
     }
@@ -379,7 +374,7 @@
       hideTimer=setTimeout(()=>{
         if(!dialog.open)return;
         const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement));
-        if(pressed!==null||focused||filters.open||books.open||!extra.hidden||confirmBox.open||
+        if(pressed!==null||focused||filters.open||books.open||!extra.hidden||!related.hidden||confirmBox.open||
            dialog.querySelector('.compare-slip')||document.querySelector('dialog[open]:not(#memory-deck)')){
           scheduleHide(1000);return;
         }
@@ -468,7 +463,7 @@
       stageCards.hidden=!cards&&!folding;
       $('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
       $('[data-cards]').disabled=true;
-      edit.disabled=small.disabled=writeButton.disabled=copyButton.disabled=!cards;
+      edit.disabled=small.disabled=relatedButton.disabled=copyButton.disabled=!cards;
       counter();window.V25OverlayBack.sync();
     }
     const pinIcon=icon('M8 3h8l-1 6 4 5H5l4-5zM12 14v7');
@@ -483,7 +478,7 @@
         if(item.getAttribute('aria-pressed')!==pressed)item.setAttribute('aria-pressed',pressed);
       }
       $('[data-cards]').disabled=managing()||!deck.length;
-      edit.disabled=small.disabled=writeButton.disabled=copyButton.disabled=managing()||(!studying()&&!selected);
+      edit.disabled=small.disabled=relatedButton.disabled=copyButton.disabled=managing()||(!studying()&&!selected);
     }
     // Select on the first click without waiting. A second tap on the same
     // row opens that specific card, even on touch browsers without dblclick.
@@ -1308,7 +1303,7 @@
     },{passive:false});
     shell.addEventListener('keydown',e=>{
       if(!studying()||managing()||filters.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
-      if(!extra.hidden)return;
+      if(!extra.hidden||!related.hidden)return;
       if(e.key==='Enter'&&stageCards.contains(e.target)&&!e.target.closest('button')){e.preventDefault();showTools();return;}
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
         e.preventDefault();notice();settle(e.key==='ArrowLeft'?-1:1);
@@ -1327,12 +1322,68 @@
     $('[data-close-deck]').onclick=()=>dialog.close();
     $('[data-float]').onclick=preview;
     const currentEntry=()=>dialog.open&&session===scope()&&!managing()&&(active()?.card||selected);
-    writeButton.onclick=()=>{
+    // Resolve once per opening, against the same canonical rows as Copy.
+    // The printed chapter and the list behind it are never note anchors.
+    let relatedVisit=null;
+    function hideRelated(restore=false){
+      if(related.hidden)return;
+      const visit=relatedVisit;relatedVisit=null;
+      related.hidden=true;relatedButton.setAttribute('aria-expanded','false');
+      visit?.stop?.();scheduleHide();
+      if(restore)focus(relatedButton);
+    }
+    window.V25OverlayBack.register(related,{layer:4,dismiss:()=>hideRelated(true)});
+    $('.mw-related-away').onclick=()=>hideRelated(true);
+    relatedButton.onclick=()=>{
+      if(!related.hidden)return hideRelated(true);
       const card=currentEntry();
-      if(!card||motion||drag||!onWriteEntry)return;
-      if(!extra.hidden)hideExtra(true);
-      onWriteEntry(card.rows);
+      if(!card||motion||drag)return;
+      hideExtra();filters.close();books.close();notice();showTools();
+      const visit=relatedVisit={card};
+      const update=({state,count})=>{
+        if(visit!==relatedVisit||currentEntry()?.id!==card.id)return;
+        const ready=state==='ready'&&Number.isInteger(count);
+        const label=ready?count:state==='pending'?'加载中':state==='login'?'未登录':'暂不可用';
+        existing.disabled=!ready||count<1;
+        existing.querySelector('[aria-live]').textContent='（'+label+'）';
+        existing.setAttribute('aria-busy',String(state==='pending'));
+      };
+      related.hidden=false;relatedButton.setAttribute('aria-expanded','true');
+      update({state:'pending'});
+      try{
+        visit.library=noteLibrary?.();
+        if(visit.library)visit.stop=visit.library.watchRelated(card.rows,update);
+        else update({state:'login'});
+      }catch{update({state:'unavailable'});}
+      focus(related.querySelector('button'));
     };
+    related.onkeydown=e=>{
+      const items=[...related.querySelectorAll('button:not(:disabled):not([hidden])')];
+      if(e.key==='Tab'){hideRelated(true);return;}
+      if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+      e.preventDefault();
+      const index=items.indexOf(e.target)+(e.key==='ArrowUp'?-1:1);
+      focus(e.key==='Home'?items[0]:e.key==='End'?items.at(-1):items[(index+items.length)%items.length]);
+    };
+    function relatedAction(button,run){
+      button.onclick=()=>{
+        const visit=relatedVisit,card=currentEntry();
+        hideRelated(true);
+        if(!card||card.id!==visit?.card.id||motion||drag)return;
+        run(card,visit.library);
+      };
+    }
+    relatedAction($('[data-go-reader]'),card=>{
+      const row=card.rows[0];
+      if(!Number.isInteger(row?.page))return notice('没有找到这处经文');
+      savePosition(card);dialog.close();read(row,'related');
+    });
+    relatedAction($('[data-write-note]'),card=>onWriteEntry(card.rows));
+    relatedAction(existing,(card,library)=>{
+      if(!library.openRelated(card.rows,()=>{
+        if(dialog.open&&session===scope()){showTools();focus(relatedButton);}
+      }))notice('关联笔记已更新，请重新查看');
+    });
     const batch=window.V25VerseImport?.mount({scripture,records,save,highlights,scope,refresh:reconcileDeck});
     if(!batch)$('[data-batch-add]').hidden=true;
     $('[data-batch-add]').onclick=()=>{
@@ -1390,13 +1441,17 @@
     }
     shell.addEventListener('pointerdown',dismissPreview,true);
     shell.addEventListener('keydown',e=>{if(e.key!=='Tab')dismissPreview();},true);
+    function savePosition(card){
+      const s=active();
+      listReturn=s?null:{id:card.id,top:list.scrollTop,width:list.clientWidth};
+      resume=s?.height?s.scroll.scrollTop/s.height:null;
+    }
     function preview(){
       if(motion||drag||managing())return;
       const s=active(),card=s?.card||selected;
       if(!card)return;
       notice();
-      listReturn=s?null:{id:card.id,top:list.scrollTop};
-      resume=s?.height?s.scroll.scrollTop/s.height:null;
+      savePosition(card);
       const label=marked?'高亮':'背经';
       openPreview(card.rows,{kind:'memory',label,ariaLabel:label+'经文浮窗',portal:dialog,focus:true,
         onJump:row=>{closePreview('jump');dialog.close();read(row);},
@@ -1426,8 +1481,15 @@
       try{retained=refreshDeck();}catch{deal();return;}
       if(!retained)resume=null;
       if(listReturn){
-        const index=deck.indexOf(lookup(deck)(listReturn.id));
-        at=Math.max(0,index);showList(index>=0);list.scrollTop=listReturn.top;
+        const saved=listReturn,index=deck.indexOf(lookup(deck)(saved.id));
+        at=Math.max(0,index);showList(index>=0);
+        // On Android the immersion observer adds the top inset after
+        // showModal. Setting scrollTop before it runs clips the last 32px.
+        queueMicrotask(()=>{
+          if(!dialog.open||list.hidden||saved!==listReturn||session!==scope())return;
+          list.scrollTop=saved.top;
+          if(index>=0&&saved.width!==list.clientWidth)rowAt(at)?.scrollIntoView({block:'nearest'});
+        });
       }else if(deck.length&&(!marked||retained))openCard(at,true);
       else showList();
     }
@@ -1436,6 +1498,9 @@
       if(resumeNotes){const resume=resumeNotes;forget();resume();return;}
       if(session===scope())enter(false);else forget();
     };
+    // Only an explicit Related → Read visit owns a system-Back step.
+    // A preview jump keeps its original, non-modal shortcut.
+    window.V25OverlayBack.register(back,{layer:-1,active:()=>directReturn&&!back.hidden,dismiss:()=>back.click()});
     more.querySelector('[aria-controls=memory-deck]').onclick=()=>{more.close();if(highlights)useSource('deck');enter(true);};
     let cancelOpen=()=>{};
     if(highlights){
@@ -1535,6 +1600,7 @@
       const top=list.scrollTop,cards=studying();
       let retained;
       try{retained=refreshDeck();}catch{notice(marked?'未能读取高亮':'未能读取背经卡片');return;}
+      if(relatedVisit&&(!retained||relatedVisit.card.id!==(cards?deck[at]:selected)?.id))hideRelated();
       if(cards&&!deck.length){showList();return;}
       if(cards&&!retained){
         if(marked){showList();list.scrollTop=listTop;}else openCard(at);

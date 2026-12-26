@@ -61,9 +61,9 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
       const assertTools=async layout=>{
         const positions=await $(nav+' button:visible').evaluateAll(nodes=>nodes.map(n=>{
           const r=n.getBoundingClientRect();
-          return {name:['cards','list','order','edit','float','more'].find(k=>n.hasAttribute('data-'+k)),x:Math.round(r.left+r.width/2)};
+          return {name:['cards','list','order','edit','related','copy','float','more'].find(k=>n.hasAttribute('data-'+k)),x:Math.round(r.left+r.width/2)};
         }).sort((a,b)=>a.x-b.x));
-        assert.deepEqual(positions.map(p=>p.name),[layout,'order','edit','float','more'],'列表和卡片共用五个固定工具位');
+        assert.deepEqual(positions.map(p=>p.name),[layout,'order','edit','related','copy','float','more'],'列表和卡片共用七个固定工具位');
         assert.equal(await editButton.innerText(),'编辑');
         const centers=positions.map(p=>p.x);
         if(!slots)slots=centers;

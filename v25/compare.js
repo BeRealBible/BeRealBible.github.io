@@ -1049,13 +1049,13 @@
     }
     // Portaling into the active dialog keeps the same preview interactive
     // above its caller, without a second scripture renderer or a new slot.
-    function openCitation(reference,{anchor,portal,leaveLibrary}={}){
+    function openCitation(reference,{anchor,portal,leaveLibrary,readOnly=false}={}){
       if(!reference?.locations?.length||!anchor?.isConnected||portal&&!portal.contains(anchor))return false;
       if(citationAnchor===anchor&&!preview.panel.hidden){preview.close('dismiss',true);return true;}
       const highlightRows=scripture.from(reference.locations.filter(loc=>!loc.whole));
       const keepOpen=sourcePin(anchor);
       const ok=openPreview(reference.locations,{kind:leaveLibrary?'note-citation':'footnote',label:'引用经文',ariaLabel:'引用经文浮窗',
-        focus:true,anchor,portal,keepOpen,highlightRows,
+        focus:true,anchor,portal,keepOpen,highlightRows,readOnly,
         onJump:leaveLibrary&&(row=>{
           preview.close('jump');
           onJump(row,leaveLibrary());

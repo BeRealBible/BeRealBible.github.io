@@ -135,7 +135,7 @@
       tag.toggleAttribute('data-named',tag.value.startsWith('#'));
       tag.title=tag.querySelector('span').textContent;
     }
-    let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false;
+    let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false,related=null;
     let full=false,total=0,offset=0,sequence=[];
     let refreshFrame,toastTimer,failed=false,incomplete=false,listTop=0,returnId=null,login=false;
     // Only a host offering the cross-library menu supplies showFor. Move one
@@ -272,10 +272,10 @@
       // not a real zero, even when this profile previously finished syncing.
       const ids=model?model.ids({requireComplete:true}):[];
       incomplete=ids===null;
-      items=(ids||[]).map(id=>model.get(id)).filter(Boolean);
+      items=related&&!incomplete?window.V25Notes.related(model,related):(ids||[]).map(id=>model.get(id)).filter(Boolean);
       indexTags();
       if(!read.hidden){
-        if(!incomplete&&!editing&&!model.get(current))back();
+        if(!incomplete&&!editing&&(!model.get(current)||related&&!items.some(n=>n.id===current)))back();
         return;
       }
       filter(false);
@@ -364,7 +364,7 @@
         const title=window.V25NoteRefs.label(books[rank.get(ref.code)].name,ref);
         button.firstChild.textContent=title+(!full&&refs.length>1?'  +'+(refs.length-1):'');
         button.setAttribute('aria-label','查看上下文：'+title);
-        button.onclick=()=>openCitation({locations:parser.locations(ref)},{anchor:button,portal:dialog,leaveLibrary});
+        button.onclick=()=>openCitation({locations:parser.locations(ref)},{anchor:button,portal:dialog,readOnly:!!related,leaveLibrary:related?null:leaveLibrary});
         return ref;
       }
       const primary=link(meta.firstChild,first);
@@ -460,7 +460,7 @@
           const own=window.V25Notes.tags(n.text);
           if(selectedTag==='none'?own.length:!own.includes(selectedTag))return false;
         }
-        const hit=matchIndex(n,parts,range);
+        const hit=related&&!parts.length&&range==='all'?relatedPlace(n):matchIndex(n,parts,range);
         if(hit<0||savedOnly&&!favorite(n.id))return false;
         if(hit>0)matchedPlace.set(n.id,hit);
         return true;
@@ -515,6 +515,7 @@
         else message('正在读取笔记…','');
       }else if(filtered)message('没有匹配的笔记','试试减少关键词，或调整筛选条件。','nl-reset');
       else if(onlyStars())message('还没有收藏','打开一篇笔记，点星标即可收藏到本机。','nl-reset');
+      else if(related)message('暂无关联笔记','所选经节目前没有关联的笔记。');
       else message('还没有笔记','读经时长按经文，点「写笔记」。'+(model.local?'当前笔记只保存在本机。':''));
     }
     function reset(){
@@ -591,7 +592,7 @@
     let fromFinder=false,fromPaper=false;
     const tagTrail=[];
     function labelExit(){
-      $('.nl-exit').setAttribute('aria-label',tagTrail.length?'返回上一级':fromPaper?'返回原位置':'返回读经');
+      $('.nl-exit').setAttribute('aria-label',tagTrail.length?'返回上一级':fromPaper||related?'返回原位置':'返回读经');
     }
     // Following a tag is a temporary visit, not a change to the caller's
     // search or walk. The trail stays in memory and dies on account change.
@@ -690,7 +691,7 @@
           editing=screen==='edit';heading.textContent=quick?'记笔记':editing?'编辑笔记':round?'随机漫步':'笔记详情';
           progress();handoff?.changed();
         },
-        preview:(reference,options)=>openCitation(reference,{...options,portal:dialog,leaveLibrary:editing?null:leaveLibrary})});
+        preview:(reference,options)=>openCitation(reference,{...options,portal:dialog,readOnly:!!related,leaveLibrary:editing||related?null:leaveLibrary})});
       placeSwitcher(page);
       restoredTop=null;readingWidth=innerWidth;reflow.observe(page);
       const view=page.querySelector('.study-notes__view');if(view)reflow.observe(view);
@@ -741,10 +742,16 @@
       if(!round||editing||e.isComposing||!['ArrowLeft','ArrowRight'].includes(e.key))return;
       e.preventDefault();peers.go(at+(e.key==='ArrowLeft'?-1:1));
     });
-    function showLibrary(){
+    function showLibrary(selection=null){
       // close events are asynchronous; a fast reopen must not inherit the
       // old detail, tag trail, pending animation or model subscription.
       if(model)clearSession();
+      related=selection;
+      dialog.toggleAttribute('data-related',!!related);
+      const title=related?'已有笔记':'我的笔记';
+      dialog.setAttribute('aria-label',title);$('.nl-index h1').textContent=title;
+      if(switcher)switcher.hidden=!!related;
+      labelExit();
       profile=scope();model=notes();unlisten=model?.listen(schedule);
       setKindFilter('');incomplete=false;
       starred.setAttribute('aria-pressed','false');query.value='';tag.value='';
@@ -771,6 +778,7 @@
       if(refreshFrame)cancelAnimationFrame(refreshFrame);
       refreshFrame=null;setKindFilter('');
       while(tagTrail.length)tagTrail.pop().dispose();
+      related=null;dialog.removeAttribute('data-related');
       fromPaper=fromFinder=false;labelExit();
       unlisten?.();unlisten=null;disposePage();editing=false;model=current=returnId=round=null;
       items=matches=[];terms=[];keys=new WeakMap();lastQuery=query.value='';
@@ -783,7 +791,9 @@
     }
     dialog.addEventListener('close',()=>{
       if(dialog.open)return;
+      const done=profile===scope()&&related?.done;
       clearSession();
+      if(done)done();
       if(!document.querySelector('dialog[open]')&&!document.activeElement?.closest('.compare-slip'))stage.focus({preventScroll:true});
     });
     let accountEpoch=0;
@@ -854,7 +864,81 @@
     }
     // An explicit personal search stays in memory; don't create a library
     // restore point or a second copy of the user's notes for the finder.
-    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>fromFinder||fromPaper||tagTrail[0]?.visit.fromFinder?null:snapshot(),state=>reopen(state),'notes');
+    const handoff=window.V25MemoryFold?.attach(dialog,scope,()=>related||fromFinder||fromPaper||tagTrail[0]?.visit.fromFinder?null:snapshot(),state=>reopen(state),'notes');
+    // Use the same canonical anchor overlap as the editor, not a text search
+    // or the surrounding passages visible on a card. A gap stays a gap.
+    function selectedRows(rows){
+      const objects=[];
+      for(const row of rows){
+        const {code,endCh}=row;
+        let {ch,lo,hi}=row;
+        if(!ch||lo==null){
+          const match=/^(\d+):(\d+)(?:[-–](\d+))?$/.exec(row.ref);
+          if(!match)return null;
+          ch=+match[1];lo=+match[2];hi=+(match[3]||match[2]);
+        }
+        if(!rank.has(code)||!Number.isInteger(ch)||ch<1||!Number.isInteger(lo)||lo<1||
+          hi!=null&&(!Number.isInteger(hi)||hi<1||(!endCh||endCh===ch)&&hi<lo))return null;
+        const spans=parser.segments({code,ch,lo,hi:hi??lo,endCh});
+        if(!spans.length)return null;
+        objects.push(...spans);
+      }
+      return objects.length?{objects}:null;
+    }
+    function relatedPlace(item){
+      // Prefer the matching reference in a note with several linked passages.
+      return (item.anchorObjects||item.refs).findIndex(r=>
+        parser.segments(window.V25NoteRefs.decode(r)).some(a=>related.objects.some(b=>
+          a.code===b.code&&a.ch===b.ch&&(a.lo==null||a.lo<=b.hi&&a.hi>=b.lo))));
+    }
+    function relatedCount(store,selection){
+      if(!store)return {state:'login',count:null};
+      const unavailable={state:'unavailable',count:null};
+      try{
+        if(!selection||store.ids({requireComplete:true})===null||store.local&&!store.ready())return unavailable;
+        const count=window.V25Notes.related(store,selection).length;
+        // An Android delta reader can have a usable cache before its first
+        // successful check. Show local hits, but never turn an unknown into 0.
+        if(!count&&!store.local){
+          if(navigator.onLine===false)return unavailable;
+          const state=store.searchState?.()||(store.ready()?'ready':'pending');
+          if(state!=='ready')return {state,count:null};
+        }
+        return {state:'ready',count};
+      }catch{return unavailable;}
+    }
+    function watchRelated(rows,changed){
+      const selection=selectedRows(rows),store=notes(),owner=scope(),epoch=accountEpoch;
+      let active=true,queued=false;
+      const update=()=>{
+        queued=false;
+        if(!active||epoch!==accountEpoch||owner!==scope())return stop();
+        changed(relatedCount(store,selection));
+      };
+      function request(){
+        if(active&&!queued){queued=true;queueMicrotask(update);}
+      }
+      const off=store?.listen(request);
+      function stop(){
+        if(!active)return;
+        active=false;off?.();
+        window.removeEventListener('online',request);
+        window.removeEventListener('offline',request);
+        window.removeEventListener('paper-note-scope-changed',stop);
+      }
+      window.addEventListener('paper-note-scope-changed',stop);
+      window.addEventListener('online',request);
+      window.addEventListener('offline',request);
+      update();return stop;
+    }
+    function openRelated(rows,done){
+      if(dialog.open)return false;
+      const selection=selectedRows(rows);
+      if(!relatedCount(notes(),selection).count)return false;
+      showLibrary({...selection,done});
+      load();list.scrollTop=0;
+      return true;
+    }
     function findNotes(value,within,changed,countOnly=false){
       const store=notes(),rows=[];
       if(!store)return {rows,login:true};
@@ -895,7 +979,7 @@
       if(current!==state.id)open(state.id);
       return !!detail?.resumeDraft(state);
     }
-    return {...handoff,findNotes,openFound,openTag:openPaperTag,paintSnippet,recoverEditor,writeEntry};
+    return {...handoff,findNotes,openFound,openTag:openPaperTag,paintSnippet,recoverEditor,writeEntry,watchRelated,openRelated};
   }
   window.V25NoteLibrary={mount};
 })();
