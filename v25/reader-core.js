@@ -180,23 +180,17 @@
     }
     for(const c of commands){
       if(!c.physicalInk||c.hideHatch||![c.x,c.y,c.w,c.h].every(Number.isFinite))continue;
-      if(c.role==='other'&&c.y>=0&&c.y<90&&c.h>=5&&c.h<=18&&/[\d\u3400-\u9fff]/u.test(c.text))header.push(c);
+      if(c.role==='header'||c.role==='folio')header.push(c);
       const a=groups[c.printColumn];
       if(!a)continue;
-      if(c.inkExtras)for(const extra of c.inkExtras){
-        if(!extra.hideHatch&&groups[extra.printColumn])include(groups[extra.printColumn],extra);
-      }
-      if(!['body','verse','heading','chapter'].includes(c.role)){
-        if(Number.isInteger(c.inkOwner))include(a,c);
-        continue;
-      }
+      if(!['body','verse','heading','chapter','speaker','superscription','parallel','caller'].includes(c.role))continue;
       include(a,c);
       a.top=Math.min(a.top,c.y);a.bottom=Math.max(a.bottom,c.y+c.h);
       if(c.role==='body')a.words.push(c);
       // Headings and small psalm superscriptions have their own measure.
       // Reserve room for the dropped chapter number but keep this edition's
       // regular text measure even on a short last line or an indented poem.
-      if(c.role!=='heading'&&!c.superscription){
+      if(['body','verse','chapter'].includes(c.role)){
         a.start=Math.min(a.start,c.x+offset);a.end=Math.max(a.end,c.x+c.w+offset);
       }
     }

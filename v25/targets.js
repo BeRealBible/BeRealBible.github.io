@@ -6,29 +6,21 @@
   else {root.V25FootnoteTargets=api;api.install(root);}
 })(typeof window==='undefined'?globalThis:window,function(){
   'use strict';
-  const canonical=s=>String(s).normalize('NFKC').replace(/\s/gu,'').replace(/。/g,'.').replace(/、/g,',').replace(/[—–]/g,'-');
   function targets(page,notes){
-    if(!Array.isArray(page?.[3])||!notes?.length)return [];
-    const words=page[3],rows=[];let row=[];
-    for(const note of notes){
-      const box=words[note.footerIndex];
-      // One unknown anchor can change its neighbour's right boundary: fail closed.
-      if(note.page!==page[0]||!box||box[4]!==note.marker)return [];
-      if(row.length&&box[0]<=row[row.length-1].box[0]){rows.push(row);row=[];}
-      row.push({note,box});
-    }
-    rows.push(row);
+    if(!page?.print||!notes?.length)return [];
     const result=[];
-    // Source OCR token order is column-major and occasionally interleaves
-    // low-set punctuation across rows. Read actual ink boxes left-to-right
-    // within each checked marker's baseline, not a slice of the token array.
-    for(const r of rows)for(let i=0;i<r.length;i++){
-      const {note,box:[x,y,,h]}=r[i],nextX=r[i+1]?.box[0]??page[1];
-      const ink=words.filter(([a,b,w,z])=>a+w/2>=x&&a+w/2<nextX&&b+z/2>=y-6&&b+z/2<=y+h+5).sort((a,b)=>a[0]-b[0]);
-      if(canonical(ink.map(cell=>cell[4]).join(''))!==canonical(note.marker+note.citation))continue;
-      const l=Math.min(...ink.map(w=>w[0])),t=Math.min(...ink.map(w=>w[1]));
-      const right=Math.max(...ink.map(w=>w[0]+w[2])),bottom=Math.max(...ink.map(w=>w[1]+w[3]));
-      result.push({note,l,t,right,bottom,row:r});
+    for(const note of notes){
+      const ink=page.print.words.filter(w=>w.role==='footnote'&&w.noteId===note.id);
+      if(note.page!==page[0]||!ink.length||note.id!==note.page+':'+note.ordinal||
+          ink.map(w=>w.text).join('')!==note.marker+note.citation)return [];
+      const row=ink[0].lineNo;
+      // A wrapped reference requires a second hit area; never link across
+      // intervening text. No wrapped citations in the audited edition.
+      if(!Number.isInteger(row)||ink.some(w=>w.lineNo!==row))return [];
+      const cells=ink.map(w=>w.box);
+      const l=Math.min(...cells.map(w=>w[0])),t=Math.min(...cells.map(w=>w[1]));
+      const right=Math.max(...cells.map(w=>w[0]+w[2])),bottom=Math.max(...cells.map(w=>w[1]+w[3]));
+      result.push({note,l,t,right,bottom,row});
     }
     // The line layout can leave less than one source unit between two
     // citations. Share the gap instead of letting the later button win.
@@ -51,9 +43,10 @@
     for(const {note,y:footerTop} of footers){
       // Only the audited pair can link. A second circled number on the
       // same verse is a separate source, not an alias of the first one.
-      const box=page[3][note.bodyIndex],word=page.line11.words[note.bodyIndex];
-      if(!box||box[4]!==note.marker||word?.text!==note.marker||word.hideHatch||
-         note.page!==page[0]||box[1]+box[3]>=footerTop)continue;
+      const callers=page?.print?.words.filter(w=>w.role==='caller'&&w.noteId===note.id);
+      if(callers?.length!==1||note.id!==note.page+':'+note.ordinal)continue;
+      const box=callers[0].box;
+      if(box[4]!==note.marker||note.page!==page[0]||box[1]+box[3]>=footerTop)continue;
       // Just under a quarter of a body em on each side. This scales with
       // the sheet and leaves adjacent glyph centres and other markers free.
       const [x,y,w,h]=box,pad=9;
@@ -91,7 +84,7 @@
         const fragment=doc.createDocumentFragment();
         const source=win.BIBLE_SOURCE,bookData=source.books[db.pages[page]?.b];
         const sheet=db.get(page),footers=targets(sheet,notes);
-        const parallels=win.V25Parallels.targets(sheet,db.tags(page),bookData,source);
+        const parallels=win.V25Parallels.targets(sheet,sheet?.print?.words,bookData,source);
         for(const {note,citation,body,x,y,width,height} of [...footers,...parallels,...bodyTargets(sheet,footers)]){
           if(note?!hasText(note):!passages.resolve(citation,source).length)continue;
           const el=doc.createElement('button');el.type='button';el.className='v25-footnote-target';

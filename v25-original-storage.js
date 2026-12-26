@@ -2,9 +2,8 @@
    All original keys remain intact. Never reuse a page number as a scripture address. */
 (function(){
  'use strict';
- // Only the original, unversioned position and ink can need prototype
- // pagination. Inspect the same adapter as the migrations, never a guest
- // fallback for a profile. If storage can't be inspected, keep the old path.
+ // Demand-load only historical addresses for a guest. Do not touch any
+ // profile or load text from a different edition for recovery.
  window.makeV25PhysicalStorage=makeV25PhysicalStorage;
  makeV25PhysicalStorage.needsLegacy=function(raw,edition){
   if(!raw)return false;
@@ -14,7 +13,7 @@
    if(raw.getItem('v25-saved-ink-migration-v2'+suffix))return false;
    for(let i=0,n=raw.length;i<n;i++){
     const k=raw.key(i);
-    if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(suffix)&&!/:rules-[123]$/.test(k))return true;
+    if(k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(suffix)&&!/:rules-[12]$/.test(k))return true;
    }
    return false;
   }catch{return true;}
@@ -67,42 +66,65 @@
     const v=JSON.stringify({...old,activeId:items.some(it=>it.id===old.activeId)?old.activeId:null,items});write(k+suffix,v);return v;
    }return null;
   }
+  // Guest migration only. The ledger holds whole, unique historical verse
+  // IDs and page bounds. No text, OCR index or line numbers. Never upgrade
+  // a partial/unknown mark, overwrite a current choice or retire originals.
+  let pendingInk=false;
   function migrateHighlights(){
    if(!raw||get('v25-saved-ink-migration-v2'+suffix))return;
-   const groups=new Map();let count=0;try{count=raw.length}catch{return}
-   const sorted=Array.from({length:count},(_,i)=>raw.key(i)).filter(k=>k?.startsWith('paper-bible-highlights-v1:')&&!k.endsWith(suffix)).sort();
-   for(const key of sorted){
-    const m=/^(paper-bible-highlights-v1:([A-Z0-9]{3}):(\d+):\d+:\d+(?:[-–]\d+)?:\d+:\d+(?:[-–]\d+)?)(~mark~(.+?)|~used)?(:rules-[123])?$/.exec(key);
-    if(!m||m[4]==='~used')continue;
-    const ver=m[6]||'',keyBase=m[1]+ver;let row=groups.get(keyBase);
-    if(!row){row={book:m[2],idx:+m[3],version:ver,base:m[1],ids:new Set()};groups.set(keyBase,row)}
-    if(!m[5]){const ids=parse(get(key));if(Array.isArray(ids))for(const id of ids)row.ids.add(id)}
-    else if(get(key)==='1')row.ids.add(m[5]);
-   }
-   if(!groups.size){if(raw)write('v25-saved-ink-migration-v2'+suffix,'0');return}
-   const source=window.BIBLE_SOURCE,oldRules=window.PaperLayout.paginate(source),idx=window.PaperTextSelection.indexFace;
-   const norm=t=>String(t??'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'');
-   let recovered=0,unmatched=0;const C=new Map();
-   function nativeUnits(p){if(!C.has(p)){const page=d.pages[p],commands=window.PaperPage.commands(page,p,d.books);C.set(p,idx(page,commands.filter(c=>c.role!=='footer-rule')).units)}return C.get(p)}
-   for(const r of groups.values()){
-    const active=[...r.ids].filter(id=>get(r.base+'~mark~'+id+r.version)!=='0');if(!active.length)continue;
-    const old=r.version?oldRules:legacy,p=old?.pages?.[r.idx];if(!p||old.books?.[p.b]?.code!==r.book){unmatched+=active.length;continue}
-    const oldUnits=idx(p,window.V25LegacyPage.commands(p,r.idx,old.books).filter(c=>c.role!=='footer-rule')).units;
-    for(const id of active){const u=oldUnits.find(v=>v.id===id),ref=u&&/^verse:(\d+):(\d+)/.exec(u.group);
-     if(!ref){unmatched++;continue}
-     const b=book(r.book),fp=find(b.code,ref[1]+':'+ref[2]);if(fp===null){unmatched++;continue}
-     const rawVerse=source.books.find(b=>b.code===r.book)?.chapters[+ref[1]-1]?.verses?.find(z=>z[0]===+ref[2])?.[1];
-     const whole=!!rawVerse&&norm(rawVerse)===norm(u.text), text=norm(u.text);let ok=false;
-     for(let pn=Math.max(b.first,fp-1);pn<=Math.min(b.last,fp+2);pn++){
-      const np=d.pages[pn];if(!np||np.b<0)continue;
-      for(const nu of nativeUnits(pn)){if(nu.group!==u.group||(!whole&&!(norm(nu.text)&&text.includes(norm(nu.text)))))continue;
-       const key=['paper-bible-highlights-v1',r.book,pn,np.start||'',np.end||''].join(':');
-       if(get(key+'~mark~'+nu.id+suffix)===null)write(key+'~mark~'+nu.id+suffix,'1');write(key+'~used'+suffix,'1');ok=true;
-      }
-     }if(ok)recovered++;else unmatched++;
+   try{
+    const groups=new Map(),plan=new Set(),paper=window.V25OriginalData;
+    for(let i=0,n=raw.length;i<n;i++){
+     const k=raw.key(i);
+     if(!k?.startsWith('paper-bible-highlights-v1:')||k.endsWith(suffix))continue;
+     const m=/^(paper-bible-highlights-v1:([A-Z0-9]{3}):(\d+):(\d+:\d+(?:[-–]\d+)?):(\d+:\d+(?:[-–]\d+)?))(~mark~(.+?)|~used)?(:rules-[123])?$/.exec(k);
+     if(!m){pendingInk=true;return;}
+     if(m[6]==='~used')continue;
+     const ver=m[8]||'',key=m[1]+ver;
+     if(!groups.has(key))groups.set(key,{m,ver,ids:new Set()});
+     const {ids}=groups.get(key),v=get(k);
+     if(m[7]){
+      if(v==='1')ids.add(m[7]);
+      else if(v!=='0'){pendingInk=true;return;}
+     }else{
+      const ids0=parse(v);
+      if(!Array.isArray(ids0)){pendingInk=true;return;}
+      for(const id of ids0)ids.add(id);
+     }
     }
-   }
-   write('v25-saved-ink-migration-v2'+suffix,JSON.stringify({recovered,unmatched,originalsPreserved:true}));
+    let recovered=0;
+    for(const {m,ver,ids} of groups.values()){
+     for(const id of ids){
+      if(get(m[1]+'~mark~'+id+ver)==='0')continue;
+      const old=ver===''?legacy?.pages?.[+m[3]]:ver===':rules-3'?legacy?.rules3?.[+m[3]]:null;
+      if(!old||legacy.edition!=='legacy-addresses-v1'||legacy.books[old.b]?.code!==m[2]||
+         old.start!==m[4]||old.end!==m[5]||typeof id!=='string'||!id.startsWith('verse:')||
+         !old.marks.includes(id.slice(6))||!window.V25OldMarks||paper?.edition!==d.edition){
+       pendingInk=true;return;
+      }
+      const ref=id.slice(6,id.indexOf('@')),b=book(m[2]);
+      let matched=0;
+      for(let n=b.first;n<=b.last;n++){
+       if(!paper.refs(n).includes(ref))continue;
+       const pg=d.pages[n],target=window.V25OldMarks.id(pg,ref);
+       if(!target||target.endsWith(':paperb2026')||d.books[pg.b]?.code!==m[2]){pendingInk=true;return;}
+       const key=['paper-bible-highlights-v1',m[2],n,pg.start,pg.end].join(':');
+       plan.add(key+'~mark~'+target+suffix);matched++;
+      }
+      if(!matched){pendingInk=true;return;}
+      recovered++;
+     }
+    }
+    // Fail closed on quota errors. Existing writes remain idempotent; no
+    // completion flag until the entire batch has been checked and saved.
+    for(const key of plan){
+     if(get(key)===null&&!write(key,'1')){pendingInk=true;return;}
+     const used=key.split('~mark~')[0]+'~used'+suffix;
+     if(get(used)===null&&!write(used,'1')){pendingInk=true;return;}
+    }
+    pendingInk=!write('v25-saved-ink-migration-v2'+suffix,
+     recovered?JSON.stringify({recovered,unmatched:0,originalsPreserved:true}):'0');
+   }catch{pendingInk=true;}
   }
   function migrateNoteHighlightIds(){
    if(!raw||get('v25-notes:'+d.edition+':'+window.V25OriginalData.sha))return;
@@ -140,7 +162,7 @@
    }
    return entries;
   }
-  return {migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,persistedInk,
+  return {get pendingInk(){return pendingInk;},migrateNoteHighlightIds,getItem:read,setItem,removeItem:k=>write(k+suffix,'null'),migrateHighlights,persistedInk,
    detach:()=>{raw=undefined;},isPending:k=>ram.has(k+suffix)||raw?.isPending?.(k+suffix)===true,
    profileRetains:(k,v)=>!ram.has(k+suffix)&&profileHas(k+suffix,v),
    onPositionWarning:fn=>{warnPosition=fn;},onHistoryWarning:fn=>{warnHistory=fn;}};

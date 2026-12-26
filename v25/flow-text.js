@@ -25,13 +25,15 @@
       if(!next)return null;
       return scripture.index(next.code).chunks.at(direction===1?0:-1).rows[0];
     }
-    function heading(section,row,line){
-      const match=/[（(]([^（）()]*\d[^（）()]*)[）)]$/u.exec(line);
+    function heading(section,row,line,marker,unit){
+      const match=(!marker||marker==='r')&&/[（(]([^（）()]*\d[^（）()]*)[）)]$/u.exec(line);
       const title=el('h3','ft-title',match?line.slice(0,match.index):line);
       title.dataset.sourceRef=row.ref;
+      if(unit)title.dataset.flowUnit=unit;
       if(title.textContent)section.append(title);
       if(!match)return;
       const block=el('div','ft-parallels'),raw=match[1];
+      if(unit)block.dataset.flowUnit=unit;
       // The index spells two whole psalms as e.g. 诗18 without 篇.
       const refs=citationLinks?.scan(/^诗\d+$/.test(raw)?raw+'篇':raw,row)||[];
       // Keep punctuation with the preceding reference. Leave the source
@@ -48,6 +50,10 @@
       }
       run.append(raw.slice(pos));section.append(block);
     }
+    // One navigation anchor and one verse number, even when a publication
+    // heading interrupts a verse. Every continuation is a separate hit area
+    // carrying the same selection key, never an ancestor of the heading.
+    const continuations=new WeakMap();
     function insert(seed,prepend=false){
       const {chunks,book:volume}=book(seed),{chapter:ch,rows:list}=chunks[seed.chunk];
       const first=list[0],section=el('section','ft-chapter'),key=seed.code+'.'+ch;
@@ -59,24 +65,60 @@
       label.setAttribute('aria-label',name+'，整章操作');
       rows.set(label,{...first,chapter:true,id:'chapter:'+key});
       section.append(label);
-      const rubric=volume.chapters[seed.chunk].superscription;
+      const chapter=volume.chapters[seed.chunk],rubric=chapter.superscription;
+      const annotations=new Map();
+      let titleIndex=0;
+      for(const [marker,unit,v,at] of chapter.annotations||[]){
+        if(marker==='x'||marker==='f'||marker==='d')continue;
+        // The parallel arrays are compiled from the same ordered USJ nodes;
+        // never match by wording, nor consult another loaded Bible.
+        const title=chapter.titles[titleIndex++];
+        if(title?.[0]!==v)throw Error('Invalid heading concordance: '+unit);
+        if(!annotations.has(v))annotations.set(v,[]);
+        annotations.get(v).push({marker,unit,at,text:title[1]});
+      }
       let paragraph;
       for(const row of list){
-        for(const title of row.titles)for(const line of title.split(/\r?\n/))if(line)heading(section,row,line);
+        const entries=annotations.get(row.lo);
+        if(entries){
+          for(const e of entries)if(!e.at)heading(section,row,e.text,e.marker,e.unit);
+        }else{
+          for(const title of row.titles)for(const line of title.split(/\r?\n/))if(line)heading(section,row,line);
+        }
         let text=row.text;
-        if(row.lo===1&&rubric&&text.startsWith(rubric)){
-          section.append(el('div','ft-rubric',rubric));text=text.slice(rubric.length);
+        if(row.lo===1&&rubric&&(chapter.firstBody!=null||text.slice(0,rubric.length)===rubric)){
+          section.append(el('div','ft-rubric',rubric));
+          text=chapter.firstBody??text.slice(rubric.length);
         }
-        if(!paragraph||row.paragraph||row.titles.length){
-          paragraph=el('p','ft-paragraph');section.append(paragraph);
+        if(row.paragraph||row.titles.length)paragraph=null;
+        let firstPart;
+        function appendBody(value){
+          if(!value)return;
+          if(!paragraph){paragraph=el('p','ft-paragraph');section.append(paragraph);}
+          const verse=el('span','ft-verse');
+          verse.dataset.flowVerse=verse.dataset.verseId=row.id;
+          verse.dataset.ref=row.display;
+          if(!firstPart){
+            const number=el('button','ft-number');
+            number.setAttribute('aria-label',row.name+' '+row.display+'，经节操作');
+            number.append(el('sup','ft-sup',row.lo===row.hi?row.lo:row.lo+'–'+row.hi));
+            verse.append(number);
+            firstPart=verse;nodes.set(row.id,verse);
+          }else{
+            if(!continuations.has(firstPart))continuations.set(firstPart,[firstPart]);
+            continuations.get(firstPart).push(verse);
+          }
+          verse.append(el('span','ft-text',value));paragraph.append(verse);rows.set(verse,row);
         }
-        const verse=el('span','ft-verse'),number=el('button','ft-number');
-        verse.dataset.flowVerse=verse.dataset.verseId=row.id;
-        verse.dataset.ref=row.display;
-        number.setAttribute('aria-label',row.name+' '+row.display+'，经节操作');
-        number.append(el('sup','ft-sup',row.lo===row.hi?row.lo:row.lo+'–'+row.hi));
-        verse.append(number,el('span','ft-text',text));paragraph.append(verse);
-        nodes.set(row.id,verse);rows.set(verse,row);
+        if(!entries?.some(e=>e.at>0)){appendBody(text);continue;}
+        const glyphs=Array.from(text);
+        let start=0;
+        for(const e of entries)if(e.at){
+          if(!Number.isInteger(e.at)||e.at<start||e.at>glyphs.length)throw Error('Invalid heading offset: '+e.unit);
+          appendBody(glyphs.slice(start,e.at).join(''));start=e.at;
+          heading(section,row,e.text,e.marker,e.unit);paragraph=null;
+        }
+        appendBody(glyphs.slice(start).join(''));
       }
       const chunk={section,first,list};
       if(prepend){blocks.unshift(chunk);content.prepend(section);}
@@ -92,17 +134,22 @@
     // also track a character on its first visible line.
     let mark=null,top=0,width=0,height=0,frame=0,closed=false,notified;
     const rect=node=>node.getBoundingClientRect();
+    function lastPart(row){
+      const head=nodes.get(row.id);
+      return continuations.get(head)?.at(-1)||head;
+    }
     function firstVisible(y){
-      const block=blocks.find(b=>rect(nodes.get(b.list.at(-1).id)).bottom>y)||blocks.at(-1);
+      const block=blocks.find(b=>rect(lastPart(b.list.at(-1))).bottom>y)||blocks.at(-1);
       const list=block.list;
       let low=0,high=list.length-1;
       while(low<high){
         const mid=(low+high)>>1;
-        if(rect(nodes.get(list[mid].id)).bottom<=y)low=mid+1;
+        if(rect(lastPart(list[mid])).bottom<=y)low=mid+1;
         else high=mid;
       }
-      const row=list[low],verse=nodes.get(row.id);
-      return {row,node:row===block.first&&rect(verse).top>=y?block.section:verse};
+      const row=list[low],head=nodes.get(row.id);
+      const verse=continuations.get(head)?.find(node=>rect(node).bottom>y)||head;
+      return {row,node:row===block.first&&verse===head&&rect(head).top>=y?block.section:verse};
     }
     function remember(){
       if(!mark||closed||!scroller.clientHeight||!scroller.clientWidth)return;

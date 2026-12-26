@@ -67,6 +67,7 @@
   }catch{storageWarning('未能读取上次阅读位置，请检查本机存储');}
   storage?.onPositionWarning?.(storageWarning);
   storage?.onHistoryWarning?.(storageWarning);
+  if(storage?.pendingInk)storageWarning('发现早期版次高亮，原记录已保留。请回到原版完成迁移。');
   ({saved,spread,readingSide}=core.initialPosition({saved,first:FIRST_SPREAD,last:MAX_SPREAD,
     delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
@@ -239,8 +240,8 @@
     // A word may straddle columns or even leaves. Search the printed body
     // stream in reading order, then paint only its visible original glyphs.
     function run(n){
-      const raw=db.get(n)?.[3];if(!raw||D.books[D.pages[n]?.b]?.code!==bookCode)return [];
-      return db.tags(n).flatMap((t,i)=>t.role==='body'&&matches(t.ref)?[{n,i,text:raw[i][4]}]:[]);
+      if(D.books[D.pages[n]?.b]?.code!==bookCode||!db.refs(n).some(matches))return [];
+      return db.get(n)?.print.words.flatMap((t,i)=>t.role==='body'&&matches(t.ref)?[{n,i,text:t.text}]:[])||[];
     }
     let all=run(page);
     for(let n=page-1;n>=0;n--){const r=run(n);if(!r.length)break;all=r.concat(all);}

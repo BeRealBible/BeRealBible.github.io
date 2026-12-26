@@ -11,17 +11,16 @@
 
   // Source references, not line numbers: a verse may wrap or cross the gutter
   // between columns. Selection and highlighting stay on this face.
-  function indexFace(page,commands){
+  function indexFace(page,commands,history=globalThis.window?.V25OldMarks){
     const groups=new Map(),lookup=commands.map(()=>[]),units=[];
     let rowKey='',ref=page.start||'1:1';
     function group(key){if(!groups.has(key))groups.set(key,{key,chars:[],marks:[]});return groups.get(key);}
     commands.forEach((c,i)=>{
       const text=String(c.text||'');if(!text||c.role==='blank-mark')return;
-      // A sealed paper word carries its own reviewed verse association.
-      // Unknown / auxiliary printing remains selectable without a false citation.
+      // Physical verse membership comes directly from the publication unit.
       if(c.physicalInk){
         const key=c.ref&&['body','chapter','verse'].includes(c.role)?'verse:'+c.ref:
-          c.role==='heading'&&c.ref?'heading:'+c.ref:'physical-'+c.role+':'+(c.group||i);
+          'physical-'+c.role+':'+(c.unit||c.group||i);
         const g=group(key);
         if(c.ref&&(c.role==='chapter'||c.role==='verse')){g.marks.push(i);return;}
         let offset=0;for(const ch of text){g.chars.push({ch,i,offset});offset+=ch.length;}
@@ -49,7 +48,8 @@
       // Words on English lines are independently selectable, including internal
       // apostrophes and hyphens. Ordinary Chinese scripture is one verse.
       const pattern=/[A-Za-z]+(?:['’\-][A-Za-z]+)*|[^A-Za-z]+/gu;
-      const withWords=/[A-Za-z]/.test(original);
+      const physicalVerse=commands[g.chars[0].i].physicalInk&&g.key.startsWith('verse:');
+      const withWords=!physicalVerse&&/[A-Za-z]/.test(original);
       const slices=withWords?[...original.matchAll(pattern)].map(m=>m[0]):[original];
       let offset=0;
       for(const slice of slices){
@@ -59,7 +59,8 @@
         // The address describes the passage; the fingerprint prevents an
         // annotation migrating to different words if pagination is revised.
         let hash=2166136261;for(const ch of slice)hash=Math.imul(hash^ch.codePointAt(0),16777619);
-        unit.id=g.key+'@'+(offset-count)+':'+(hash>>>0).toString(36);
+        const oldId=physicalVerse?history?.id(page,g.key.slice(6)):null;
+        unit.id=oldId??g.key+'@'+(offset-count)+':'+(hash>>>0).toString(36);
         for(const {ch,i,offset:start} of parts){
           if(!ch.trim())continue;
           const end=start+ch.length,prior=unit.parts.at(-1);
@@ -72,19 +73,6 @@
         }g.marks.length=0;}
       }
     }
-    // Existing IDs, text, order and parts belong to historical annotations.
-    // Expand the view only AFTER indexing, and route taps to the same unit.
-    const expanded=new Set();
-    commands.forEach((c,i)=>{
-      const a=c.inkOwner??c.selectionOwner;
-      if(a==null||!c.physicalInk||c.role!=='other'||c.index!==i)return;
-      const owner=lookup[a]?.[0];
-      if(!owner||owner.word||!verseOf(owner)||commands[a].index!==a||
-          !lookup[a].every(u=>u===owner))return;
-      (owner.inkParts??=owner.parts.slice()).push({i,start:0,end:c.text.length});
-      expanded.add(owner);lookup[i]=Array(c.text.length).fill(owner);
-    });
-    for(const u of expanded)u.inkParts.sort((a,b)=>a.i-b.i||a.start-b.start);
     return {units,lookup};
   }
   // Presentation spaces are not part of the copied Chinese text. Keep actual
@@ -408,32 +396,19 @@
     return out;
   }
   function median(a){return a.slice().sort((x,y)=>x-y)[Math.floor(a.length/2)];}
-  // The sealed OCR tags on some editions lack line metadata. Derive stable
-  // row anchors from all body glyphs on the physical face, not from the
-  // selected glyphs: punctuation and small verse labels are not baselines.
+  // The transient line number comes from the typesetter, not from a
+  // nearest-row search. Even punctuation-only fragments retain their row.
   function physicalRows(commands){
-    const anchors=[[],[]],center=c=>c.y+c.h/2,column=c=>c.x+c.w/2<240?0:1;
-    const body=commands.filter(c=>c.physicalInk&&c.role==='body'&&cjk.test(c.text)&&c.h>0&&c.w>0);
-    if(!body.length)return new Map();
-    const typical=median(body.map(c=>c.h));
-    for(const c of body.slice().sort((a,b)=>center(a)-center(b))){
-      if(c.h<typical*.62)continue;
-      const rows=anchors[column(c)],last=rows.at(-1),y=center(c);
-      if(last&&Math.abs(y-last.center)<=typical*.40){
-        last.center=(last.center*last.n+y)/++last.n;
-      }else rows.push({center:y,n:1});
+    const lines=new Map(),byWord=new Map();
+    for(const c of commands){
+      if(!c.physicalInk||c.role!=='body'||c.row===''||c.row==null)continue;
+      const key=c.printColumn+'/'+c.row;
+      let line=lines.get(key);
+      if(!line)lines.set(key,line={key,height:0});
+      if(c.h>line.height){line.height=c.h;line.center=c.y+c.h/2;}
+      byWord.set(c.index,line);
     }
-    const inferred=new Map();
-    commands.forEach((c,i)=>{
-      if(!c.physicalInk||c.role!=='body')return;
-      const col=column(c),rows=anchors[col],y=center(c);
-      let nearest=-1,distance=Infinity;
-      for(let j=0;j<rows.length;j++){
-        const d=Math.abs(y-rows[j].center);if(d<distance){distance=d;nearest=j;}
-      }
-      if(distance<=typical*.66)inferred.set(i,{key:'ink/'+col+'/'+nearest,center:rows[nearest].center,height:typical});
-    });
-    return inferred;
+    return byWord;
   }
   // Paint one even band from first to last selected ink on each physical
   // row. Gaps inside the verse (punctuation and deity spacing) belong to it.
@@ -508,23 +483,12 @@
       });
       const entry={svg,index,side,nodes,list,mapping:new WeakMap(),bookName:book?.name,key,page,chapters,chapterByInk,...indexFace(page,list)};
       nodes.forEach((el,i)=>entry.mapping.set(el,i));
-      // Independent correction boxes stay outside text[data-role]; physical
-      // indices (including erased slots) must never shift by one.
-      if(list.some(c=>c.inkExtras||c.selectionExtras)){
-        entry.added=new Map();
-        for(const el of svg.querySelectorAll('text[data-verse-ink]')){
-          const i=Number(el.getAttribute('data-verse-ink')),c=list[i];
-          if(c?.index!==i||!(c.inkExtras||c.selectionExtras)||!entry.lookup[i]?.length)continue;
-          if(!entry.added.has(i))entry.added.set(i,[]);
-          entry.added.get(i).push(el);entry.mapping.set(el,i);
-        }
-      }
       cache.set(svg,entry);return entry;
     }
     function hit(x,y,target){
       // Do not snap the column, row or paper margin to its nearest verse.
       // Pointer capture is taken at the stage; use the down target when present.
-      const ink=el=>el?.closest?.('text[data-role]')||el?.closest?.('text[data-verse-ink]');
+      const ink=el=>el?.closest?.('text[data-role]');
       const node=ink(target)||ink(doc.elementFromPoint?.(x,y));
       if(!node)return null;
       const side=papers.findIndex(p=>p.contains(node)),svg=node.ownerSVGElement;
@@ -532,11 +496,8 @@
       const entry=model(side,svg),point=localPoint(svg,x,y);
       if(!entry||!point)return null;
       const i=entry.mapping.get(node);if(i===undefined)return null;
-      if(entry.nodes[i]!==node){
-        const unit=entry.lookup[i][0];
-        return unit&&verseOf(unit)&&!unit.word?{entry,unit,point:{x:point.x,y:point.y}}:null;
-      }
-      if(scripture&&entry.list[i].physicalInk&&entry.list[i].role==='heading')return null;
+      if(entry.nodes[i]!==node)return null;
+      if(scripture&&entry.list[i].physicalInk&&!['body','verse','chapter'].includes(entry.list[i].role))return null;
       let n;
       try{
         let probe=point;
@@ -581,7 +542,7 @@
       const geometry=mode==='selected'?doc.createElementNS(SVG,'g'):g;
       if(geometry!==g){geometry.setAttribute('data-selection-geometry','');g.appendChild(geometry);}
       if(verse&&entry.rows===undefined)entry.rows=physicalRows(entry.list);
-      for(const {i,start,end} of unit.inkParts||unit.parts){
+      for(const {i,start,end} of unit.parts){
         const node=entry.nodes[i],c=entry.list[i],line=[c.column,c.row,c.y].join('/');
         if(body&&(c.role==='chapter'||c.role==='verse'))continue; // labels are not verse text
         const fallback=entry.rows?.get(i);
@@ -592,12 +553,6 @@
         let rects=[];
         try{
           if(c.physicalInk&&entire){
-            // Aliases can start on the next line (Gen 44:22). Extend
-            // emphasis, never the old band's bounds or toolbar geometry.
-            if(body&&(c.inkOwner??c.selectionOwner)!=null)continue;
-            if(body&&mode!=='saved'&&(c.inkExtras||c.selectionExtras))for(const el of entry.added?.get(i)||[]){
-              el.setAttribute(EMPHASIS,mode);inkNodes[mode].add(el);
-            }
             // Use measured ink, not the much larger em-square.
             boxes.push({x:c.x,y:c.y,width:c.w,height:c.h,line,row,rowCenter,rowHeight});continue;
           }
@@ -785,12 +740,16 @@
       let byVerse=printedUnits.get(index);
       if(!byVerse){
         byVerse=new Map();
-        const list=commands(face.page,index,print.books).filter(c=>c.role!=='footer-rule');
-        for(const u of indexFace(face.page,list).units){
-          if(!verseOf(u))continue;
-          for(const row of scripture.resolve(location(index,u))){
+        // The light address table is independent of the current print pack.
+        // Only an exact page + verse identity can reopen a historic mark.
+        const history=win.V25OldMarks;
+        if(!history||!print.refs)throw Error('缺少纸本高亮索引，请保留原记录');
+        for(const ref of print.refs(index)){
+          const mark=history.id(face.page,ref);
+          if(!mark)throw Error('纸本高亮索引缺项');
+          for(const row of scripture.resolve({code,ref})){
             if(!byVerse.has(row.id))byVerse.set(row.id,[]);
-            byVerse.get(row.id).push({key:face.key,id:u.id});
+            byVerse.get(row.id).push({key:face.key,id:mark});
           }
         }
         if(printedUnits.size>=24)printedUnits.delete(printedUnits.keys().next().value);
@@ -811,33 +770,6 @@
       }
       return hits.length?hits:[fallbackTarget(row)];
     }
-    // Ordinary text is available without the page images. Probe only a page
-    // with existing marks or an explicit pen action. targetsFor also reads
-    // the first blank neighbour beyond each end of a split verse.
-    const delivery=win.V25PaperDelivery,loadingInk=new Map();
-    function inkPages(rows){
-      const ids=new Set();
-      for(const row of rows)if(Number.isInteger(row.page)){
-        const group=delivery.pagesFor(row.page&~1);
-        group.forEach(n=>ids.add(n));ids.add(Math.min(...group)-1);ids.add(Math.max(...group)+1);
-      }
-      return [...ids];
-    }
-    function inkReady(row){
-      if(!delivery||!flow)return true;
-      const pages=inkPages([row]);
-      if(delivery.ready(pages))return true;
-      const key=pages.join(','),view=flow;
-      if(loadingInk.get(key)!==view){
-        loadingInk.set(key,view);
-        const done=()=>{if(loadingInk.get(key)===view)loadingInk.delete(key);};
-        delivery.ensure(pages).then(()=>{
-          done();if(flow!==view)return;
-          onMarksChange?.();if(active)syncPen();
-        },done); // An explicit pen action retries and reports load failures.
-      }
-      return false;
-    }
     function verseMarksReader(){
       const memo=new Map();
       const marks=key=>{if(!memo.has(key))memo.set(key,pageMarks(key));return memo.get(key);};
@@ -849,7 +781,7 @@
         const possible=Number.isInteger(row.page)&&[-1,0,1].some(offset=>{
           const p=printedPage(row.page+offset,row.code);return p&&marks(p.key).possible;
         });
-        return possible&&inkReady(row)&&targetsFor(row).every(({key,id})=>marks(key).has(id));
+        return possible&&targetsFor(row).every(({key,id})=>marks(key).has(id));
       };
     }
     function writeMarks(entries,value,receipt){
@@ -907,24 +839,10 @@
       }
       return pages;
     }
-    function physicalPages(index){
-      const ids=new Set();
-      for(const key of index.keys()){
-        const match=/^paper-bible-highlights-v1:([A-Z0-9]{3}):(\d+):/.exec(key);
-        if(match&&printedPage(+match[2],match[1])?.key===key)ids.add(+match[2]);
-      }
-      return [...ids];
-    }
-    // Called only on explicit entry to the highlights desk. Paper packs are
-    // shared with the reader. Loading doesn't create any temporary marks.
-    async function prepareHighlights(){
-      const delivery=win.V25PaperDelivery;
-      if(delivery)await delivery.ensure(physicalPages(inkIndex()));
-    }
+    // The card list needs only the text and the address index, never a paper pack.
+    async function prepareHighlights(){inkIndex();}
     function savedFragments(wanted){
       const pages=inkIndex(),fragments=[];
-      if(win.V25PaperDelivery&&!win.V25PaperDelivery.ready(physicalPages(pages)))
-        throw Error('高亮已更新，请重新读取。');
       for(const [key,ids] of pages){
         const fallback=/^paper-bible-highlights-v1:library:([A-Z0-9]{3})\.(\d{1,3}:\d{1,3})$/.exec(key);
         if(fallback){
@@ -1004,14 +922,10 @@
       for(const face of active.faces.values())for(const unit of face.selected.values()){
         add(face.key,unit.id);
         if(!db)continue;
-        // Keep existing print annotation IDs, including both fragments of a
-        // single logical verse. They are not the source of its copied text.
-        const book=db.books[face.page.b],ref=verseKey(face.index,unit);
-        for(const step of [-1,1])for(let n=face.index+step;db.pages[n]?.b===face.page.b;n+=step){
-          if(!db.tags(n).some(t=>t.role==='body'&&t.ref===unit.group.slice(6)))break;
-          const p=db.pages[n],key=recordKey(p,n,book),list=commands(p,n,db.books).filter(c=>c.role!=='footer-rule');
-          for(const u of indexFace(p,list).units)if(verseKey(n,u)===ref)add(key,u.id);
-        }
+        // Resolve the same stable user keys as ordinary mode, including
+        // continuations across the centre fold and across two spreads.
+        for(const row of scripture.resolve(location(face.index,unit)))
+          for(const t of targetsFor(row))add(t.key,t.id);
       }
       return [...result.values()];
     }
@@ -1021,21 +935,13 @@
       if(flow)return !!selectedInk().length&&selectedInk().every(verseMarksReader());
       return !active.chapters.size&&(active.highlights??=highlightEntries()).every(({key,id})=>pageMarks(key).has(id));
     }
-    let penJob=0;
     async function highlight(){
       if(!active?.count||active.chapters.size&&!flow)return;
       const receipt={},remove=flow?bar.querySelector('[data-highlight]').getAttribute('aria-pressed')==='true':allSaved();
       let durable;
       if(flow){
-        const rows=selectedInk(),ids=delivery&&inkPages(rows);
+        const rows=selectedInk();
         if(!rows.length)return;
-        if(delivery&&!delivery.ready(ids)){
-          const ticket=++penJob,version=serial;
-          const live=()=>ticket===penJob&&version===serial&&!!active;
-          try{await delivery.ensure(ids);}
-          catch{if(live())storageWarning('书页未能载入，请再试一次');return;}
-          if(!live())return;
-        }
         durable=verseHighlights.toggle(rows,remove,receipt).durable;
         reset();
       }else{
