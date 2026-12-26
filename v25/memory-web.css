@@ -309,6 +309,48 @@ html:not([data-reading-theme]) .mw:not([data-study-mode]) .mw-flight-desk{
   .mw .mc-top{padding-block:5px;min-height:48px}
   .mw .mw-menu button{max-height:34px;min-height:31px}
 }
+/* The font controls share the toolbar lifetime. Reserve their footprint
+   once, even when asleep; toggling the bar never moves the current line. */
+#memory-deck.mw:not([data-highlights]){
+  --mw-font-rail:50px;
+  --mw-tools-height:calc(var(--rail) + var(--mw-font-rail))
+}
+#memory-deck.mw:not([data-highlights]) .mc-study{
+  bottom:max(var(--mw-tools-height),calc(var(--edge) + var(--safe-bottom) + var(--clearance)))
+}
+#memory-deck.mw:not([data-highlights]) .mc-list{
+  padding-bottom:calc(14px + var(--mw-tools-height));scroll-padding-bottom:var(--mw-tools-height)
+}
+#memory-deck.mw:not([data-highlights]) .mc-mini{
+  font-size:var(--mw-list-size,16px);line-height:max(26px,1.68em);text-size-adjust:100%;-webkit-text-size-adjust:100%
+}
+.mw .mw-font{
+  position:absolute;left:50%;bottom:calc(var(--rail) + 4px);z-index:5;box-sizing:border-box;
+  display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:42px;
+  background:var(--read-bar,#f9f2e4);color:var(--read-ink,#533d2e);border:1px solid var(--mc-line);
+  border-radius:22px;box-shadow:0 2px 6px #46321b10;
+  font:13px/1 var(--ui,system-ui,sans-serif);font-variant-numeric:tabular-nums;
+  opacity:0;visibility:hidden;transform:translate(-50%,8px);
+  transition:opacity .16s,transform .19s ease,visibility 0s .19s
+}
+.mw[data-tools]:not([data-managing]) .mc-shell:not([data-choosing]) .mw-font{
+  opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s
+}
+.mw .mw-font[hidden],.mw .mc-shell:has(.mw-nav [aria-expanded=true]) .mw-font{display:none}
+.mw .mw-font [role=status]{min-width:25px;text-align:center;color:var(--read-muted,#79644e)}
+.mw .mc-shell .mw-font button{
+  display:flex;align-items:center;justify-content:center;min-width:46px;height:40px;padding:0;
+  color:inherit;font:500 16px/1 var(--ui,system-ui,sans-serif);touch-action:manipulation;border-radius:20px
+}
+.mw .mc-shell .mw-font [data-memory-font=smaller]{font-size:13px}
+.mw .mw-font button span{font:500 15px/1 var(--ui,system-ui,sans-serif)}
+.mw .mw-font button:active{background:var(--read-tint,#9b683115)}
+.mw .mw-font button:disabled{opacity:.36}
+@media(max-height:490px){
+  #memory-deck.mw:not([data-highlights]){--mw-font-rail:42px}
+  .mw .mw-font{bottom:calc(var(--rail) + 2px);min-height:38px}
+  .mw .mc-shell .mw-font button{height:36px}
+}
 /* The reader's global .01ms transition duration can leave a menu at its
    previous anchor until the first frame. Disable interpolation altogether. */
 @media(prefers-reduced-motion:reduce){.mw .mc-shell,.mw .mc-shell *{transition-property:none!important}}

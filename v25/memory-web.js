@@ -67,7 +67,102 @@
       }
       return result;
     }
-    return async (card,ink=false)=>{
+    // Keep the highlight reader's previous typesetting separate. Memory
+    // uses the widths of its own scroll surface, not printed rows, columns
+    // or a fixed number of characters. The same text nodes still carry the
+    // edit targets and can fly from a live list into the card.
+    const flows=new Map();
+    function flow(card,width,size){
+      const id=[card.code,card.ch,width,size].join(':');
+      if(!flows.has(id)){
+        const index=scripture.index(card.code),chunk=index?.chunks.find(c=>c.chapter===card.ch);
+        if(!chunk)throw Error('未找到经文上下文');
+        const meta=index.book.chapters.find(c=>+c.chapter===card.ch);
+        const lines=[],step=size*1.58;
+        let y=0,line=null,position=0;
+        const advance=(text,em)=>/^[0-9-]+$/.test(text)?text.length*.57*em:em*1.015;
+        function next(indent=0){
+          line={top:y,at:position,x:indent,runs:[]};
+          lines.push(line);y+=step;
+        }
+        function append(text,row,label,indent,hanging){
+          const heading=!row,em=heading?size*.88:size;
+          const ref=row?row.ref+(row.hi>row.lo?'-'+row.hi:''):'';
+          // Break at a CJK character or a short digit group. Keep opening
+          // quotes with what follows, closing marks with what precedes them
+          // and the verse number with the first word, even at 36px.
+          const words=text.match(/[（“‘《【]*(?:[0-9]{1,2}|.)[，、。？！；：）”’》】]*/gsu)||[];
+          for(const word of words){
+            const letters=word.match(/[0-9]{1,2}|./gsu);
+            const lead=label?size*(.42*label.length+.16):0;
+            const extent=letters.reduce((n,s)=>n+advance(s,em),lead);
+            let gap=label&&line?size*.2:0;
+            if(line&&line.x+gap+extent>width){line=null;gap=0;indent=hanging;}
+            if(!line)next(Math.min(indent,Math.max(0,width-extent)));
+            // Extremely narrow windows may not even fit one indivisible
+            // cluster. Fit that cluster alone; never scale a whole chapter.
+            const scale=Math.min(1,width/extent);
+            let run=line.runs.at(-1);
+            if(!run||run.row!==row){run={row,ink:''};line.runs.push(run);}
+            line.x+=gap;
+            if(label){
+              run.ink+=glyph(label,line.x,size*.66*scale,'verse',ref);
+              line.x+=lead*scale;label='';
+            }
+            for(const s of letters){
+              run.ink+=glyph(s,line.x,em*scale,heading?'heading':'body',ref);
+              line.x+=advance(s,em)*scale;
+            }
+            position++;
+          }
+        }
+        for(const row of chunk.rows){
+          const chars=Array.from(scripture.quote([row],{bodyOnly:true})),titles=scripture.headings(row);
+          const paragraphs=new Map(),stanzas=new Set();
+          for(const p of meta.paragraphBreaks||[])if(p.verse===row.lo)paragraphs.set(p.offset,p.marker);
+          for(const p of meta.stanzaBreaks||[])if(p.verse===row.lo)stanzas.add(p.offset);
+          const poetry=(meta.poetryRuns||[]).filter(p=>p[0]===row.lo);
+          const cuts=new Set([0,chars.length,...paragraphs.keys(),...stanzas]);
+          for(const [,at,n] of poetry){cuts.add(at);cuts.add(at+n);}
+          for(const h of titles)cuts.add(h.at||0);
+          const offsets=[...cuts].sort((a,b)=>a-b);
+          for(const [i,at] of offsets.entries()){
+            if(at<0||at>chars.length)throw Error('Invalid text boundary: '+row.id);
+            for(const h of titles)if((h.at||0)===at){
+              line=null;
+              if(lines.length)y+=size*.45;
+              append(h.text,null,'',0,0);line=null;y+=size*.18;
+            }
+            if(at===chars.length)break;
+            const run=poetry.find(([,start,n])=>at>=start&&at<start+n);
+            const level=Number(/^q(\d+)$/.exec(run?.[3])?.[1]||0);
+            const indent=Math.min(width*.25,size*(run?Math.max(0,level-1)*.9:1.2));
+            if(stanzas.has(at))y+=size*.45;
+            if(stanzas.has(at)||paragraphs.has(at)||!at&&row.paragraph||run&&run[1]===at)line=null;
+            append(chars.slice(at,offsets[i+1]).join(''),row,at?'':row.lo===row.hi?String(row.lo):row.lo+'–'+row.hi,
+              indent,run?Math.min(width*.28,indent+size*1.25):0);
+          }
+        }
+        flows.set(id,{lines,height:y,step});
+        if(flows.size>5)flows.delete(flows.keys().next().value);
+      }
+      const {lines,height,step}=flows.get(id),selected=new Set(card.rows.map(r=>r.id));
+      let start=Infinity,end=0;
+      const svg=lines.map(({top,x,runs},i)=>{
+        const offset=runs[0].row?0:(width-x)/2;
+        const text=runs.map(({row,ink})=>{
+          if(!row||!selected.has(row.id))return ink;
+          start=Math.min(start,top);end=top+step;
+          return '<g class="mc-red">'+ink+'</g>';
+        }).join('');
+        return '<g data-line="'+i+'" transform="translate('+offset+' '+(top+size*1.14-4)+')">'+text+'</g>';
+      }).join('');
+      if(!Number.isFinite(start))throw Error('未找到经文');
+      return {width,size,height,lines,top:start/height,bottom:end/height,
+        svg:'<svg aria-hidden="true" fill="#29251f" viewBox="0 0 '+width+' '+height+'">'+svg+'</svg>'};
+    }
+    return (card,ink=false,width,size)=>{
+      if(!ink)return flow(card,width,size);
       const key=card.code+':'+card.ch;
       if(!cache.has(key)){
         cache.set(key,fragments(card));
@@ -201,7 +296,8 @@
     return {close,restore,set,get limit(){return limit;},get open(){return !popup.hidden;}};
   }
 
-  function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry,noteLibrary}){
+  function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry,noteLibrary,
+      addedMessage='已加入背经卡片 · 从「更多」查看'}){
     const print=strip(scripture),verified=new Set();
     window.V25MemorySync.connect(row=>{
       const id=row.code+'.'+row.ref;
@@ -223,6 +319,11 @@
         '</div>',
         '<div class="mc-study" aria-label="背经卡片" role="group" hidden></div>',
         '<button data-mw-counter aria-live="polite" title="选择顺序和数量" hidden></button>',
+        '<div class="mw-font" role="group" aria-label="背经字号" hidden>',
+          '<button type="button" data-memory-font="smaller" aria-label="减小字号" title="减小字号">A<span>−</span></button>',
+          '<span role="status" aria-live="polite" aria-atomic="true"></span>',
+          '<button type="button" data-memory-font="larger" aria-label="增大字号" title="增大字号">A<span>+</span></button>',
+        '</div>',
         '<nav class="mw-nav" aria-label="背经工具栏">',
           '<button data-cards>'+cardsIcon+'卡片</button>',
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
@@ -313,6 +414,46 @@
     },true);
     const studying=()=>dialog.open&&!stageCards.hidden&&!stageCards.inert;
     const managing=()=>!manage.hidden;
+    const textSize=$('.mw-font'),smaller=$('[data-memory-font=smaller]'),larger=$('[data-memory-font=larger]');
+    const sizeKey=()=> 'paper:v25:memory-font:1:'+scope();
+    const sizes={list:16,card:18};
+    function restoreSize(){
+      let data;
+      try{data=JSON.parse(localStorage.getItem(sizeKey()));}catch{}
+      const valid=n=>Number.isInteger(n)&&n>=12&&n<=36&&!(n%2);
+      sizes.list=valid(data?.list)?data.list:16;
+      sizes.card=valid(data?.card)?data.card:18;
+    }
+    function updateSize(cards){
+      textSize.hidden=marked||!deck.length;
+      if(marked)return;
+      dialog.style.setProperty('--mw-list-size',sizes.list+'px');
+      const size=cards?sizes.card:sizes.list;
+      smaller.disabled=size===12;larger.disabled=size===36;
+      textSize.setAttribute('aria-label',(cards?'卡片':'列表')+'字号');
+      textSize.querySelector('[role=status]').textContent=String(size);
+    }
+    function resizeText(delta){
+      if(!dialog.open||session!==scope()||marked||managing()||motion||drag||!deck.length)return;
+      finishFlight();showTools();
+      const cards=studying(),key=cards?'card':'list';
+      const size=clamp(sizes[key]+delta,12,36);
+      if(sizes[key]===size)return;
+      const top=list.getBoundingClientRect().top;
+      const item=!cards&&Array.from(list.children).find(row=>row.getBoundingClientRect().bottom>top);
+      const before=item?.getBoundingClientRect?.();
+      sizes[key]=size;updateSize(cards);
+      if(cards){
+        for(const sheet of slides)if(sheet.height)align(sheet);
+      }else if(before){
+        const now=item.getBoundingClientRect();
+        list.scrollTop+=now.top-top-(before.top-top)*now.height/before.height;
+      }
+      try{localStorage.setItem(sizeKey(),JSON.stringify(sizes));}
+      catch{notice('字号已调整，本机未能保存');}
+      handoff?.changed();
+    }
+    smaller.onclick=()=>resizeText(-2);larger.onclick=()=>resizeText(2);
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
     // A single, page-bound shortcut for both reading surfaces. Never persist
     // a note query or reopen a stale session after moving to another chapter.
@@ -341,7 +482,7 @@
         // same projection as a sync; a closed deck rechecks on quick return.
         if(dialog.open&&!marked)reconcileDeck();
       }catch{tell('未能保存背经卡片，请检查本机存储');return false;}
-      tell('已加入背经卡片 · 从「更多」查看');return true;
+      tell(addedMessage);return true;
     }
     function hideExtra(restore=false){
       hideRelated();
@@ -356,7 +497,7 @@
       if(!dialog.open||!dialog.hasAttribute('data-tools')||studying()&&managing())return;
       hideTimer=setTimeout(()=>{
         if(!dialog.open)return;
-        const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement));
+        const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement)||textSize.contains(document.activeElement));
         if(pressed!==null||focused||filters.open||books.open||!extra.hidden||!related.hidden||confirmBox.open||
            dialog.querySelector('.compare-slip')||document.querySelector('dialog[open]:not(#memory-deck)')){
           scheduleHide(1000);return;
@@ -426,8 +567,18 @@
       $('[data-mw-counter]').textContent=limited?prefix+progress:progress;
     }
     let listed=null,parked=null;
+    // Re-entering from More starts a fresh round, not a fresh preference.
+    // Keep highlights separate. Empty filters must not erase the last mode.
+    const modeKey=()=> 'paper:v25:layout:1:'+source()+':'+scope();
+    function preferCards(){
+      try{return localStorage.getItem(modeKey())==='card';}catch{return false;}
+    }
     function mode(cards,keepList=false,folding=false){
+      if(deck.length&&dialog.open&&session===scope()&&cards!==preferCards()){
+        try{localStorage.setItem(modeKey(),cards?'card':'list');}catch{}
+      }
       books.close();filters.close();notice();cancelHold();leaveManage();
+      updateSize(cards);
       // Keep the real scrollers attached through the return trip. Moving
       // them into a duplicate rail would lay out three chapters all over again.
       if(folding){slides=[];stageCards.inert=true;}
@@ -517,7 +668,7 @@
         if(card.pinned){
           item.setAttribute('data-pinned','');label.insertAdjacentHTML('beforeend',pinIcon);
         }
-        const verse=card.rows.map(r=>r.text).join('');
+        const verse=marked?card.rows.map(r=>r.text).join(''):scripture.quote(card.rows,{bodyOnly:true});
         item.querySelector('.mc-mini').textContent=verse;
         item.setAttribute('aria-label',card.label+'，'+(card.pinned?'已置顶，':'')+verse);
         item.onclick=e=>choose(index,e);
@@ -1054,8 +1205,46 @@
       });
       shade(s);
     }
+    function textWidth(scroll){
+      const style=getComputedStyle(scroll);
+      return Math.max(1,scroll.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight));
+    }
+    function rememberText(s){
+      // During a fold the browser briefly fits the OLD SVG into its new
+      // width, clamping scrollTop before ResizeObserver runs. That is not a
+      // user scroll. Only capture a reading anchor on a settled layout.
+      const {scroll,view}=s;
+      if(!view?.lines||!s.height||scroll.clientWidth!==s.layoutWidth||
+         scroll.clientHeight!==s.layoutHeight||scroll.firstElementChild.clientHeight!==s.height)return;
+      const top=scroll.scrollTop;
+      if(s.lastTop===top)return;
+      s.lastTop=top;
+      s.centered=Math.abs(top-s.target)<2;
+      s.saved=s.centered?null:top/s.height;
+      if(s.centered){s.anchor=null;return;}
+      const y=top*view.height/s.height;
+      const row=view.lines.findLast(l=>l.top<=y)||view.lines[0];
+      s.anchor={at:row.at,offset:(y-row.top)/view.size};
+    }
+    function reflow(s){
+      const width=textWidth(s.scroll),old=s.view;
+      if(old.size===sizes.card&&Math.abs(old.width-width)<.1)return;
+      const draft=s===active()&&managing()&&editor.refs;
+      if(draft){editor.stop();s.draft=draft;}
+      const view=print(s.card,false,width,sizes.card);
+      // Keep a manually scrolled passage in view by its text cluster, not
+      // the old row number. An untouched card re-centres the whole target.
+      if(s.height&&s.anchor){
+        const next=view.lines.findLast(l=>l.at<=s.anchor.at)||view.lines[0];
+        s.saved=(next.top+s.anchor.offset*view.size)/view.height;
+      }
+      s.view=view;s.scroll.innerHTML=view.svg;
+      return draft;
+    }
     function align(s){
       if(!s.view||!s.node.isConnected)return;
+      if(!marked)rememberText(s);
+      const restart=!marked&&reflow(s);
       const {scroll,view}=s,height=scroll.firstElementChild.clientHeight;
       if(!height||!scroll.clientHeight)return;
       s.pad=parseFloat(getComputedStyle(scroll).paddingTop);
@@ -1064,6 +1253,13 @@
         view.top*height:s.pad+center-scroll.clientHeight/2;
       scroll.scrollTop=s.saved==null?Math.max(0,target):s.saved*height;
       s.height=height;s.initial=scroll.scrollTop;
+      if(!marked){
+        s.target=clamp(target,0,scroll.scrollHeight-scroll.clientHeight);
+        s.layoutWidth=scroll.clientWidth;s.layoutHeight=scroll.clientHeight;
+        s.lastTop=s.initial;
+        if(!s.anchor||s.saved==null){s.lastTop=null;rememberText(s);}
+      }
+      if(restart)editor.start(s);
       inkBands(s);
     }
     function place(s,n){
@@ -1106,11 +1302,11 @@
       if(!marked)foot.setAttribute('aria-label',card.label+'，在这里上滑标记背会，或按 Shift 加向上键');
       const s={card,node,scroll,foot,shrinkButton,place:n,saved:!prepare&&n===0?resume:null};
       s.inkChanged=()=>{inkBands(s);handoff?.changed();};
-      scroll.addEventListener('scroll',()=>shade(s),{passive:true});
+      scroll.addEventListener('scroll',()=>{rememberText(s);shade(s);},{passive:true});
       place(s,prepare?'parked':n);stageCards.append(node);if(!prepare)slides.push(s);
       async function fill(){
         try{
-          const view=await print(card,marked);
+          const view=await print(card,marked,marked?undefined:textWidth(scroll),sizes.card);
           // A pending page pack may finish in the middle of the *next*
           // gesture. Do not parse and measure a hidden SVG on its input frame.
           // Never hold up the actual incoming neighbour on a cold turn.
@@ -1126,7 +1322,7 @@
           if(!marked&&managing()&&s===active())editor.start(s);
         }catch{
           if(!node.isConnected)return;
-          const retry=document.createElement('button');retry.textContent='原纸载入失败，点此重试';retry.onclick=fill;
+          const retry=document.createElement('button');retry.textContent=marked?'原纸载入失败，点此重试':'经文载入失败，点此重试';retry.onclick=fill;
           s.retry=retry;retry.tabIndex=s.place===0?0:-1;scroll.replaceChildren(retry);
         }
       }
@@ -1178,7 +1374,7 @@
       if(width!==step)motion.finish?.();
       step=width;
       for(const s of slides){
-        if(s.height&&Math.abs(s.scroll.scrollTop-s.initial)>2)s.saved=s.scroll.scrollTop/s.height;
+        if(marked&&s.height&&Math.abs(s.scroll.scrollTop-s.initial)>2)s.saved=s.scroll.scrollTop/s.height;
         align(s);
       }
       if(!motion&&!drag)paint();
@@ -1545,9 +1741,10 @@
     function enter(fresh){
       if(!marked)window.V25MemorySync.sync().catch(()=>{});
       forget();window.PaperImmersion?.hideChrome();
+      if(!marked)restoreSize();
       if(fresh){session=scope();filters.restore();bookScope=books.set('all');listReturn=null;}
       if(!dialog.open)dialog.showModal();
-      if(fresh){deal();return;}
+      if(fresh){deal(preferCards());return;}
       // The shortcut resumes the round, not the saved initial list view.
       let retained;
       try{retained=refreshDeck();}catch{deal();return;}
@@ -1685,7 +1882,9 @@
         resume=s.height?s.scroll.scrollTop/s.height:s.saved;
         openCard(at,true);return;
       }
-      counter();
+      // A sync/import can turn an empty list into a populated one or
+      // remove the last item without a layout switch.
+      updateSize(cards);counter();
       if(cards){active().card=deck[at];refreshSides();}
       else{
         if(parked){clearSlides();stageCards.hidden=true;}
@@ -1756,6 +1955,7 @@
     },(state,name)=>{
       if(name==='highlights'&&!highlights)return false;
       useSource(name);
+      if(!marked)restoreSize();
       if(!state||!['recent','walk'].includes(state.order)||!limits.includes(state.limit))return false;
       // Restoring a round is not a new view preference. The WebView may
       // have been killed before its last preference write reached disk.
