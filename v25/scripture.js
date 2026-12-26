@@ -83,11 +83,24 @@
     return {book,rows,byRef,chunks};
   }
 
-  // Headings are anchored before a row, not verses. A title's wording and
-  // its printed page are not its identity. Ordinals are local to the edition.
+  // Heading identity is independent of printing. A positive 'at' anchors
+  // a heading within the verse body (Unicode code points, excluding rubric).
   function headingsFor(row,book){
     const before=row.id,code=row.code,contentEdition=row[sourceKey];
     const list=row.titles.map((text,i)=>({kind:'heading',code,before,text,contentEdition,id:'heading:'+before+':'+(i+1)}));
+    if(list.length){
+      const annotations=book.chapters[row.chunk]?.annotations;
+      if(annotations){
+        let i=0;
+        for(const [marker,unit,v,at] of annotations){
+          if(v!==row.lo||marker==='d'||marker==='f'||marker==='x')continue;
+          if(!list[i]||!Number.isInteger(at)||at<0)throw Error('Invalid heading: '+unit);
+          if(at)list[i].at=at;
+          i++;
+        }
+        if(i!==list.length)throw Error('Heading count mismatch: '+before);
+      }
+    }
     if(row.lo===1){
       const text=book.chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;
       if(text)list.push({kind:'superscription',code,before,text,contentEdition,id:'superscription:'+before});

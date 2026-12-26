@@ -31,14 +31,14 @@
       const chapter=scripture.index(code)?.chunks.find(v=>v.chapter===ch);
       if(!chapter)throw Error('未找到经文上下文');
       const result=[];
-      function append(row,value,heading=false){
+      function append(row,value,heading=false,continuation=false){
         // Two half-width digits share a single em. Keep the original
         // Unicode text in one cluster, including at a card line break.
         const cs=heading?Array.from(value):value.match(/[0-9]{1,2}|./gsu)||[];
         const size=heading?10.2:11.8;
         const label=row.lo===row.hi?String(row.lo):row.lo+'–'+row.hi;
         for(let offset=0;offset<cs.length;){
-          const first=offset===0,marker=!heading&&first?label:'';
+          const first=offset===0,marker=!heading&&!continuation&&first?label:'';
           const left=marker?4.8*marker.length+2:0;
           let count=Math.min(cs.length-offset,Math.floor((measure-left)/pitch));
           // Keep a closing mark with its preceding word, and an opening
@@ -46,15 +46,24 @@
           while(count>1&&offset+count<cs.length&&
             (/[，、。？！；：）”’》】]/u.test(cs[offset+count])||/[（“‘《【]/u.test(cs[offset+count-1])))count--;
           const begin=heading?(width-count*pitch)/2:6;
-          const x=begin+left,ref=heading?'':row.ref;
+          const x=begin+left,ref=heading?'':row.ref+(row.hi>row.lo?'-'+row.hi:'');
           const ink=cs.slice(offset,offset+count).map((c,i)=>glyph(c,x+i*pitch,size,heading?'heading':'body',ref)).join('');
           result.push({row:heading?null:row,marker:marker?glyph(marker,begin,7.8,'verse',ref):'',ink,x,w:count*pitch});
           offset+=count;
         }
       }
       for(const row of chapter.rows){
-        for(const title of scripture.headings(row))append(row,title.text,true);
-        append(row,scripture.quote([row],{bodyOnly:true}));
+        const titles=scripture.headings(row),body=scripture.quote([row],{bodyOnly:true});
+        for(const title of titles)if(!title.at)append(row,title.text,true);
+        if(!titles.some(t=>t.at)){append(row,body);continue;}
+        const chars=Array.from(body);
+        let start=0;
+        for(const title of titles)if(title.at){
+          if(title.at<start||title.at>chars.length)throw Error('Invalid heading offset: '+title.id);
+          append(row,chars.slice(start,title.at).join(''),false,start>0);
+          append(row,title.text,true);start=title.at;
+        }
+        append(row,chars.slice(start).join(''),false,true);
       }
       return result;
     }
@@ -67,13 +76,13 @@
       const lines=cache.get(key),selected=new Set(card.rows.map(r=>r.id));
       let start=-1,end=-1;
       const body=lines.map((line,i)=>{
-        let fragment=line.ink;
+        let fragment=line.marker+line.ink;
         if(line.row&&selected.has(line.row.id)){
           if(start<0)start=i;end=i;
           const band='<g class="paper-ink-mark paper-ink-mark--saved"><rect x="'+(line.x-.6)+'" y="-8.3" width="'+(line.w+1.2)+'" height="14.5" rx="1.3"/></g>';
           fragment='<g class="'+(ink?'mc-ink':'mc-red')+'">'+(ink?band:'')+fragment+'</g>';
         }
-        return '<g data-line="'+i+'" transform="translate(0 '+(step*i+10)+')">'+line.marker+fragment+'</g>';
+        return '<g data-line="'+i+'" transform="translate(0 '+(step*i+10)+')">'+fragment+'</g>';
       });
       if(start<0)throw Error('未找到经文');
       const height=lines.length*step+2;
