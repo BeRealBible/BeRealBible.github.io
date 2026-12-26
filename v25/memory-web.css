@@ -12,6 +12,9 @@
   background:radial-gradient(ellipse at 50% 35%,#f5eddd,#e3d5bc 85%,#dac9ad)
 }
 .mw .mc-shell{align-items:center;border-radius:0;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+/* A focused SVG verse must not auto-scroll the adjacent sheets and the
+   toolbar sideways. Keep the inner chapter scroller as the only owner. */
+#memory-deck.mw .mc-shell{overflow:clip}
 .mw .mc-top,.mw .mw-browse{width:var(--panel);box-sizing:border-box}
 .mw .mw-scope{flex:none;max-width:100%;margin-right:auto}
 .mw .mc-top h2:has(+.mw-scope){margin-right:0;white-space:nowrap}
