@@ -2,7 +2,79 @@
 (function(root,factory){
   const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.V25Words=api;
 })(globalThis,function(){
-  // Prose and typed references share numerals, not book aliases or search shortcuts.
+  // BEGIN shared reference core
+// Pure coordinate grammar: no search ranking, DOM, edition or article context.
+// Generated into V25Words by tools/sync-reference-core.mjs. The typed field
+// accepts a book resolver; the article scanner only indexes explicit aliases.
+function createReferenceCore(){
+  const books = `创世记 创 創世記 創 创世纪 創世紀 Genesis Gen
+出埃及记 出 出埃及記 Exodus Exod Ex
+利未记 利 利未記 Leviticus Lev
+民数记 民 民數記 Numbers Num
+申命记 申 申命記 Deuteronomy Deut Dt
+约书亚记 书 約書亞記 書 Joshua Josh
+士师记 士 士師記 Judges Judg
+路得记 得 路得記 Ruth
+撒母耳记上 撒上 撒母耳上 撒母耳記上 1_Samuel 1_Sam
+撒母耳记下 撒下 撒母耳下 撒母耳記下 2_Samuel 2_Sam
+列王纪上 王上 列王記上 列王紀上 列王记上 1_Kings 1_Kgs
+列王纪下 王下 列王記下 列王紀下 列王记下 2_Kings 2_Kgs
+历代志上 代上 歷代志上 1_Chronicles 1_Chr
+历代志下 代下 歷代志下 2_Chronicles 2_Chr
+以斯拉记 拉 以斯拉記 Ezra
+尼希米记 尼 尼希米記 Nehemiah Neh
+以斯帖记 斯 以斯帖記 Esther Esth
+约伯记 伯 約伯記 Job
+诗篇 诗 詩篇 詩 Psalms Psalm Ps Psa
+箴言 箴 Proverbs Prov
+传道书 传 傳道書 傳 Ecclesiastes Eccl
+雅歌 歌 Song_of_Songs Song_of_Solomon Song
+以赛亚书 赛 以賽亞書 賽 Isaiah Isa
+耶利米书 耶 耶利米書 Jeremiah Jer
+耶利米哀歌 哀 Lamentations Lam
+以西结书 结 以西結書 結 Ezekiel Ezek
+但以理书 但 但以理書 Daniel Dan
+何西阿书 何 何西阿書 Hosea Hos
+约珥书 珥 約珥書 Joel
+阿摩司书 摩 阿摩司書 Amos
+俄巴底亚书 俄 俄巴底亞書 Obadiah Obad
+约拿书 拿 約拿書 Jonah
+弥迦书 弥 彌迦書 彌 Micah Mic
+那鸿书 鸿 那鴻書 鴻 Nahum Nah
+哈巴谷书 哈 哈巴谷書 Habakkuk Hab
+西番雅书 番 西番雅書 Zephaniah Zeph
+哈该书 该 哈該書 該 Haggai Hag
+撒迦利亚书 亚 撒迦利亞書 亞 Zechariah Zech
+玛拉基书 玛 瑪拉基書 瑪 Malachi Mal
+马太福音 太 馬太福音 Matthew Matt Mt
+马可福音 可 馬可福音 Mark Mk
+路加福音 路 Luke Lk
+约翰福音 约 約翰福音 約 John Jn
+使徒行传 徒 使徒行傳 Acts
+罗马书 罗 羅馬書 羅 Romans Rom
+哥林多前书 林前 哥林多前書 1_Corinthians 1_Cor
+哥林多后书 林后 哥林多後書 林後 2_Corinthians 2_Cor
+加拉太书 加 加拉太書 Galatians Gal
+以弗所书 弗 以弗所書 Ephesians Eph
+腓立比书 腓 腓立比書 Philippians Phil
+歌罗西书 西 歌羅西書 Colossians Col
+帖撒罗尼迦前书 帖前 帖撒羅尼迦前書 1_Thessalonians 1_Thess
+帖撒罗尼迦后书 帖后 帖撒羅尼迦後書 帖後 2_Thessalonians 2_Thess
+提摩太前书 提前 提摩太前書 1_Timothy 1_Tim
+提摩太后书 提后 提摩太後書 提後 2_Timothy 2_Tim
+提多书 多 提多書 Titus Tit
+腓利门书 门 腓利門書 門 Philemon Phlm
+希伯来书 来 希伯來書 來 Hebrews Heb
+雅各书 雅 雅各書 James Jas
+彼得前书 彼前 彼得前書 1_Peter 1_Pet
+彼得后书 彼后 彼得後書 彼後 2_Peter 2_Pet
+约翰一书 约一 約翰一書 約一 约壹 約壹 1_John 1_Jn
+约翰二书 约二 約翰二書 約二 约贰 約貳 2_John 2_Jn
+约翰三书 约三 約翰三書 約三 约叁 約參 3_John 3_Jn
+犹大书 犹 猶大書 猶 Jude
+启示录 启 啟示錄 啟 啓示錄 啓 Revelation Rev`.split('\n').map(line => line.split(' '));
+  // First English name is the display name used by the main finder.
+  const english=books.map(row=>row.find(w=>/[a-z]/i.test(w)).replaceAll('_',' '));
   const hanDigits='〇零一二两兩三四五六七八九十百';
   const nums='〇一二三四五六七八九';
   function decimal(value){
@@ -14,7 +86,58 @@
     const [,a,b,c]=/^(?:([一二三四五六七八九])百)?(?:([一二三四五六七八九]?)十)?〇?([一二三四五六七八九])?$/u.exec(s);
     return (a?nums.indexOf(a)*100:0)+(b===undefined?0:(b?nums.indexOf(b):1)*10)+(c?nums.indexOf(c):0);
   }
-  const ordinal={decimal,pattern:'(?:[0-9]{1,3}|['+hanDigits+']{1,6})',characters:'0-9'+hanDigits};
+  const ordinal={decimal,hanDigits,pattern:'(?:[0-9]{1,3}|['+hanDigits+']{1,6})',characters:'0-9'+hanDigits};
+
+  const {pattern:number}=ordinal;
+  const ord=String.raw`(?:第\s*)?(`+number+')';
+  const gap=String.raw`\s*(?:[-–—−~〜]+|至|到)\s*`;
+  const verse=ord+String.raw`\s*节?`;
+  const separator=String.raw`\s*(?:[:章篇]\s*|章\s*的\s*)`;
+  const localAddress=new RegExp('^'+ord+'(?:'+separator+verse+'|\\s*[章篇])?$','u');
+  const singleVerse=new RegExp('^'+verse+'$','u');
+  const rangeSplit=new RegExp(gap,'u');
+  const verseRange=new RegExp('^'+verse+'(?:'+gap+verse+')?$','u');
+  const spacedAddress=new RegExp('^('+number+')\\s+('+number+')(?:(?:\\s+|'+gap+')('+number+'))?$','u');
+  const chapterSpan=new RegExp('^'+ord+'\\s*[章篇]?'+gap+ord+'\\s*[章篇]?$','u');
+  const positive=n=>Number.isSafeInteger(n)&&n>=1&&n<=999;
+
+  function point(ch,verse){
+    return {ch:decimal(ch),lo:decimal(verse)};
+  }
+  // Resolve the book prefix first: a title can end in a numeral (e.g. 约一).
+  // Returning an unverified point also allows the finder to offer completions.
+  function start(value,defaultCode,resolve){
+    const text=value.trim();
+    const local=defaultCode&&localAddress.exec(text);
+    if(local)return {code:defaultCode,...point(local[1],local[2])};
+    for(let i=Math.min(text.length-1,40);i>0;i--){
+      const tail=localAddress.exec(text.slice(i).trimStart());if(!tail)continue;
+      const code=resolve(text.slice(0,i).trim().replace(/^[《〈]|[》〉]$/gu,''));
+      if(!code||Array.isArray(code)&&!code.length)continue;
+      return {code,...point(tail[1],tail[2])};
+    }
+    return null;
+  }
+  // Both profiles validate complete endpoints and direction. The edition
+  // decides which verses exist (cmn-cu89s and the print differ in 3 chapters).
+  function span(first,last,exists){
+    const {code,ch,lo}=first,endCh=last.ch,hi=last.lo;
+    if(code==null||code===''||last.code!==code||!positive(ch)||!positive(endCh)||endCh<ch||
+       (lo==null)!==(hi==null)||lo!=null&&(!positive(lo)||!positive(hi)||ch===endCh&&hi<lo))return null;
+    const ref=lo==null?{code,ch}:{code,ch,lo,hi};
+    if(endCh!==ch)ref.endCh=endCh;
+    return exists(ref)?ref:null;
+  }
+  const digits=text=>text.replace(/[０-９]/g,d=>String.fromCharCode(d.charCodeAt(0)-65248));
+  const aliasKey=name=>name.toLowerCase().replace(/[ \t_]/g,'');
+  const bookPattern=()=>books.flat().sort((a,b)=>b.length-a.length).join('|').replaceAll('_','[ \\t]*');
+  const aliases=()=>new Map(books.flatMap((row,id)=>row.map(word=>[aliasKey(word),id])));
+  return {books,english,aliases,aliasKey,bookPattern,ordinal,digits,point,start,span,positive,
+          singleVerse,rangeSplit,verseRange,spacedAddress,chapterSpan};
+}
+const reference=createReferenceCore();
+  // END shared reference core
+  const {ordinal}=reference;
 
   const fold=c=>c.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
   function key(text){return Array.from(text,fold).join('');}
@@ -161,5 +284,5 @@
     专砖转撰赚篆啭馔颛 桩庄装妆撞壮状 锥追赘坠缀惴骓缒隹 谆准肫窀 捉拙卓桌茁酌啄灼浊倬诼擢浞涿濯禚斫镯 兹咨资姿滋淄孜紫仔籽滓子自渍字谘嵫姊孳缁梓辎赀恣眦锱秭耔笫粢趑觜訾龇鲻髭
     鬃棕踪宗综总纵偬腙粽 邹走奏揍诹陬鄹驺楱鲰 租足卒族祖诅阻组俎镞 钻纂攥缵躜 嘴醉最罪蕞 尊遵撙樽鳟鐏 琢昨左佐做作坐座阼唑怍胙祚
   `;
-  return {ordinal,key,terms,ordered,ranges,paint,soundKey,soundMatcher};
+  return {ordinal,reference,key,terms,ordered,ranges,paint,soundKey,soundMatcher};
 });

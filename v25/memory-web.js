@@ -641,7 +641,7 @@
       $('[data-total]').disabled=$('[data-mw-counter]').disabled=false;
       bar.inert=false;picked.clear();manage.hidden=true;nav.hidden=false;
       dialog.removeAttribute('data-managing');
-      showTools();markRows();
+      showTools();markRows();primeTurns();
     }
     function startManage(card){
       if(!card||managing()||motion||!dialog.open)return;
@@ -662,7 +662,7 @@
     $('[data-cancel-manage]').onclick=cancelManage;
     $('[data-keep-editing]').onclick=()=>discard.close();
     $('[data-discard]').onclick=leaveManage;
-    // The real list and the three real sheets remain in place during the
+    // The real list and the visible sheets remain in place during the
     // handoff. Only a row caption, a text run and one shared line travel.
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
     let listTop=0,flight=null;
@@ -1046,7 +1046,13 @@
 
     // Keep the actual sheets alive through the entire gesture. Only the
     // offscreen neighbour is recycled when the next sheet takes centre.
-    let slides=[],drag=null,motion=0,step=0;
+    let slides=[],drag=null,motion=0,step=0,dragFrame=0,primeTimer=0,lastTurn=1;
+    const waiting=new Set();
+    const afterPaint=run=>requestAnimationFrame(()=>setTimeout(run,0));
+    function resumePrint(){
+      for(const resolve of waiting)resolve();
+      waiting.clear();
+    }
     const active=()=>slides.find(s=>s.place===0);
     const cycle=n=>(n%deck.length+deck.length)%deck.length;
     // Only the two translucent edge strips blur. Cache red ink geometry on
@@ -1087,8 +1093,15 @@
       inkBands(s);
     }
     function place(s,n){
-      s.place=n;s.node.dataset.place=n;s.node.inert=n!==0;
+      if(n!==0&&s.node.contains(document.activeElement))document.activeElement.blur();
+      s.place=n;s.node.dataset.place=n;
+      // Inert on an entire printed chapter invalidates every SVG glyph on
+      // promotion. The side papers only have these few interactive controls.
       s.node.setAttribute('aria-hidden',String(n!==0));
+      s.scroll.tabIndex=n===0?0:-1;
+      s.shrinkButton.tabIndex=n===0?0:-1;
+      if(!marked)s.foot.tabIndex=n===0?0:-1;
+      if(s.retry)s.retry.tabIndex=n===0?0:-1;
     }
     function prepareSelected(card){
       if(!window.requestIdleCallback||parked?.card===card||reduced.matches)return;
@@ -1117,19 +1130,30 @@
       scroll.setAttribute('aria-label',card.label+'，'+card.rows.map(v=>v.text).join(''));
       foot.firstChild.textContent=card.label;
       if(!marked)foot.setAttribute('aria-label',card.label+'，在这里上滑标记背会，或按 Shift 加向上键');
-      const s={card,node,scroll,place:n,saved:!prepare&&n===0?resume:null};
+      const s={card,node,scroll,foot,shrinkButton,place:n,saved:!prepare&&n===0?resume:null};
       s.inkChanged=()=>{inkBands(s);handoff?.changed();};
       scroll.addEventListener('scroll',()=>shade(s),{passive:true});
       place(s,prepare?'parked':n);stageCards.append(node);if(!prepare)slides.push(s);
       async function fill(){
         try{
-          const view=await print(card,marked);if(!node.isConnected)return;
-          s.view=view;scroll.innerHTML=view.svg;align(s);
+          const view=await print(card,marked);
+          // A pending page pack may finish in the middle of the *next*
+          // gesture. Do not parse and measure a hidden SVG on its input frame.
+          // Never hold up the actual incoming neighbour on a cold turn.
+          if(Math.abs(s.place)>1&&(motion||drag?.axis==='turn'))
+            await new Promise(resolve=>waiting.add(resolve));
+          if(!node.isConnected)return;
+          s.view=view;s.retry=null;scroll.innerHTML=view.svg;
+          // Extra end papers are still outside the viewport. Let the
+          // browser lay out the new SVG once before measuring its bands.
+          if(Math.abs(s.place)>1)await new Promise(afterPaint);
+          if(!node.isConnected)return;
+          align(s);
           if(!marked&&managing()&&s===active())editor.start(s);
         }catch{
           if(!node.isConnected)return;
           const retry=document.createElement('button');retry.textContent='原纸载入失败，点此重试';retry.onclick=fill;
-          scroll.replaceChildren(retry);
+          s.retry=retry;retry.tabIndex=s.place===0?0:-1;scroll.replaceChildren(retry);
         }
       }
       s.filled=after?after.then(()=>{if(node.isConnected&&slides.includes(s))return fill();}):fill();
@@ -1137,7 +1161,12 @@
     }
     function clearSlides(){
       finishFlight();
-      cancelAnimationFrame(motion);motion=0;drag=null;slides=[];parked=null;
+      clearTimeout(primeTimer);primeTimer=0;
+      cancelAnimationFrame(dragFrame);dragFrame=0;
+      if(motion.cancel)motion.cancel();
+      else cancelAnimationFrame(motion);
+      motion=0;drag=null;slides=[];parked=null;
+      resumePrint();
       stageCards.inert=false;stageCards.style.removeProperty('visibility');stageCards.replaceChildren();
       delete stageCards.dataset.moving;delete stageCards.dataset.lift;
     }
@@ -1146,7 +1175,10 @@
         if(s.place===0)return true;
         s.node.remove();return false;
       });
-      if(deck.length>1){sheet(-1,after);sheet(1,after);}
+      if(deck.length>1){
+        const sides=[sheet(-1,after),sheet(1,after)];
+        Promise.all(sides.map(s=>s.filled)).then(()=>{if(slides.includes(sides[0]))primeTurns();});
+      }
       paint();
     }
     function openCard(index,restore=false,keepList=false){
@@ -1168,42 +1200,76 @@
     const spacing=s=>Math.round(s.node.offsetWidth*(1-shrink/2))+10;
     new ResizeObserver(()=>{
       if(!studying()||!active())return;
-      step=spacing(active());
+      const width=spacing(active());
+      if(width!==step)motion.finish?.();
+      step=width;
       for(const s of slides){
         if(s.height&&Math.abs(s.scroll.scrollTop-s.initial)>2)s.saved=s.scroll.scrollTop/s.height;
         align(s);
       }
       if(!motion&&!drag)paint();
     }).observe(stageCards);
+    function pose(dx,dy=0){
+      const depth=Math.min(1,Math.abs(dx)/step);
+      return {transform:'translate3d('+dx+'px,'+dy+'px,0) rotate('+(dy*.004)+'deg) scale('+(1-shrink*depth)+')',
+        opacity:1-.27*depth};
+    }
     function paint(x=0,y=0,thrown=null){
       for(const s of slides){
         const fly=s===thrown,dx=fly?0:s.place*step+x,dy=fly?y:0;
-        const depth=Math.min(1,Math.abs(dx)/step);
-        s.node.style.transform='translate3d('+dx+'px,'+dy+'px,0) rotate('+(dy*.004)+'deg) scale('+(1-shrink*depth)+')';
-        s.node.style.opacity=1-.27*depth;
-        s.node.style.zIndex=fly?'4':depth<.5?'2':'1';
+        Object.assign(s.node.style,pose(dx,dy));
+        s.node.style.zIndex=fly?'4':Math.abs(dx)<step*.5?'2':'1';
       }
     }
-    function preload(dir){
-      if(deck.length>1&&!slides.some(s=>s.place===dir*2))sheet(dir*2);
+    // One extra paper at either end, built serially after the visible three.
+    // Nothing is inserted when a drag crosses the old 36% preload threshold.
+    function primeTurns(){
+      if(primeTimer||deck.length<2||slides.length>=5||!active()||reduced.matches)return;
+      primeTimer=setTimeout(()=>{
+        primeTimer=0;
+        if(!dialog.open||!studying()||session!==scope()||!active()||deck.length<2||reduced.matches)return;
+        if(motion||drag||flight||managing())return;
+        const n=[2*lastTurn,-2*lastTurn].find(place=>!slides.some(s=>s.place===place));
+        if(!n)return;
+        const s=sheet(n);
+        Object.assign(s.node.style,pose(n*step));
+        s.filled.then(()=>{if(slides.includes(s))primeTurns();});
+      },48);
     }
     function settle(dir,x=0,y=0,toss=false){
       if(!studying()||motion||!active()||marked&&toss)return;
       const old=active(),card=old.card;
       if(toss&&!old.view){toss=false;dir=0;}
       if(!toss&&deck.length===1)dir=0;
-      if(dir)preload(dir);
       // As the old page flies past the upper edge, leave a second copy in
       // the circular rail. The original never jumps back to its start pose.
       const thrown=y||toss?old:null;
       if(toss){
+        slides=slides.filter(s=>{if(s.place!==-2)return true;s.node.remove();return false;});
         old.node.dataset.place='leaving';old.place=null;old.node.inert=true;
         const copy=sheet(0);copy.node.style.visibility='hidden';
         copy.saved=null;
       }
       const end=dir*(deck.length>1?-step:0),exit=toss?-stageCards.clientHeight-110:0;
-      stageCards.dataset.moving='';
-      const duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:toss?380:dir?315:200;
+      if(!stageCards.hasAttribute('data-moving'))stageCards.dataset.moving='';
+      const duration=reduced.matches?0:toss?380:dir?315:200;
+      // Horizontal movement stays on one side of the centre per sheet.
+      // Transform and opacity are linear in distance, so this cubic matches
+      // the original ease-out exactly without running JS on every frame.
+      if(duration&&!thrown&&old.node.animate){
+        const animations=slides.map(s=>s.node.animate(
+          [pose(s.place*step+x),pose(s.place*step+end)],
+          {duration,easing:'cubic-bezier(.333333,1,.666667,1)',fill:'both'}));
+        const turn=motion={
+          cancel(){for(const animation of animations)animation.cancel();},
+          finish(){
+            if(motion!==turn)return;
+            turn.cancel();complete();
+          }
+        };
+        animations[0].onfinish=turn.finish;
+        return;
+      }
       const start=performance.now();
       function frame(time){
         const t=duration?clamp((time-start)/duration,0,1):1;
@@ -1215,33 +1281,55 @@
           copy.node.style.visibility='visible';copy.node.style.opacity*=Math.min(1,t*3);
         }
         if(t<1){motion=requestAnimationFrame(frame);return;}
+        complete();
+      }
+      function complete(){
         motion=0;delete stageCards.dataset.moving;delete stageCards.dataset.lift;
         if(dir){
+          lastTurn=dir;
           at=cycle(at+dir);
           slides=slides.filter(s=>{
             const next=s.place-(deck.length>1?dir:0);
-            if(s.place===null||Math.abs(next)>1){s.node.remove();return false;}
+            if(s.place===null||Math.abs(next)>(reduced.matches?1:2)){s.node.remove();return false;}
             place(s,next);return true;
           });
-          counter();focus(active().scroll);
+          // A turn before idle preparation (or with reduced motion) can
+          // leave an empty outer slot. Replenish only after the handoff.
+          if(deck.length>1&&!slides.some(s=>s.place===dir))sheet(dir);
+          counter();
+          const front=active();
+          // Arrow navigation (including reduced motion) must keep the next
+          // key inside this dialog, even before another frame is painted.
+          if(!duration||keyboard)focus(front.scroll);
+          else afterPaint(()=>{
+            if(front===active()&&!drag&&!motion&&!managing()&&related.hidden&&extra.hidden&&
+              dialog.open&&!dialog.querySelector('.compare-slip:not([hidden])'))focus(front.scroll);
+          });
           if(toss)notice(card.label+' · 已背会',card);
-        }else{
-          slides=slides.filter(s=>{if(Math.abs(s.place)<2)return true;s.node.remove();return false;});
         }
         paint();
+        resumePrint();
+        primeTurns();
       }
       frame(start);
     }
 
     function finish(e,cancel=false){
       const p=drag;if(!p||e.pointerId!==p.id)return;
-      drag=null;
+      cancelAnimationFrame(dragFrame);dragFrame=0;
+      drag=null;primeTurns();
+      // Under load a WebView can coalesce every move between down and up.
+      // Honour that final sample only for an unclaimed horizontal gesture;
+      // never convert a native read, a lift, an edge or a cancel into a turn.
+      const dx=e.clientX-p.x,dy=e.clientY-p.y;
+      const released=!cancel&&!p.edge&&peers.horizontal(dx,dy)?peers.direction(dx,step):0;
+      if(!p.axis&&released){settle(released);return;}
       if(p.axis==='read')return;
       if(p.axis==='lift'){
         const confirmed=!cancel&&p.dy<=-72;
         settle(confirmed?1:0,0,p.dy,confirmed);
       }else if(p.axis==='turn'){
-        const dir=cancel?0:peers.direction(p.dx,step);
+        const dir=cancel?0:peers.direction(p.dx,step)||released;
         settle(dir,p.dx);
       }else if(!cancel&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<8){
         showTools();
@@ -1250,12 +1338,16 @@
     }
     stageCards.addEventListener('pointerdown',e=>{
       if(!e.isPrimary){if(drag)finish({pointerId:drag.id},true);return;}
-      if(managing()||motion||e.button!==0||e.target.closest('button'))return;
-      const leaf=active(),r=leaf.node.getBoundingClientRect();
-      const side=deck.length>1&&e.clientY>r.top&&e.clientY<r.bottom?
+      if(managing()||e.button!==0||e.target.closest('button'))return;
+      // A fresh finger takes over from an already committed horizontal
+      // turn, even before its final animation event reaches the main thread.
+      motion.finish?.();
+      if(motion)return;
+      const leaf=active(),r=deck.length>1&&!leaf.node.contains(e.target)&&leaf.node.getBoundingClientRect();
+      const side=r&&e.clientY>r.top&&e.clientY<r.bottom?
         (e.clientX<r.left-6?-1:e.clientX>r.right+6?1:0):0;
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0,side,axis:'',edge:peers.edge(e),
-        top:leaf.scroll.scrollTop,footer:!!e.target.closest('.mw-foot')};
+        top:e.pointerType==='touch'?0:leaf.scroll.scrollTop,footer:!!e.target.closest('.mw-foot')};
       // The exposed side papers are tap targets even in the system edge.
       // Never capture or claim an edge drag.
       if(!drag.edge)stageCards.setPointerCapture(e.pointerId);
@@ -1276,8 +1368,14 @@
         if(!p.footer&&!p.side&&e.pointerType!=='touch')active().scroll.scrollTop=p.top-y;
       }else if(p.axis==='turn'){
         p.dx=clamp(x,-step,step)*(deck.length===1?.16:1);
-        if(Math.abs(x)>step*.36)preload(-Math.sign(x));
-        paint(p.dx);
+        // Paint the first committed sample now, then coalesce bursts.
+        if(!p.turning){
+          p.turning=true;stageCards.dataset.moving='';
+          paint(p.dx);
+        }else if(!dragFrame)dragFrame=requestAnimationFrame(()=>{
+          dragFrame=0;
+          if(drag===p)paint(p.dx);
+        });
       }else{
         p.dy=Math.min(0,y);
         stageCards.dataset.lift=p.dy<=-72?'ready':'pull';

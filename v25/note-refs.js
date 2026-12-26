@@ -16,18 +16,8 @@
   const lookupLabel=(book,{anchors:[ref],chapter,chapterEnd})=>chapterEnd>ref.ch?
     book+' '+ref.ch+'–'+chapterEnd+'章':label(book,chapter||ref);
   const loc=({code,ch,lo,hi=lo})=>({code,ref:ch+':'+lo+(hi===lo?'':'-'+hi)});
-  const {pattern:number,decimal}=words.ordinal;
-  const ord=String.raw`(?:第\s*)?(`+number+')';
-  const gap=String.raw`\s*(?:[-–—−~〜]+|至|到)\s*`;
-  const verse=ord+String.raw`\s*节?`;
-  const separator=String.raw`\s*(?:[:章篇]\s*|章\s*的\s*)`;
-  const localAddress=new RegExp('^'+ord+'(?:'+separator+verse+'|\\s*[章篇])?$','u');
-  const singleVerse=new RegExp('^'+verse+'$','u');
-  const rangeSplit=new RegExp(gap,'u');
-  const verseRange=new RegExp('^'+verse+'(?:'+gap+verse+')?$','u');
-  const spacedAddress=new RegExp('^('+number+')\\s+('+number+')(?:(?:\\s+|'+gap+')('+number+'))?$','u');
-  const chapterSpan=new RegExp('^'+ord+'\\s*[章篇]?'+gap+ord+'\\s*[章篇]?$','u');
-  const positive=n=>Number.isSafeInteger(n)&&n>=1&&n<=999;
+  const {decimal}=words.ordinal;
+  const {singleVerse,rangeSplit,verseRange,spacedAddress,chapterSpan,positive}=words.reference;
   function encode({code,ch,lo,hi=lo,endCh=ch}){
     return lo==null?[code,ch]:endCh===ch?[code,ch,lo,hi]:[code,ch,lo,endCh,hi];
   }
@@ -51,13 +41,13 @@
       if(span.length!==endCh-ch+1)return [];
       return span.map(({chapter,rows})=>({code,ch:chapter,lo:chapter===ch?lo:rows[0].lo,hi:chapter===endCh?hi:rows.at(-1).hi}));
     }
+    function exists(ref){
+      const {code,ch,lo,endCh}=ref;
+      if(lo===undefined)return scripture.index(code)?.chunks.some(c=>c.chapter===ch);
+      return endCh!==undefined?segments(ref).length:scripture.resolve(loc(ref)).length;
+    }
     function checked(code,ch,lo,hi=lo,endCh=ch){
-      if(!code||!positive(ch)||!positive(endCh)||endCh<ch||lo!==undefined&&(!positive(lo)||!positive(hi)))return null;
-      if(lo===undefined)return scripture.index(code)?.chunks.some(c=>c.chapter===ch)?{code,ch}:null;
-      const ref={code,ch,lo,hi};
-      if(endCh!==ch){ref.endCh=endCh;return segments(ref).length?ref:null;}
-      if(hi<lo)return null;
-      return scripture.resolve(loc(ref)).length?ref:null;
+      return words.reference.span({code,ch,lo},{code,ch:endCh,lo:hi},exists);
     }
     function neighbor(code,pos,step){
       const book=scripture.index(code),ch=Math.floor(pos/1000),verse=pos%1000,row=book?.byRef.get(ch+':'+verse);
@@ -105,20 +95,7 @@
         ?picks.flatMap(item=>subtractPick(item,ref)).sort(inOrder)
         :mergePicks([...picks,ref],crossChapter);
     }
-    function start(value,defaultCode,resolve=bookCode){
-      const text=value.trim();
-      const local=defaultCode&&localAddress.exec(text);
-      if(local)return {code:defaultCode,ch:decimal(local[1]),lo:decimal(local[2])};
-      // Chinese book names can end in a number-looking character; resolve the
-      // book prefix first, before interpreting the remaining chapter wording.
-      for(let i=Math.min(text.length-1,40);i>0;i--){
-        const tail=localAddress.exec(text.slice(i).trimStart());if(!tail)continue;
-        const code=resolve(text.slice(0,i).trim().replace(/^[《〈]|[》〉]$/gu,''));
-        if(!code||Array.isArray(code)&&!code.length)continue;
-        return {code,ch:decimal(tail[1]),lo:decimal(tail[2])};
-      }
-      return null;
-    }
+    const start=(value,defaultCode,resolve=bookCode)=>words.reference.start(value,defaultCode,resolve);
     function inspect(value,defaultCode,resolve=bookCode){
       const raw=normalize(value).replace(/^(?:参见|参|见)\s*/u,'');
       const parts=raw.split(rangeSplit);
