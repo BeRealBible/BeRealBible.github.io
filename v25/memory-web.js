@@ -161,8 +161,10 @@
       return {width,size,height,lines,top:start/height,bottom:end/height,
         svg:'<svg aria-hidden="true" fill="#29251f" viewBox="0 0 '+width+' '+height+'">'+svg+'</svg>'};
     }
-    return (card,ink=false,width,size)=>{
-      if(!ink)return flow(card,width,size);
+    return (card,ink=false,availableWidth,size)=>{
+      // Only the fluid deck supplies a viewport width. The unchanged
+      // highlight SVG must keep the fixed width of its own coordinate system.
+      if(!ink)return flow(card,availableWidth,size);
       const key=card.code+':'+card.ch;
       if(!cache.has(key)){
         cache.set(key,fragments(card));
