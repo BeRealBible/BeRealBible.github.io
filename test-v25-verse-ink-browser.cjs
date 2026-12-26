@@ -4,7 +4,9 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=fs.realpathSync(process.argv[2]),out=path.resolve(process.argv[3]),profile=process.argv[4]||'touch';
-assert.ok(profile==='pc'||profile==='touch');fs.mkdirSync(out);
+assert.ok(profile==='pc'||profile==='touch');
+fs.mkdirSync(out,{recursive:true});
+assert.deepEqual(fs.readdirSync(out),[],'use a fresh evidence directory');
 const touch=profile==='touch',origin='https://paper.reader.invalid',sheet='#stage .paper > svg[data-pdf="1169"]';
 const expected='（天上地上的各（或作“全”）家都是从他得名），';
 const body=Array.from({length:23},(_,i)=>i+27).filter(i=>i!==28);
@@ -37,7 +39,8 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   await page.waitForTimeout(480);
   await page.evaluate(()=>window.PaperImmersion.hideChrome());
   await page.waitForTimeout(370);
-  const paper=page.locator(sheet),tools=page.locator('.paper-selection-tools:visible');
+  let paper=page.locator(sheet);
+  const tools=page.locator('.paper-selection-tools:visible');
   await paper.waitFor();
   result.android=await page.evaluate(()=>window.PAPER_ANDROID===true);
   result.before=await paper.evaluate(svg=>[...svg.querySelectorAll('text[data-physical-idx]')].filter(n=>+n.dataset.physicalIdx>=27&&+n.dataset.physicalIdx<=51).map(n=>[+n.dataset.physicalIdx,n.textContent,n.dataset.role,n.dataset.ref]));
@@ -127,9 +130,32 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   const unchanged=await page.evaluate(entries=>entries.every(([k,v])=>localStorage.getItem(k)===v),prior);
   result.restored={prior,bands,marked,unchanged};save();
   assert.ok(bands===3&&marked&&unchanged,'old printed mark must reappear and still be recognized by the pen without rewriting');
+  // A literal multi-digit source token is not a printed chapter/verse number.
+  // The real renderer must keep its old slot but dispatch it like either neighbour.
+  await page.goto(origin+'/?ref=EPH.3:1&curl=off',{waitUntil:'domcontentloaded'});
+  await page.waitForSelector('html[data-rule-layout=ready]',{state:'attached',timeout:35000});
+  await page.locator('#stage[data-v25-opening]').waitFor({state:'detached'});
+  await page.evaluate(()=>window.PaperImmersion.hideChrome());await page.waitForTimeout(420);
+  paper=page.locator('#stage .paper > svg[data-pdf="1168"]');await paper.waitFor();
+  const canonical='因此，我保罗为你们外邦人作了基督耶稣被囚的，替你们祈祷（此句乃对照14节所加）。';
+  for(const [slot,mode] of [[713,'focus'],[714,'selected']]){
+   await press(slot,mode==='selected');
+   const observed=await paper.evaluate(svg=>Array.from(svg.querySelectorAll('text[data-paper-emphasis]'),el=>
+    [+el.dataset.physicalIdx,el.textContent,el.dataset.paperEmphasis,getComputedStyle(el).fill]));
+   result.steps.push({name:'EPH.3:1',slot,mode,observed});save();await shot('inline-'+mode);
+   assert.equal(observed.map(x=>x[1]).join(''),canonical,'complete inline citation; no title or verse numbers');
+   assert.ok(observed.every(([i,t,m,color])=>i>=681&&i<=719&&m===mode&&color===observed[0][3]));
+   assert.equal(await tools.count(),Number(mode==='selected'));
+   if(mode==='selected'){
+    const copy=tools.locator('button[data-copy]');
+    if(touch)await copy.tap();else await copy.click();
+    await tools.waitFor({state:'hidden'});
+    assert.equal((await page.evaluate(()=>window.copies.at(-1)))?.replace(/\s/g,''),canonical+'(以弗所书3:1和合本)');
+   }
+  }
   assert.deepEqual(result.errors,[]);
   assert.deepEqual(result.failures,[]);
   result.passed=true;
-  console.log('VERSE_INK_OK',profile,result.android?'android':'web',result.steps.length,'EPH 3:15');
+  console.log('VERSE_INK_OK',profile,result.android?'android':'web',result.steps.length,'EPH 3:15, 3:1');
  }finally{save();await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

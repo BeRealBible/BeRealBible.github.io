@@ -76,8 +76,9 @@
     // Expand the view only AFTER indexing, and route taps to the same unit.
     const expanded=new Set();
     commands.forEach((c,i)=>{
-      if(c.inkOwner==null||!c.physicalInk||c.role!=='other'||c.index!==i)return;
-      const a=c.inkOwner,owner=lookup[a]?.[0];
+      const a=c.inkOwner??c.selectionOwner;
+      if(a==null||!c.physicalInk||c.role!=='other'||c.index!==i)return;
+      const owner=lookup[a]?.[0];
       if(!owner||owner.word||!verseOf(owner)||commands[a].index!==a||
           !lookup[a].every(u=>u===owner))return;
       (owner.inkParts??=owner.parts.slice()).push({i,start:0,end:c.text.length});
@@ -509,11 +510,11 @@
       nodes.forEach((el,i)=>entry.mapping.set(el,i));
       // Independent correction boxes stay outside text[data-role]; physical
       // indices (including erased slots) must never shift by one.
-      if(list.some(c=>c.inkExtras)){
+      if(list.some(c=>c.inkExtras||c.selectionExtras)){
         entry.added=new Map();
         for(const el of svg.querySelectorAll('text[data-verse-ink]')){
           const i=Number(el.getAttribute('data-verse-ink')),c=list[i];
-          if(c?.index!==i||!c.inkExtras||!entry.lookup[i]?.length)continue;
+          if(c?.index!==i||!(c.inkExtras||c.selectionExtras)||!entry.lookup[i]?.length)continue;
           if(!entry.added.has(i))entry.added.set(i,[]);
           entry.added.get(i).push(el);entry.mapping.set(el,i);
         }
@@ -593,8 +594,8 @@
           if(c.physicalInk&&entire){
             // Aliases can start on the next line (Gen 44:22). Extend
             // emphasis, never the old band's bounds or toolbar geometry.
-            if(body&&c.inkOwner!=null)continue;
-            if(body&&mode!=='saved'&&c.inkExtras)for(const el of entry.added?.get(i)||[]){
+            if(body&&(c.inkOwner??c.selectionOwner)!=null)continue;
+            if(body&&mode!=='saved'&&(c.inkExtras||c.selectionExtras))for(const el of entry.added?.get(i)||[]){
               el.setAttribute(EMPHASIS,mode);inkNodes[mode].add(el);
             }
             // Use measured ink, not the much larger em-square.

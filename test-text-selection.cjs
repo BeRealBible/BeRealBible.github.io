@@ -5,11 +5,7 @@ const books=Bible.books.filter(b=>['JHN','2JN'].includes(b.code)),D=Layout.pagin
 const index=i=>S.indexFace(D.pages[i],Page.commands(D.pages[i],i,D.books).filter(c=>c.role!=='footer-rule'));
 
 test('V25 Acts 7:54–56 copies the complete split verse from either physical page',()=>{
-  const fs=require('node:fs'),vm=require('node:vm'),window={};
-  vm.runInNewContext(fs.readFileSync(require.resolve('./v25-original-data.js'),'utf8'),{window,atob});
-  const db=window.V25OriginalData,first=db.lookup('ACT','7:56'),last=first+1;
-  const load=n=>{const k=Math.floor(n/32);db.installPack(k,require('./paper-pages/'+db.packs[k]));};
-  load(first);load(last);
+  const db=require('./test-footnote-pages.cjs'),first=db.lookup('ACT','7:56'),last=first+1;
   const face=n=>S.indexFace(db.pages[n],db.get(n)[3].map((w,j)=>({...db.tags(n)[j],text:w[4],physicalInk:true}))).units;
   const left=face(first),sel=left.filter(u=>/^verse:7:5[4-6]$/.test(u.group));
   const expected='众人听见这话，就极其恼怒，向司提反咬牙切齿。但司提反被圣灵充满，定睛望天，看见神的荣耀，又看见耶稣站在神的右边，就说：“我看见天开了，人子站在神的右边。”\n( 使徒行传 7:54-56 和合本 )';

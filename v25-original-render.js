@@ -153,6 +153,8 @@
       out.index=index;
       if(lw.inkOwner!==undefined)out.inkOwner=lw.inkOwner;
     }
+    // Selection-only aliases must not change the type or size of printed ink.
+    if(lw.selectionOwner!==undefined)out.selectionOwner=lw.selectionOwner;
     if(lw.superscription)out.superscription=true;
     if(lw.paperApparatus)out.paperApparatus=true;
     // Two proof insertions are range separators without an original slot.
@@ -204,10 +206,12 @@
     // Insertions have no physical index and must never shift old IDs.
     for(const extra of [extraText,extraAfter])for(const items of extra.values()){
       for(const c of items){
-        if(c.inkOwner==null)continue;
-        const anchor=words[c.inkOwner];
+        const owner=c.inkOwner??c.selectionOwner;
+        if(owner==null)continue;
+        const anchor=words[owner];
         if(!anchor||anchor.role!=='body'||!anchor.ref||anchor.hideHatch||c.hideHatch||c.paperApparatus)throw Error('Invalid inserted ink owner');
-        (anchor.inkExtras??=[]).push(c);
+        if(c.selectionOwner!=null)anchor.selectionExtras=true;
+        else (anchor.inkExtras??=[]).push(c);
       }
     }
     return {words,extraText,extraAfter};
@@ -253,7 +257,8 @@
   }
   function text(c){
     const [x,y,w,h]=c.slot;
-    const hit=c.inkOwner==null?' pointer-events="none"':' data-verse-ink="'+c.inkOwner+'" pointer-events="visiblePainted"';
+    const owner=c.inkOwner??c.selectionOwner;
+    const hit=owner==null?' pointer-events="none"':' data-verse-ink="'+owner+'" pointer-events="visiblePainted"';
     const meta=c.errataInserted?' data-errata-inserted="true"'+hit+' data-print-slot="'+[x,y,w,h].join(' ')+'"':(' data-role="'+esc(c.role)+'" data-physical-idx="'+c.index+'" data-x="'+x+'" data-y="'+y+'" data-w="'+w+'" data-h="'+h+'"'+(c.ref?' data-ref="'+esc(c.ref)+'"':''));
     const clip=[Math.floor(c.x)-1,Math.ceil(c.x+c.w)+1,Math.floor(c.y)-1,Math.ceil(c.y+c.h)+1];
     return '<text'+meta+(c.superscription?' data-superscription=""':'')+(c.pairStep==null?'':' x="0 '+c.pairStep+'"')+(c.printHan?' data-print-han=""':'')+(c.rangeDash?' data-range-dash="'+c.rangeDash+'"':'')+(c.paperApparatus?' data-proof-apparatus="true"':'')+(c.hideHatch?' visibility="hidden" pointer-events="none" aria-hidden="true"':'')+' data-clip="'+clip.join(' ')+'" transform="matrix('+[c.sx,0,0,c.sy,c.tx,c.ty].join(' ')+')" font-family="'+esc(c.family)+'"'+(c.weight===600?' font-weight="600"':'')+' font-size="100" fill="'+ink+'" style="fill:'+ink+'">'+esc(c.text)+'</text>';

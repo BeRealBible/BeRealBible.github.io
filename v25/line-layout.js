@@ -286,6 +286,43 @@
     }
   }
 
+  // The printed slot index deliberately leaves literal numbers and some
+  // punctuation untyped. A page number or parallel heading can also interrupt
+  // one verse in OCR order. Require two real body anchors, one print column
+  // and a unique, exact match in that verse, including any proof insertions.
+  // Bind for selection only: the original tags, IDs and glyph metrics stay put.
+  function linkInlineInk(words, tags, pre, post, getCanon) {
+    const unowned = w => w.inkOwner == null && !w.hideHatch && !w.paperApparatus &&
+      !w.superscription && /^[0-9“”‘’（），、。：；？！]+$/u.test(w.text);
+    const literal = i => tags[i]?.role === 'other' && !tags[i].ref && unowned(words[i]);
+    for (let i = 1; i < words.length - 1; i++) {
+      if (!literal(i) || tags[i-1].role !== 'body') continue;
+      const a = i-1, ref = tags[a].ref, left = words[a];
+      let b = i+1;
+      while (literal(b)) b++;
+      const right = words[b], col = left.printColumn;
+      if (!ref || tags[b]?.role !== 'body' || tags[b].ref !== ref ||
+          (col !== 0 && col !== 1) || right.printColumn !== col ||
+          left.hideHatch || right.hideHatch || left.superscription || right.superscription) continue;
+
+      const gap = [];
+      for (let j = a; j < b; j++) {
+        if (j > a) gap.push(words[j]);
+        if (post.has(j)) gap.push(...post.get(j));
+        if (pre.has(j+1)) gap.push(...pre.get(j+1));
+      }
+      if (gap.some(w => w.printColumn !== col || !unowned(w))) continue;
+      const ink = gap.map(w => w.text).join('');
+      const source = getCanon(ref).join('').replace(/[\s\u200B\u2060]/gu, '');
+      const match = left.text + ink + right.text, at = source.indexOf(match);
+      if (at < 0 || source.indexOf(match, at+1) !== -1) continue;
+      // Keep unrelated quote corrections outside parenthetical notes untouched.
+      if (!/[0-9（）]/u.test(ink) &&
+          source.lastIndexOf('（', at) <= source.lastIndexOf('）', at)) continue;
+      for (const w of gap) w.selectionOwner = a;
+    }
+  }
+
   function decode(page, scripture, tags) {
     assertCleanPayload(page);
     if (page.v !== VERSION) throw new Error('Unsupported LINE11 version: ' + String(page.v));
@@ -993,6 +1030,7 @@
       allocateSpanBoxes(L.items, L.availLeft, L.availRight, L.layoutCY, L.halfH, lineEm, true);
     }
 
+    linkInlineInk(words, tags, pre, post, getCanon);
     const raw = new Array(count);
     for (let j = 0; j < count; j++) {
       const b = slotBoxes[j] || [1, 1, 8, 8];
