@@ -1,4 +1,4 @@
-/* A draft on the actual printed sheet. The deck owns entry, exit, and
+/* A draft on the live chapter. The deck owns entry, exit, and
    layout; only a confirmed change replaces an address in the journal. */
 (()=>{
   'use strict';
@@ -39,7 +39,11 @@
       return parts;
     }
     function render(rows,label){
-      for(const [part,row] of draft.parts)part.classList.toggle('mc-red',rows.includes(row));
+      for(const [part,row] of draft.parts){
+        const selected=rows.includes(row);
+        part.classList.toggle('mc-red',selected);
+        if(part.hasAttribute('role'))part.setAttribute('aria-pressed',String(selected));
+      }
       draft.inkChanged();
       draft.title.textContent=label;
       draft.title.parentElement.setAttribute('aria-label',label);
@@ -87,20 +91,42 @@
         if(restored.every(r=>r?.ch===card.ch)&&new Set(restored).size===restored.length&&size(restored)<=5)
           rows=restored;
       }
+      const parts=fragments(svg,card),seen=new Set();
+      // One keyboard target per logical verse, regardless of wrapping or
+      // embedded headings. Expose the whole verse, not each painted glyph.
+      svg.removeAttribute('aria-hidden');
+      for(const [part,row] of parts){
+        if(seen.has(row.id))continue;
+        seen.add(row.id);
+        part.setAttribute('role','button');part.setAttribute('tabindex','0');
+        part.setAttribute('aria-label',row.ref+' '+scripture.quote([row],{bodyOnly:true}));
+      }
       draft={card,owner:scope(),scroll,title,others,inkChanged,aria:title.parentElement.getAttribute('aria-label'),
-        rows,parts:fragments(svg,card)};
+        rows,parts,svg};
       refresh();
       if(!refs)tell('轻点经文，可选中或取消，调整背经范围。');
     }
     function stop(){
       if(!draft)return;
       render(draft.card.rows,draft.card.label);
+      for(const part of draft.parts.keys()){
+        for(const name of ['role','tabindex','aria-label','aria-pressed'])part.removeAttribute(name);
+      }
+      draft.svg.setAttribute('aria-hidden','true');
       draft.title.parentElement.setAttribute('aria-label',draft.aria);
       pin.disabled=false;apply.disabled=true;
       draft=gesture=null;
       tell();
     }
 
+    deck.addEventListener('keydown',e=>{
+      if(!draft||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.defaultPrevented||
+         !['Enter',' '].includes(e.key)||draft.owner!==scope())return;
+      const row=draft.parts.get(e.target);
+      if(!row)return;
+      e.preventDefault();
+      if(!e.repeat)toggle(row.ref);
+    });
     // Let native pan-y and wheel scrolling through. A mouse drag uses the
     // same ink surface, but is never interpreted as a selection or a toss.
     deck.addEventListener('pointerdown',e=>{

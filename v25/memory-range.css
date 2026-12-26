@@ -1,6 +1,8 @@
 /* Single-card editor only. Keep the list selection toolbar unchanged. */
 #memory-deck.mw[data-study-mode] .mw-manage{gap:clamp(2px,1vw,10px);padding-inline:6px}
-.mw[data-study-mode] .mw-manage button{padding:0 clamp(5px,1.8vw,12px);white-space:nowrap;min-width:44px}
+.mw[data-study-mode] .mw-manage button{padding:0 clamp(5px,1.8vw,12px);white-space:nowrap;min-width:44px;min-height:44px}
+.mw[data-managing] [data-mw-verse][role=button]:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.mw[data-study-mode] #mw-discard button,.mw[data-study-mode] #mw-confirm button{min-height:44px}
 .mw[data-study-mode] .mw-manage [data-picked]{white-space:nowrap;font-size:13px}
 .mw .mw-manage [data-save-range]{font-weight:600;color:#744928}
 .mw .mw-manage button:disabled{color:#8d8479;opacity:.78;cursor:default}
