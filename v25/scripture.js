@@ -129,17 +129,17 @@
   function createContent(source){
     const books=new Map(source.books.map((book,index)=>[book.code,{...book,index}]));
     const joins=source.joined??(source.edition==='rules-3'?rules3Joins:null);
-    return view(books,joins,source.edition,null);
+    return view(books,joins,source.edition,null,source.superscriptionPolicy);
   }
   function create(source,paper){
     const content=createContent(source);
     return paper?content.bind(paper):content;
   }
-  function view(books,joins,edition,paper){
+  function view(books,joins,edition,paper,rubricPolicy){
     if((paper?.contentEdition!=null&&paper.contentEdition!==edition)||
        (paper?.fragments&&(!paper.edition||!paper.contentEdition)))throw Error('Layout / text edition mismatch');
     const cache=new Map(),links=new Map();
-    function bind(layout){return view(books,joins,edition,layout);}
+    function bind(layout){return view(books,joins,edition,layout,rubricPolicy);}
     function index(code){
       if(cache.has(code))return cache.get(code);
       const book=books.get(code);if(!book)return null;
@@ -211,7 +211,15 @@
     function quote(locs,{bodyOnly=false}={}){
       const out=[];
       function verseText(row){
-        if(!bodyOnly||row.lo!==1)return row.text;
+        if(row.lo!==1)return row.text;
+        const chapter=books.get(row.code).chapters[row.ch-1];
+        if(chapter?.firstBody!=null){
+          // In the paper edition the descriptive title and the verse are
+          // different publication units. No matching against displayed ink.
+          const include=bodyOnly?rubricPolicy?.bodyOnly===true:rubricPolicy?.quote!==false;
+          return include?row.text:chapter.firstBody;
+        }
+        if(!bodyOnly)return row.text;
         // Psalm superscriptions are also embedded in verse one. Only remove
         // the edition's exact prefix; parentheses can be scripture elsewhere.
         const rubric=books.get(row.code).chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;

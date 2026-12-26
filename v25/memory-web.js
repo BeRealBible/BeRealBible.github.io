@@ -1,5 +1,5 @@
-/* Web presentation of the shared memory deck. Keep the original physical
-   columns as one scrollable page, without making them into HTML paragraphs. */
+/* Shared web and host card view. Sources and edits are keyed by scripture
+   references; the card renderer needs no printed pages or layout pack. */
 (()=>{
   'use strict';
   const {selection,walk}=window.V25MemoryCards;
@@ -14,97 +14,71 @@
 
   const {records,save}=window.V25MemorySync;
 
-  // Keep each printed baseline, including stanza spacing. Only the gap
-  // between the last baseline of one column and the next one is synthetic.
-  function strip(paper){
-    const cache=new Map();
-    function appendPage(lines,page,ch){
-      const {words,slot,fit,rows}=window.PaperPage.excerptInk(page);
-      const baselines=window.PaperTextSelection.physicalRows(words);
-      const side=c=>Number(c.box[0]+c.box[2]/2>=rows.gutter);
-      for(const column of [0,1]){
-        const bands=new Map(),baseline=r=>fit.oy+r.centerY*fit.s;
-        const centers=rows.rows.filter(r=>r.column===column).map(baseline);
-        let left=Infinity,right=0;
-        for(const word of words){
-          if(side(word)!==column)continue;
-          let tag=word;
-          if(!word.ref){
-            // A printed reference can have several consecutive untagged
-            // digits. Find the enclosing tags on the same printed row.
-            // A wrapped heading may begin or end with an untagged number.
-            const inline=w=>w&&side(w)===column&&Math.abs(w.y-word.y)<=12;
-            let a=words[word.index-1],b=words[word.index+1];
-            while(inline(a)&&!a.ref)a=words[a.index-1];
-            while(inline(b)&&!b.ref)b=words[b.index+1];
-            if(inline(a)&&inline(b)){
-              if(a.ref!==b.ref)continue;
-              tag=a;
-            }else{
-              tag=inline(a)?a:b;
-              if(!inline(tag)||tag.role!=='heading'||Math.abs(tag.y+tag.h/2-(word.y+word.h/2))>=8)continue;
-            }
-          }
-          left=Math.min(left,word.x);right=Math.max(right,word.x+word.w);
-          if(parseInt(tag.ref,10)!==ch)continue;
-          const row=rows.rowFor[tag.index],mid=word.y+word.h/2;
-          const y=row?baseline(row):centers.find(v=>Math.abs(mid-v)<8)??mid;
-          if(!row&&y===mid)centers.push(mid);
-          if(!bands.has(y))bands.set(y,[]);
-          const items=bands.get(y),n=tag.role==='heading'?0:parseInt(tag.ref.split(':')[1],10);
-          if(items.at(-1)?.n!==n)items.push({n,ink:'',body:[],baselines});
-          if(baselines&&word.role==='body')items.at(-1).body.push(word);
-          items.at(-1).ink+=slot(word);
-        }
-        let last;
-        for(const y of [...bands.keys()].sort((a,b)=>a-b)){
-          const center=(lines.at(-1)?.center??-7)+(last===undefined?17:y-last);
-          lines.push({page,column,y,center,left,width:right-left,items:bands.get(y)});
-          last=y;
+  // A lightweight chapter proof in the existing card frame. Never build
+  // card text from page shapes. Its temporary letters support the same
+  // range editor and list-to-card transition as the desktop paper.
+  function strip(scripture){
+    const cache=new Map(),pitch=12.1,measure=16*pitch,width=measure+12,step=18;
+    const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const fonts=new Map([['𬸊','PaperGlyph2CE0A'],['𣎴','PaperGlyph233B4'],['𮙋','PaperGlyph2E64B']]);
+    const serif='SimSun,Songti SC,Noto Serif CJK SC,PaperSerif,PaperRares,serif';
+    function glyph(text,x,size,role,ref){
+      const font=fonts.get(text)||(role==='heading'?'PaperHeading,'+serif:serif);
+      return '<text data-role="'+role+'"'+(ref?' data-ref="'+esc(ref)+'"':'')+
+        ' font-size="100" font-family="'+font+'" transform="translate('+x+' 4) scale('+(size/100)+')">'+esc(text)+'</text>';
+    }
+    function fragments({code,ch}){
+      const chapter=scripture.index(code)?.chunks.find(v=>v.chapter===ch);
+      if(!chapter)throw Error('未找到经文上下文');
+      const result=[];
+      function append(row,value,heading=false){
+        // Two half-width digits share a single em. Keep the original
+        // Unicode text in one cluster, including at a card line break.
+        const cs=heading?Array.from(value):value.match(/[0-9]{1,2}|./gsu)||[];
+        const size=heading?10.2:11.8;
+        const label=row.lo===row.hi?String(row.lo):row.lo+'–'+row.hi;
+        for(let offset=0;offset<cs.length;){
+          const first=offset===0,marker=!heading&&first?label:'';
+          const left=marker?4.8*marker.length+2:0;
+          let count=Math.min(cs.length-offset,Math.floor((measure-left)/pitch));
+          // Keep a closing mark with its preceding word, and an opening
+          // quote with its following word. This affects no source offsets.
+          while(count>1&&offset+count<cs.length&&
+            (/[，、。？！；：）”’》】]/u.test(cs[offset+count])||/[（“‘《【]/u.test(cs[offset+count-1])))count--;
+          const begin=heading?(width-count*pitch)/2:6;
+          const x=begin+left,ref=heading?'':row.ref;
+          const ink=cs.slice(offset,offset+count).map((c,i)=>glyph(c,x+i*pitch,size,heading?'heading':'body',ref)).join('');
+          result.push({row:heading?null:row,marker:marker?glyph(marker,begin,7.8,'verse',ref):'',ink,x,w:count*pitch});
+          offset+=count;
         }
       }
-    }
-    async function load({code,ch}){
-      const pages=[];
-      paper.pages.forEach((p,i)=>{
-        if(paper.books[p.b]?.code===code&&parseInt(p.start,10)<=ch&&parseInt(p.end,10)>=ch)pages.push(i);
-      });
-      if(window.V25PaperDelivery)await window.V25PaperDelivery.ensure(pages);
-      // A restored card needs its own chapter and exact type metrics, not
-      // the unrelated spread behind the dialog.
-      else await Promise.all([window.V25LibraryBoot?.fonts,...pages.map(n=>paper.load(n))]);
-      const lines=[];
-      for(const page of pages)appendPage(lines,page,ch);
-      return lines;
-    }
-    function markedLine(item){
-      // Same physical glyphs, baseline, padding and saved-ink CSS as the
-      // reader. Verse numbers and surrounding unmarked text stay on paper.
-      const bands=window.PaperTextSelection.savedBands(item.body,item.baselines);
-      const rects=bands.map(({x,y,width,height,rx})=>
-        '<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="'+rx+'"/>').join('');
-      return '<g class="mc-ink"><g class="paper-ink-mark paper-ink-mark--saved">'+rects+'</g>'+item.ink+'</g>';
+      for(const row of chapter.rows){
+        for(const title of scripture.headings(row))append(row,title.text,true);
+        append(row,scripture.quote([row],{bodyOnly:true}));
+      }
+      return result;
     }
     return async (card,ink=false)=>{
       const key=card.code+':'+card.ch;
       if(!cache.has(key)){
-        const job=load(card);cache.set(key,job);
-        job.catch(()=>{if(cache.get(key)===job)cache.delete(key);});
+        cache.set(key,fragments(card));
         if(cache.size>5)cache.delete(cache.keys().next().value);
       }
-      const rows=await cache.get(key);
-      const hit=o=>o.n>=card.lo&&o.n<=card.hi;
-      const start=rows.findIndex(r=>r.items.some(hit)),end=rows.findLastIndex(r=>r.items.some(hit));
-      if(start<0)throw Error('Missing verse');
-      const origin=rows[0].center-10,height=rows.at(-1).center+11-origin;
-      const width=Math.max(196,...rows.map(r=>r.width+6));
-      const body=rows.map((r,i)=>{
-        const text=r.items.map(o=>!hit(o)?o.ink:ink?markedLine(o):'<g class="mc-red">'+o.ink+'</g>').join('');
-        return '<g data-sheet="'+r.page+'" data-side="'+r.column+'" data-line="'+i+
-          '" transform="translate('+(3-r.left)+' '+(r.center-r.y-origin)+')">'+text+'</g>';
+      const lines=cache.get(key),selected=new Set(card.rows.map(r=>r.id));
+      let start=-1,end=-1;
+      const body=lines.map((line,i)=>{
+        let fragment=line.ink;
+        if(line.row&&selected.has(line.row.id)){
+          if(start<0)start=i;end=i;
+          const band='<g class="paper-ink-mark paper-ink-mark--saved"><rect x="'+(line.x-.6)+'" y="-8.3" width="'+(line.w+1.2)+'" height="14.5" rx="1.3"/></g>';
+          fragment='<g class="'+(ink?'mc-ink':'mc-red')+'">'+(ink?band:'')+fragment+'</g>';
+        }
+        return '<g data-line="'+i+'" transform="translate(0 '+(step*i+10)+')">'+line.marker+fragment+'</g>';
       });
-      return {top:(rows[start].center-10)/height,bottom:(rows[end].center+10)/height,
-        svg:'<svg aria-hidden="true" viewBox="0 0 '+width+' '+height+'">'+body.join('')+'</svg>'};
+      if(start<0)throw Error('未找到经文');
+      const height=lines.length*step+2;
+      return {top:start*step/height,bottom:((end+1)*step+2)/height,
+        svg:'<svg aria-hidden="true" fill="#29251f" viewBox="0 0 '+width+' '+height+'">'+body.join('')+'</svg>'};
     };
   }
 
@@ -219,7 +193,7 @@
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry}){
-    const print=strip(paper),verified=new Set();
+    const print=strip(scripture),verified=new Set();
     window.V25MemorySync.connect(row=>{
       const id=row.code+'.'+row.ref;
       if(verified.has(id))return true;
@@ -676,15 +650,6 @@
     reduced.addEventListener('change',finishFlight);
     shell.addEventListener('pointerdown',e=>{
       if(!e.target.closest('[data-expand],[data-collapse],[data-list],[data-cards]'))finishFlight();
-      // A direct corner tap can bypass selection. Begin only the requested
-      // local pack read on contact; don't decode the entire visible list.
-      const corner=e.target.closest('[data-expand]');
-      if(!e.isPrimary||e.button||!window.PAPER_ANDROID||window.V25PaperDelivery||
-         (!corner&&!e.target.closest('[data-cards]'))||studying()||managing())return;
-      const card=deck[corner?+corner.previousElementSibling.dataset.index:selected?at:0];
-      if(!card||parked?.card===card)return;
-      const page=paper.lookup(card.code,card.ref);
-      if(Number.isInteger(page)&&!paper.get(page))paper.load(page).catch(()=>{});
     },true);
     for(const event of ['keydown','wheel'])shell.addEventListener(event,finishFlight,true);
     const mix=(a,b,p)=>a+(b-a)*p;

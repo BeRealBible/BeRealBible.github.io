@@ -47,7 +47,7 @@
   const pageKeys=nums=>[...new Set(nums.filter(printed).map(keyOf))];
   const ready=nums=>pageKeys(nums).every(k=>resident.has(k));
   const ensure=nums=>Promise.all(pageKeys(nums).map(k=>loadKey(k)));
-  // Quotations of split verses use the adjoining physical ink synchronously.
+  // Only the semantic address index is needed to find split verses.
   // Include only actual continuations, even across a 32-page bundle boundary.
   const spreads=new Map();
   function pagesFor(sp){
@@ -55,9 +55,9 @@
     const ids=[sp,sp+1];
     for(const [edge,step] of [[sp,-1],[sp+1,1]]){
       if(!printed(edge))continue;
-      let groups=new Set(D.tags(edge).filter(t=>t.role==='body').map(t=>t.group));
+      let groups=new Set(D.refs(edge));
       for(let n=edge+step;groups.size&&D.pages[n]?.b===D.pages[edge].b;n+=step){
-        groups=new Set(D.tags(n).filter(t=>t.role==='body'&&groups.has(t.group)).map(t=>t.group));
+        groups=new Set(D.refs(n).filter(ref=>groups.has(ref)));
         if(groups.size)ids.push(n);
       }
     }spreads.set(sp,ids);return ids;
