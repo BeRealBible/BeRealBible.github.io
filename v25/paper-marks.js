@@ -53,15 +53,16 @@
           else c.fillText(el.textContent,at('x'),at('y'));
           continue;
         }
-        const path=new win.Path2D(el.localName==='path'?attr('d',''):'');
-        if(el.localName==='line'){path.moveTo(at('x1'),at('y1'));path.lineTo(at('x2'),at('y2'));}
-        if(el.localName==='circle')path.arc(at('cx'),at('cy'),at('r'),0,Math.PI*2);
+        const path=el.localName==='path'?new win.Path2D(attr('d','')):null;
+        if(!path)c.beginPath();
+        if(el.localName==='line'){c.moveTo(at('x1'),at('y1'));c.lineTo(at('x2'),at('y2'));}
+        if(el.localName==='circle')c.arc(at('cx'),at('cy'),at('r'),0,Math.PI*2);
         if(el.localName==='rect'){
-          if(path.roundRect)path.roundRect(at('x'),at('y'),at('width'),at('height'),at('rx'));
-          else path.rect(at('x'),at('y'),at('width'),at('height'));
+          if(c.roundRect)c.roundRect(at('x'),at('y'),at('width'),at('height'),at('rx'));
+          else c.rect(at('x'),at('y'),at('width'),at('height'));
         }
-        if(fill!=='none'){c.globalAlpha=alpha*(style?+style.fillOpacity:value(el,'fill-opacity',1));c.fill(path);}
-        if(stroke!=='none'){c.globalAlpha=alpha*(style?+style.strokeOpacity:value(el,'stroke-opacity',1));c.stroke(path);}
+        if(fill!=='none'){c.globalAlpha=alpha*(style?+style.fillOpacity:value(el,'fill-opacity',1));if(path)c.fill(path);else c.fill();}
+        if(stroke!=='none'){c.globalAlpha=alpha*(style?+style.strokeOpacity:value(el,'stroke-opacity',1));if(path)c.stroke(path);else c.stroke();}
       }finally{c.restore();}
     }
   }
@@ -122,6 +123,9 @@
       }
       for(const el of top.querySelectorAll('[data-card-wave]'))el.setAttribute('fill',css('--v25-recall','#245e98'));
       for(const el of top.querySelectorAll('[data-selection-dash],[data-search-line]'))el.setAttribute('stroke',css('--v25-locate','#bc322a'));
+      // The <use> instance has no html ancestor. Resolve the same switch
+      // here instead of leaving the stylesheet's display:none default.
+      for(const cues of top.querySelectorAll('[data-qap-paper-cues]'))cues.style.display='inline';
       for(const el of top.querySelectorAll('[data-qap-paper-cues] line')){
         const privateCue=el.hasAttribute('data-note-cue');
         const color=privateCue?'#9b624770':'#a0804f63';
@@ -130,7 +134,7 @@
         el.setAttribute('stroke-linecap','round');if(themed)el.setAttribute('stroke-opacity','.64');
       }
       for(const el of top.querySelectorAll('[data-chapter-counts] path,[data-chapter-counts] text')){
-        const color=css('--read-muted','#796952');
+        const color=themed?css('--read-muted','#796952'):'#796952';
         if(el.localName==='path'){
           el.setAttribute('stroke',color);el.setAttribute('stroke-width','.91');el.setAttribute('fill','none');
           el.setAttribute('stroke-linecap','round');el.setAttribute('stroke-linejoin','round');
