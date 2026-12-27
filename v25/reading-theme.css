@@ -72,10 +72,10 @@ html[data-reading-theme] :is(body,.stage-wrap,#stage,#reader-rule-loading,.pcz-i
 [data-book-ink=line] #flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-text{box-shadow:inset 0 -.054em var(--pick-line)}
 #stage [data-ink-art=wash]{fill:var(--pick-wash)}
 #stage [data-ink-art=line]{fill:var(--pick-line)}
-[data-reading-theme] .paper svg[data-pdf] text.vf-found{fill:var(--read-accent)!important}
-[data-reading-theme] .paper svg[data-pdf] .vf-word-layer{fill:var(--rt-mark);fill-opacity:1}
-[data-reading-theme] .paper svg[data-pdf] text.vf-word{fill:var(--rt-deep)!important}
-[data-reading-theme] .paper svg[data-pdf] text[data-paper-emphasis]{fill:var(--print-active-ink)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-found{fill:var(--read-accent)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] .vf-word-layer{fill:var(--rt-mark);fill-opacity:1}
+[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-word{fill:var(--rt-deep)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] text[data-paper-emphasis]{fill:var(--print-active-ink)!important}
 [data-reading-theme] [data-chapter-counts]{color:var(--read-muted)}
 [data-reading-theme] [data-qap-paper-cues]>line{stroke:var(--rt-outline);stroke-opacity:.64}
 [data-reading-theme] [data-qap-paper-cues]>line[data-note-cue]{stroke:var(--rt-ring)}

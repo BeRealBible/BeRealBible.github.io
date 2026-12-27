@@ -176,8 +176,8 @@ html[data-rd-preview] .vf-result-tab{visibility:hidden}
   #vf-tab svg{width:14px;height:14px}
   #reading-history :is(.pcz-button,.rh-toggle) svg{width:14px;height:14px}
 }
-.paper svg .vf-word-layer{fill:#ebc57e;fill-opacity:.78}
-.paper svg text.vf-word{fill:#633813!important}
+.book :where(article) svg .vf-word-layer{fill:#ebc57e;fill-opacity:.78}
+.book :where(article) svg text.vf-word{fill:#633813!important}
 
 /* The joined shelf belongs to the input mode, not to a host. */
 html[data-pc-finder] #reading-history .rh-directory{display:none}

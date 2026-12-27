@@ -132,4 +132,3 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
   opacity:0;clip-path:inset(100%);color:#26241e;
 }
 #book .paper-vector-turn{will-change:transform}
-#book .paper.under-curl>svg[data-pdf]{will-change:clip-path}

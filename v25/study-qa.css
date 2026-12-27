@@ -289,13 +289,13 @@ html[data-study-marks] [data-qap-paper-cues]{display:inline}
 [data-qap-paper-cues]>line{stroke:#a0804f63;stroke-width:var(--qap-cue-width,.9px);stroke-linecap:round}
 [data-qap-paper-cues]>line[data-note-cue]{stroke:#9b624770}
 [data-chapter-counts]{pointer-events:none;user-select:none;-webkit-user-select:none;color:#796952}
-/* Outrank the paper-wide .paper svg text rule, which is only for printed ink. */
-.paper svg [data-chapter-counts] text{fill:currentColor;font-family:system-ui,sans-serif;font-weight:600;font-variant-numeric:tabular-nums}
-.paper svg [data-chapter-counts] path{stroke:currentColor;fill:none;stroke-width:.91;stroke-linecap:round;stroke-linejoin:round}
-.paper svg [data-chapter-badge-hit]{fill:transparent;pointer-events:all;cursor:pointer}
-.paper svg [data-chapter-total]{outline:none;-webkit-tap-highlight-color:transparent}
-.paper svg [data-chapter-total]:focus-visible [data-chapter-badge-hit]{fill:#bda78535;stroke:currentColor;stroke-width:.8}
-@media(hover:hover){.paper svg [data-chapter-total]:hover [data-chapter-badge-hit]{fill:#bda78524}}
+/* Outrank the paper-wide .book :where(article) svg text rule, which is only for printed ink. */
+.book :where(article) svg [data-chapter-counts] text{fill:currentColor;font-family:system-ui,sans-serif;font-weight:600;font-variant-numeric:tabular-nums}
+.book :where(article) svg [data-chapter-counts] path{stroke:currentColor;fill:none;stroke-width:.91;stroke-linecap:round;stroke-linejoin:round}
+.book :where(article) svg [data-chapter-badge-hit]{fill:transparent;pointer-events:all;cursor:pointer}
+.book :where(article) svg [data-chapter-total]{outline:none;-webkit-tap-highlight-color:transparent}
+.book :where(article) svg [data-chapter-total]:focus-visible [data-chapter-badge-hit]{fill:#bda78535;stroke:currentColor;stroke-width:.8}
+@media(hover:hover){.book :where(article) svg [data-chapter-total]:hover [data-chapter-badge-hit]{fill:#bda78524}}
 html[data-study-marks] :where(.compare-slip__chunk) :is([data-qap-mark],[data-note-mark]){
   text-decoration-line:underline;text-decoration-color:#a0804f63;
   text-decoration-thickness:max(1px,.045em);text-underline-offset:.14em;text-decoration-skip-ink:none;
