@@ -145,6 +145,16 @@
     papers[n&1].parentNode.appendChild(host);
     standby.set(n,host);
   }
+  const pausedControls=new WeakMap();
+  function resumeControls(host){
+    const controls=pausedControls.get(host);
+    if(!controls)return;
+    pausedControls.delete(host);
+    for(const [el,tab] of controls){
+      if(tab===null)el.removeAttribute('tabindex');
+      else el.setAttribute('tabindex',tab);
+    }
+  }
   function switchBed(side,next){
     const previous=papers[side];
     const id=previous.id,label=previous.getAttribute('aria-label');
@@ -152,19 +162,22 @@
     // A cut-off page has no hit region. Silence it for assistive tech and
     // disable its few controls, not the entire inherited SVG style tree.
     previous.className='';previous.setAttribute('aria-hidden','true');previous.dataset.turnOrigin='';
+    // SVG controls do not reflect HTMLElement.inert. Disable tab stops,
+    // restoring the exact attribute before any badge group can be reused.
+    const controls=[];
     for(const el of previous.querySelectorAll('button,[tabindex],a[href]')){
-      if(!el.inert){el.inert=true;el.dataset.turnPaused='';}
+      controls.push([el,el.getAttribute('tabindex')]);el.setAttribute('tabindex','-1');
     }
+    if(controls.length)pausedControls.set(previous,controls);
     next.removeAttribute('data-turn-standby');next.removeAttribute('data-turn-origin');
     next.id=id;next.className='paper '+id;next.removeAttribute('aria-hidden');
-    for(const el of next.querySelectorAll('[data-turn-paused]')){
-      el.inert=false;delete el.dataset.turnPaused;
-    }
+    resumeControls(next);
     if(label)next.setAttribute('aria-label',label);
     papers[side]=next;
     return previous;
   }
   function retire(host,n,keep){
+    resumeControls(host);
     const svg=host.firstElementChild;
     if(!keep||!svg||Number(svg.dataset.pdf)!==n){host.remove();return;}
     for(const layer of host.querySelectorAll('[data-footnote-anchor],.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-counts],[data-reader-note-layer],[data-reader-strokes]'))layer.remove();
@@ -367,6 +380,8 @@
     }
   }
   window.addEventListener('v25-print-change',()=>{
+    // A late font response cannot replace the landing face mid-turn.
+    if(fold)interrupt(true);
     // Rebind the ink only. Neither jump nor resize: the active verse, camera,
     // saved highlights and history still belong to this exact physical spread.
     render({preserveSelection:true,keepFocus:true});
