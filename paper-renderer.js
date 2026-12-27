@@ -383,11 +383,15 @@
   // SAME affine map. On touch, retain its printed front/back as small raster
   // layers and move the layers. Do not clear, texture, clip or repaint a
   // multi-megapixel screen surface on every finger/animation frame.
+  // Selection-only faces never participate in page metrics or retained ink.
+  // Their first use must not evict the reverse turn under a reader's finger.
+  Renderer.printChanged=event=>!event?.fontfaces?.length||event.fontfaces.some(
+    face=>!/^PaperActive(?:Print|Serif)$/.test(face.family.replace(/["']/g,'')));
   function bandInk(host,painter){
     const doc=host.ownerDocument,cache=new Map(),mem=Number(root.navigator?.deviceMemory)||4;
     const budget=mem<=2?3400000:mem<=4?5200000:7200000;let cached=0;
     const invalidate=()=>{cache.clear();cached=0;};
-    doc.fonts?.addEventListener?.('loadingdone',invalidate);
+    doc.fonts?.addEventListener?.('loadingdone',e=>{if(Renderer.printChanged(e))invalidate();});
     root.addEventListener?.('v25-theme-change',invalidate);
     root.addEventListener?.('v25-print-change',invalidate);
     let layer,faces,view,slots,noteFaces,noteBands;

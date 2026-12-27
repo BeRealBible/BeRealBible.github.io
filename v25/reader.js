@@ -198,7 +198,7 @@
     (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,retained);
   if(retained){
     const reset=()=>{discardFaces();warmNeighbour();};
-    document.fonts?.addEventListener?.('loadingdone',reset);
+    document.fonts?.addEventListener?.('loadingdone',e=>{if(window.PaperSheetRenderer.printChanged(e))reset();});
     window.addEventListener('v25-theme-change',reset);
     window.addEventListener('v25-print-change',reset);
     document.addEventListener('visibilitychange',reset);

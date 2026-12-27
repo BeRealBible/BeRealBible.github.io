@@ -114,11 +114,20 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 
 /* Same geometry and type hints as the live SVG. Unlike display:none, an
    unpainted sibling keeps its text layout when it becomes the active bed. */
-#book :is([data-turn-standby],[data-turn-origin]){
-  position:absolute;left:0;top:0;width:480px;height:704px;overflow:hidden;
-  opacity:0;pointer-events:none;user-select:none;color:#26241e;
+/* Touch has no grabbing cursor. Flipping an inherited cursor or one of
+   the binding's custom properties should not restyle thousands of glyphs. */
+#stage[data-paper-paint="flat-touch"],
+#stage[data-paper-paint="flat-touch"] #book article{cursor:default}
+#book article{
+  --edge-left-extent:initial;--edge-right-extent:initial;
+  --desk-cover-left:initial;--desk-cover-width:initial;
 }
-#book :is([data-turn-standby],[data-turn-origin])>svg{
-  display:block;width:480px;height:704px;font-family:var(--serif);
-  overflow:visible;text-rendering:geometricPrecision;
+#book article>svg[data-pdf]{
+  display:block;width:480px;height:704px;font-family:var(--serif);overflow:visible;
+  text-rendering:geometricPrecision;cursor:default;pointer-events:auto;
+}
+#book article>svg[data-pdf]>text[data-role]{cursor:text;-webkit-touch-callout:none}
+#book article:is([data-turn-standby],[data-turn-origin]){
+  position:absolute;left:0;top:0;width:480px;height:704px;overflow:hidden;
+  opacity:0;clip-path:inset(100%);pointer-events:none;user-select:none;color:#26241e;
 }
