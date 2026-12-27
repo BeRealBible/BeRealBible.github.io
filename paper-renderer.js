@@ -189,13 +189,14 @@
   // leaf can peel briefly at the corner, but then its rows turn together.
   // Releasing the lag smoothly avoids a twisted, accordion-like silhouette.
   const smoothstep=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  const retainedCols=8,stripWidth=480/retainedCols;
   function surface(options,cols=6,rows=4){
     const dir=options.direction<0?-1:1,p=clamp(options.progress,0,1);
     const radius=clamp(options.radius??392,12,480),gy=clamp(options.grabY??600,0,704);
     const top=options.corner?options.corner==='top':gy<352,vertical=p===0||p===1?0:clamp(options.vertical||0,-210,210);
     // The older roll used one profile across the entire height of the sheet.
     // No corner lag or vertical twist: corresponding points stay 704px apart.
-    if(options.smooth){cols=options.retained?8:14;rows=1;}
+    if(options.smooth){cols=options.retained?retainedCols:14;rows=1;}
     const us=knots(480,cols,radius),vs=options.smooth?[0,704]:knots(704,rows,gy),triangles=[],points=[];
     const profile=options.smooth?us.map(u=>P.point({direction:dir,radius,grabY:0,progress:p,vertical:0},u,0)):null;
     for(const v of vs){
@@ -389,54 +390,131 @@
     doc.fonts?.addEventListener?.('loadingdone',invalidate);
     root.addEventListener?.('v25-theme-change',invalidate);
     root.addEventListener?.('v25-print-change',invalidate);
-    let layer,faces,inner,top,bottom,r,slots;
-    function prepare(front,back){
+    let layer,faces,view,slots,noteFaces,noteBands;
+    function viewport(){
       const box=host.getBoundingClientRect(),scale=box.width/960||1,vv=root.visualViewport,vp=doc.documentElement;
       const x=((vv?.offsetLeft||0)-box.left)/scale,y=((vv?.offsetTop||0)-box.top)/scale;
       const width=(vv?.width||vp.clientWidth)/scale,height=(vv?.height||vp.clientHeight)/scale;
-      inner=clamp(Math.floor((Math.max(x-480,480-x-width)-10)/16)*16,0,464);
-      top=clamp(Math.floor((y-480*P.SLOPE-12)/16)*16,0,688);
-      bottom=clamp(Math.ceil((y+height+480*P.SLOPE+12)/16)*16,top+16,704);
+      const inner=clamp(Math.floor((Math.max(x-480,480-x-width)-10)/16)*16,0,464);
+      const top=clamp(Math.floor((y-480*P.SLOPE-12)/16)*16,0,688);
+      const bottom=clamp(Math.ceil((y+height+480*P.SLOPE+12)/16)*16,top+16,704);
       const limit=Math.sqrt(budget/(2*(480-inner)*(bottom-top)));
-      r=Math.max(.5,Math.floor(4*Math.min(scale*(root.devicePixelRatio||1)*(vv?.scale||1),limit,6))/4);
+      const r=Math.max(.5,Math.floor(4*Math.min(scale*(root.devicePixelRatio||1)*(vv?.scale||1),limit,6))/4);
+      return {inner,top,bottom,r};
+    }
+    function prepare(front,back,light,direction,box){
+      view=box;
       layer=doc.createElement('div');layer.className='paper-turn-ink';layer.setAttribute('aria-hidden','true');
       layer.style.cssText='position:absolute;left:0;top:0;width:960px;height:704px;z-index:8;pointer-events:none;';
       host.appendChild(layer);host.dataset.turnInk='retained-bands';faces=[front,back];slots=null;
+      const ink=root.V25ReaderNoteInk;
+      noteFaces=ink?.turnFace?faces.map(page=>ink.turnFace(host,page)):null;
+      if(!noteFaces?.some(Boolean))noteFaces=null;
     }
-    function band(index,x,y,w,h){
+    // Only the two strips adjoining the finger can differ from an idle
+    // 60-unit grid. Keep the exact contact knot, not a quantised grip.
+    // Copy the corresponding pixels instead of laying out the ink again.
+    function copyGrid(c,index,x,w,flip,box){
+      const {inner,r}=box;
+      const left=flip?0:inner,right=flip?480-inner:480;
+      const pieces=[];
+      for(let p=Math.floor(x/stripWidth)*stripWidth;p<x+w-1e-6;p+=stripWidth){
+        const lo=Math.max(left,p),hi=Math.min(right,p+stripWidth);
+        // Missing backs also enter the LRU on the fixed grid. Turning back
+        // grabs the other edge, almost never at the exact same subpixel.
+        const src=band(index,flip?480-hi:lo,flip?480-lo:hi,flip,box,true);
+        // A contact within half a pixel of the edge still owns one pixel.
+        pieces.push([src,Math.max(1-src.width,Math.round((lo-x)*r))]);
+      }
+      if(!pieces.length)return false;
+      const ctx=c.getContext('2d');
+      for(const [src,dx] of pieces)ctx.drawImage(src,dx,0);
+      return true;
+    }
+    function band(index,u0,u1,flip,box,grid=false){
+      const {top:y,bottom,r}=box,x=flip?480-u1:u0,w=u1-u0,h=bottom-y;
       const key=[index,x,y,w,h,r].join(':'),old=cache.get(key);
       if(old){cache.delete(key);cache.set(key,old);return old;}
       const c=doc.createElement('canvas');c.width=Math.max(1,Math.round(w*r));c.height=Math.max(1,Math.round(h*r));
       const n=c.width*c.height;
+      c.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;width:'+w+'px;height:'+h+'px;';
+      // Contact-specific cuts live only in slots. Caching them could evict
+      // a fixed strip still needed for the other face of this very frame.
+      const cut=(u0!==box.inner&&u0%stripWidth!==0)||u1%stripWidth!==0;
+      if(!grid&&cut&&copyGrid(c,index,x,w,flip,box))return c;
       while(cache.size&&(cached+n>budget||cache.size>=64)){
         const [k,v]=cache.entries().next().value;cache.delete(k);cached-=v.width*v.height;
       }
       painter(c,index,r,{x,y,w,h});
-      c.style.cssText='position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;width:'+w+'px;height:'+h+'px;';
       cache.set(key,c);cached+=n;return c;
     }
+    // Detached nodes only. Never call prepare() or alter a live curl here.
+    // When both directions are reachable, reserve the two starting faces
+    // first. Spare pixels go to the backs, from spine to rim in reveal order.
+    function* warm(turns,bothEdges){
+      const box=viewport(),{inner,top,bottom,r}=box;
+      const strips=[];
+      for(let end=480;end>inner;end-=stripWidth)strips.push([Math.max(inner,end-stripWidth),end]);
+      const front=turns.map(t=>[t.front,t.dir<0]),back=turns.map(t=>[t.back,t.dir>0]);
+      // A single visible outer edge still gets its entire leaf first.
+      const groups=bothEdges?[front,back]:turns.map((_,i)=>[front[i],back[i]]);
+      let room=budget;
+      for(const group of groups){
+        for(const [a,b] of group===back?strips.slice().reverse():strips){
+          const pixels=Math.round((b-a)*r)*Math.round((bottom-top)*r)*group.length;
+          if(pixels>room)return;
+          room-=pixels;
+          for(const [face,flip] of group){band(face,a,b,flip,box,true);yield;}
+        }
+      }
+    }
+    // Only a mounted strip gets a note sibling. Never write private marks
+    // into an LRU canvas, a prewarmed face or a contact-specific grid copy.
+    function mountBand(parent,side,u0,u1,flip){
+      const node=band(faces[side],u0,u1,flip,view);
+      node.style.visibility='hidden';parent.appendChild(node);
+      const note=noteFaces?.[side]?.(flip?480-u1:u0,view.top,u1-u0,view.bottom-view.top);
+      if(note){
+        note.style.cssText+=';'+node.style.cssText;
+        parent.appendChild(note);
+        (noteBands??=new Map()).set(node,note);
+      }
+      return node;
+    }
     function draw(s){
+      const {inner,top}=view;
       if(!slots){
         const frag=doc.createDocumentFragment();
         slots=s.us.slice(1).map((u1,k)=>{
           const u0=Math.max(s.us[k],inner);if(u1<=u0)return null;
-          const pair=faces.map((face,side)=>{
-            const flip=(s.dir<0)!==(side===1),node=band(face,flip?480-u1:u0,top,u1-u0,bottom-top);
-            node.style.visibility='hidden';frag.appendChild(node);return node;});
+          const pair=faces.map((_,side)=>{
+            // A tight cache may hold the two fronts rather than four faces.
+            // Don't evict either one just to mount an invisible back at p=0.
+            if(side&&4*(480-inner)*(view.bottom-top)*view.r**2>budget)return null;
+            return mountBand(frag,side,u0,u1,(s.dir<0)!==(side===1));});
           return {u0,u1,pair,side:-1,z:-1};
         });layer.appendChild(frag);
       }
       const bands=slots.map((v,k)=>k).filter(k=>slots[k]).sort((a,b)=>s.triangles[2*a].z-s.triangles[2*b].z);
       bands.forEach((k,z)=>{
         const t=s.triangles[2*k],a=slots[k],side=t.front?0:1,flip=(s.dir<0)!==(side===1);
-        const [xx,yx,xy,yy,dx,dy]=t.m,u=flip?a.u1:a.u0,f=flip?-1:1,node=a.pair[side];
-        if(side!==a.side){if(a.side>=0)a.pair[a.side].style.visibility='hidden';node.style.visibility='visible';a.side=side;a.z=-1;}
-        if(z!==a.z){node.style.zIndex=z;a.z=z;}
-        node.style.transform='matrix('+[f*xx,f*yx,xy,yy,xx*u+xy*top+dx,yx*u+yy*top+dy].join(',')+')';
+        const node=a.pair[side]??=mountBand(layer,side,a.u0,a.u1,flip),note=noteBands?.get(node);
+        if(side!==a.side){
+          if(a.side>=0){
+            const old=a.pair[a.side],previous=noteBands?.get(old);
+            old.style.visibility='hidden';if(previous)previous.style.visibility='hidden';
+          }
+          node.style.visibility='visible';if(note)note.style.visibility='visible';
+          a.side=side;a.z=-1;
+        }
+        if(z!==a.z){node.style.zIndex=z;if(note)note.style.zIndex=z;a.z=z;}
+        const [xx,yx,xy,yy,dx,dy]=t.m,u=flip?a.u1:a.u0,f=flip?-1:1;
+        const transform='matrix('+[f*xx,f*yx,xy,yy,xx*u+xy*top+dx,yx*u+yy*top+dy].join(',')+')';
+        node.style.transform=transform;if(note)note.style.transform=transform;
       });return true;
     }
-    function hide(){layer?.remove();layer?.replaceChildren();layer=null;slots=null;delete host.dataset.turnInk;}
-    return {prepare,draw,hide};
+    function hide(){layer?.remove();layer?.replaceChildren();layer=slots=noteFaces=noteBands=null;delete host.dataset.turnInk;}
+    return {prepare,draw,hide,warm,viewport};
   }
   let vectorSerial=0;
   Renderer.vector=function(host,renderPage,painter,croppedInk=false,retainedTouch=false){
@@ -447,13 +525,16 @@
     let layer,defs,shadow,stock,group,nodes,faces,dir,prefix,lastOrder='',gridKey='',tiles,patches,pages,accelerated;
     function hide(){motion?.hide();layer?.remove();layer=patches=defs=group=stock=shadow=faces=tiles=nodes=null;lastOrder=gridKey='';delete host.dataset.curlProgress;delete host.dataset.curlHeight;delete host.dataset.curlCorner;}
     function prepare(front,back,direction,light=false){
+      // Read the camera before mounting either the SVG or the strip layer.
+      // A newly inserted leaf would otherwise force layout during pointermove.
+      const box=motion?.viewport?.();
       hide();dir=direction;prefix='turn-leaf-'+(++vectorSerial)+'-';
       layer=make('svg',{class:'paper-vector-turn',viewBox:'0 0 960 704','aria-hidden':'true'});defs=make('defs');layer.appendChild(defs);
       pages=[front,back];faces=null;
       shadow=make('path',{fill:'#4d3c2b'});stock=make('path',{fill:'#f8f3e4','fill-rule':'nonzero'});group=make('g');
       layer.append(shadow,stock,group);host.appendChild(layer);nodes=[];host.dataset.renderer='svg-curved-sheet';
       accelerated=!!motion;
-      if(accelerated)try{motion.prepare(front,back,light,direction);}catch{motion.hide();accelerated=false;}
+      if(accelerated)try{motion.prepare(front,back,light,direction,box);}catch{motion.hide();accelerated=false;}
       if(!accelerated)prepareVectors();
     }
     function prepareVectors(){
@@ -508,7 +589,7 @@
       host.dataset.curlProgress=p.toFixed(4);host.dataset.curlHeight=Math.max(...s.points.map(q=>q.z)).toFixed(2);
       host.dataset.curlCorner=options.smooth?'none':options.corner||((options.grabY??600)<352?'top':'bottom');return maskFor(s).css;
     }
-    return {prepare,draw,hide};
+    return {prepare,draw,hide,warm:retained?motion.warm:null};
   };
   Renderer.vectorSurface=surface;Renderer.vectorMask=maskFor;
   Renderer.projectBoundPoint=projectBoundPoint;
