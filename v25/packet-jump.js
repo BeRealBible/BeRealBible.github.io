@@ -509,6 +509,8 @@
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
       const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
+      // Keep the original pullback duration, whether CSS or canvas owns it.
+      const pullMs=170;
       let zoomOut=null;
       // Pull the actual print out to book scale on the compositor while the
       // moving stock is prepared. It stays selectable vector ink at rest.
@@ -518,13 +520,21 @@
         try{
           zoomOut=book.animate([{transform:'none'},
             {transform:'translate('+dx+'px,'+dy+'px) scale('+wideStart.scale/a.scale+')'}],
-            {duration:360,easing:'cubic-bezier(.445,.05,.55,.95)',fill:'both'});
+            {duration:pullMs,easing:'cubic-bezier(.445,.05,.55,.95)',fill:'both'});
           zoomOut.id='v25-directory-pull';
         }catch{zoomOut?.cancel();zoomOut=null;}
       }
-      const pull=!zoomOut&&!board&&needsRoom?170:0,land=pull+stockTurn,
+      const pull=!zoomOut&&!board&&needsRoom?pullMs:0,land=pull+stockTurn,
         dpr=board?Math.min(win.devicePixelRatio||1,2,Math.max(1,Math.sqrt(5000000/(w*h)))):Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
-      view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
+      // After live pullback the spine only travels horizontally. A portrait
+      // device need not clear/composite a screen of empty desk every frame.
+      // Account for the full arc rise and either bound face's depth offset.
+      const bleed=.14*B.W+.85*block.movingDepth+4;
+      const bandTop=zoomOut?Math.max(0,Math.floor(wideStart.y-bleed*frameScale)):0;
+      const bottom=zoomOut?Math.min(h,Math.ceil(wideStart.y+(B.H+bleed)*frameScale)):h;
+      const bandHeight=bottom-bandTop;
+      view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(bandHeight*dpr));
+      if(bandHeight<h)Object.assign(view.style,{top:bandTop+'px',bottom:'auto',height:bandHeight+'px'});
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
       let c,frame,t=0,previous=null,next=0,committed=false,ended=false;
       const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
@@ -567,8 +577,8 @@
         const axis=spine(p);
         updateBeds(state,p,axis);
         world.style.transform='matrix('+cam.scale+',0,0,'+cam.scale+','+cam.x+','+cam.y+')';
-        c.setTransform(view.width/w,0,0,view.height/h,0,0);c.clearRect(0,0,w,h);
-        c.translate(cam.x,cam.y);c.scale(cam.scale,cam.scale);
+        c.setTransform(view.width/w,0,0,view.height/bandHeight,0,0);c.clearRect(0,0,w,bandHeight);
+        c.translate(cam.x,cam.y-bandTop);c.scale(cam.scale,cam.scale);
         image(c,faces[0]);image(c,faces[1],B.W);
         const print=(ctx,back,l,lo,hi)=>{
           const i=back?l.backPage:l.frontPage;prepare(i,false);B.strip(ctx,textures.get(i),lo,hi);
