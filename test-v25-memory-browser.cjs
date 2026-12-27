@@ -71,10 +71,11 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         assert.equal(await $(nav+' :is([data-close-deck],[data-limit],[data-again])').count(),0,
           '读经应在更多内，换一组、显示数量应在排序菜单内');
       };
-      const open=async()=>{
+      const open=async(resumeCard=false)=>{
         await page.evaluate(()=>PaperImmersion.showChrome());await click('.rh-more');await click('#memory-more [aria-controls="memory-deck"]');
-        await page.waitForTimeout(260);await assertFull();assert.ok(await toolsVisible(),'列表默认显示工具');
-        await assertTools('cards');
+        await page.waitForTimeout(260);await assertFull();assert.ok(await toolsVisible(),'打开上次视图后显示工具');
+        if(resumeCard){await waitCard();await assertTools('list');}
+        else await assertTools('cards');
       };
       const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)||'[]'),dataKey);
       const leaf=place=>'.mw-leaf[data-place="'+place+'"]',current=leaf(0),scroll=current+' .mw-scroll',
@@ -88,8 +89,14 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await tapPoint(b.x+b.width/2,b.y+b.height/2);
         assert.ok(await toolsVisible(),'轻点只显示或延长工具栏，不反向隐藏：'+zone);
       };
+      const tapListMargin=async()=>{
+        const list=await $('.mc-list').boundingBox();
+        await tapPoint(list.x+3,list.y+4);
+      };
       const tool=async name=>{
-        if(!await toolsVisible())await showTools(await $(scroll).isVisible()?scroll:'.mc-top h2');
+        if(!await toolsVisible()){
+          if(await $(scroll).isVisible())await showTools(scroll);else await tapListMargin();
+        }
         if(name==='close-deck'){
           await click(nav+' [data-more]');await click('.mw-more [data-close-deck]');
         }else if(name==='again'){
@@ -309,15 +316,15 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await tapPoint(blank.x,blank.y);assert.ok(await toolsVisible(),'轻点卡外空白也不反向隐藏工具');
         await tool('more');
         assert.equal(await $('#memory-deck [data-recenter]').count(),0);
-        assert.doesNotMatch(await $('.mw-more').textContent(),/回到选段/);
-        assert.equal(await $('.mw-more [data-settings]').innerText(),'设置');
+        assert.doesNotMatch(await $('.mw-more:visible').textContent(),/回到选段/);
+        assert.equal(await $('.mw-more [data-settings]').innerText(),'全局设置');
         await click('.mw-more [data-settings]');await $('#study-settings').waitFor();
-        assert.equal(await $('#study-settings-heading').innerText(),'设置');
+        assert.equal(await $('#study-settings-heading').innerText(),'全局设置');
         await click('#study-settings [aria-label="关闭设置"]');await page.waitForTimeout(260);
         assert.equal(await label(),'创世记 3:6–8');
         await tool('close-deck');assert.ok(!await $('#memory-deck').isVisible());
         assert.deepEqual(await camera(),bookPosition,'从卡片返回原读经位置');
-        await open();await openRow(0);
+        await open(true);
         const light=await page.evaluate(()=>{
           if(BIBLE_SOURCE.edition!=='paper-b'&&V25LineLayout.VERSION!=='PAPER1')return false;
           if(BIBLE_SOURCE.edition!=='paper-b'||V25LineLayout.VERSION!=='PAPER1'||
@@ -477,8 +484,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await draft('walk');await draft(3);
         assert.deepEqual(await names(),beforeOutside,'暂选时不重排列表');
         assert.deepEqual(await view(),{order:'recent',limit:5});
-        const heading=await $('.mc-top h2').boundingBox();
-        await tapPoint(heading.x+heading.width/2,heading.y+heading.height/2);
+        await tapListMargin();
         await $(menu).waitFor({state:'hidden'});
         assert.equal(await summary(),'共 12 张 · 随机 3 张','轻点菜单外同时应用模式和数量');
         assert.deepEqual(await view(),{order:'walk',limit:3});
@@ -538,14 +544,14 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         await navigate('3:5');assert.ok(await $('#memory-return').isVisible());
         await navigate('2:1');assert.ok(!await $('#memory-return').isVisible());
         await navigate('3:6');assert.ok(!await $('#memory-return').isVisible());
-        await open();await openRow(0);await tool('float');
+        await open(true);await tool('float');
         await $('#v25-scripture-preview .compare-slip__scroll').press('Shift+Space');
         await click('#v25-scripture-preview [data-memorize]');
         assert.deepEqual(await saved(),originalDeck,'重复加入不能覆盖历史字段或新增副本');
         await click('#v25-scripture-preview [data-action=jump]');
         await $('#memory-return').waitFor();await page.evaluate(()=>document.getElementById('next').click());
         await $('#memory-return').waitFor({state:'hidden'});
-        await open();await openRow(0);await tool('float');
+        await open(true);await tool('float');
         const close=async()=>{
           if(mobile)await page.goBack();
           else await page.keyboard.press('Escape');
@@ -695,7 +701,7 @@ url.searchParams.set('ref','GEN.3:6');url.searchParams.set('curl','off');
         }
         await shot('ink');await tool('close-deck');
         assert.deepEqual(errors,[]);
-        console.log('PASS',width,'网页背经：全文列表/独立展开/收回定位/双击开卡、五位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、'+(light?'整章文字与跨节选段':'原纸拼接')+'、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
+        console.log('PASS',width,'网页背经：全文列表/独立展开/收回定位/双击开卡、七位工具栏/闲置收起、本机顺序和限量记忆、全库与本轮张数、顶部与底栏共用菜单/暂选与完成/换一组、单选外框/长按勾选、小窗/返回、历史次数只保留不统计、'+(light?'整章文字与跨节选段':'原纸拼接')+'、章内滚读、双卡跟手过渡、出处上滑/撤销、逐层返回、长按多选、置顶/取消、批删确认');
       }catch(err){await shot('error');throw err;}finally{await ctx.close();}
     }
   }finally{await browser.close();}

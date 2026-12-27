@@ -85,7 +85,7 @@ async function fixture(page){
 }
 async function run(page){
   const $=s=>page.locator(s),wait=ms=>page.waitForTimeout(ms);
-  const tap=async s=>{await (typeof s==='string'?$(s):s)[pc?'click':'tap']();await wait(120);};
+  const tap=async(s,options)=>{await (typeof s==='string'?$(s):s)[pc?'click':'tap'](options);await wait(120);};
   const shot=name=>page.screenshot({path:path.join(out,name+'.png'),scale:'css'});
   const back=async()=>{
     if(android)assert.ok(await page.evaluate(()=>V25OverlayBack.back()));
@@ -109,7 +109,9 @@ async function run(page){
     assert.ok(boxes.every(b=>b.ok),selector+' hit targets: '+JSON.stringify(boxes));
   }
   async function openMenu(detail,count,checkLoad=false){
-    if(!await $(deck+'[data-tools]').count())await tap(detail?paper:'.mc-top h2');
+    if(!await $(deck+'[data-tools]').count()){
+      if(detail)await tap(paper);else await tap('.mc-list',{position:{x:3,y:4}});
+    }
     await fits(nav,7);await tap(trigger);await $(menu).waitFor();
     assert.equal(await $(trigger).getAttribute('aria-expanded'),'true');
     const names=await $(menu+' button:visible').allTextContents();

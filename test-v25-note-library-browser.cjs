@@ -69,6 +69,9 @@ const data=examples.map(([text,...refs],i)=>{
   await ctx.routeWebSocket('**/*',ws=>ws.close());
   let page;
   const $=s=>page.locator(s),lib=()=>$('#note-library'),tap=s=>$(s).tap(),body=()=>$('.nl-page .study-notes__view-text').innerText();
+  const sizeOf=s=>$(s).first().evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  const settings='.nl-settings',prefs='#nl-preferences',larger=prefs+' [data-larger]',reset=prefs+' [data-reset]';
+  const detailText='.nl-page .study-notes__view-text';
   async function shot(name){
     if(process.env.NOTE_SHOTS)await page.screenshot({path:path.join(process.env.NOTE_SHOTS,(android?'app-':'web-')+name+'.png')});
   }
@@ -248,11 +251,40 @@ const data=examples.map(([text,...refs],i)=>{
     assert.equal(await page.evaluate(()=>document.documentElement.dataset.readerChrome),'visible');
   }
   await shot('list');
+  assert.ok(await $('.nl-index header .nl-settings').isVisible(),'笔记设置在右上角');
+  // Keep a partially visible row anchored after the full text (including
+  // children inheriting its font) has painted in reduced-motion mode.
+  const anchorY=async position=>$('.nl-list').evaluate(async(list,position)=>{
+    const row=list.children[1],offset=()=>row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(position)list.scrollTop+=offset()+2;
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    return offset();
+  },position);
+  const initial=await anchorY(true);
+  assert.ok(Math.abs(initial+2)<=1);
+  await tap(settings);await $(prefs).waitFor();await tap(larger);await shot('display');
+  assert.equal(await sizeOf('.nl-text'),20);
+  assert.equal(await sizeOf(prefs+' p'),20);
+  assert.ok(Math.abs(await anchorY(false)-initial)<=1,'adjusting the font must keep the reading position');
+  await $('.nl-list').evaluate(list=>list.scrollTop=0);
+  await back();assert.ok(await $(prefs).isHidden());assert.ok(await $('.nl-list').isVisible());
+  await $('.nl-row').first().tap();assert.equal(await sizeOf(detailText),20);
+  assert.ok(await $('.nl-page .study-notes__view-actions .nl-settings').isVisible());
+  assert.ok(await $('.nl-read nav').isHidden(),'ordinary notes do not grow walk controls');
+  await tap(settings);await tap(reset);await back();assert.equal(await sizeOf(detailText),18);
+  await back();assert.equal(await sizeOf('.nl-text'),18);assert.equal(writes.length,0);
   assert.equal(await $('.nl-index .nl-actions button').count(),android?3:2);
   assert.equal(await $('.nl-actions [data-more]').count(),android?1:0);
   assert.equal(await $('.nl-tools .nl-kind,.nl-tools .nl-stars,.nl-tools .nl-tag').count(),3);
   assert.equal(await $('.nl-passages').count(),0);
   await order('walk',5,'.nl-count');
+  await page.setViewportSize({width:320,height:615});
+  await shot('narrow');
+  assert.ok(await $('.nl-index header').evaluate(el=>{
+    const boxes=[...el.children].filter(b=>b.offsetWidth).map(b=>b.getBoundingClientRect());
+    return boxes.every((b,i)=>b.left>=0&&b.right<=innerWidth&&(!i||b.left>=boxes[i-1].right));
+  }));
+  await page.setViewportSize({width:390,height:844});
   const ids=()=>$('.nl-row').evaluateAll(rows=>rows.map(n=>n.dataset.noteId));
   const draw=await ids();assert.equal(draw.length,5);assert.equal(new Set(draw).size,5);
   await tap('.nl-expand');assert.equal(await $('.nl-passages').count(),5);
@@ -294,7 +326,7 @@ const data=examples.map(([text,...refs],i)=>{
   assert.deepEqual(await $('.nl-text mark').allTextContents(),['道理','认真']);
   await shot('keywords');await $('.nl-row').first().tap();
   assert.deepEqual(await $('.nl-page .study-notes__view-text mark').allTextContents(),['道理','认真']);
-  assert.equal(await $('.nl-page .study-notes__view-actions [data-more]').count(),android?1:0);
+  assert.equal(await $('.nl-read [data-more]').count(),android?1:0);
   assert.equal(await body(),data[1].text);await back();
   assert.equal(await $('.nl-actions [data-more]').count(),android?1:0);
   await search.fill('认真 盼望');assert.equal(await $('.nl-row').count(),0);

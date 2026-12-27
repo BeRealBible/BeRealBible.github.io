@@ -142,15 +142,21 @@ async function check(browser,touch){
       if(native)assert.equal(await page.evaluate(()=>V25OverlayBack.back()),true);
       else await page.keyboard.press('Escape');
     }
-    async function exited(ref){
+    async function exited(ref,fromList=false){
       await bar.waitFor({state:'hidden'});await editButton.waitFor();
+      if(fromList){
+        const selected=$('.mc-list .mc-item[aria-pressed=true]');
+        assert.equal(await selected.locator('strong').innerText(),'创世记 '+ref,'列表编辑结束后恢复原行');
+        assert.notEqual(await page.evaluate(()=>localStorage.getItem('paper:v25:layout:1:deck:guest')),'card');
+        await click($('.mw-nav [data-cards]'));await scroll.locator('svg').first().waitFor();
+      }
       assert.ok(!await discard.isVisible()&&!await $('.mc-list').isVisible(),'退出后留在卡片模式');
       assert.equal(await title(),'创世记 '+ref);assert.ok(await editButton.isEnabled());
     }
-    async function cancel(ref,viaBack=false){
+    async function cancel(ref,viaBack=false,fromList=false){
       if(viaBack)await back();else await click(action('cancel-manage'));
       await discard.waitFor();await click(discard.locator('[data-discard]'));
-      await exited(ref);assert.deepEqual(await stored(),initial,'放弃草稿不写入');
+      await exited(ref,fromList);assert.deepEqual(await stored(),initial,'放弃草稿不写入');
     }
 
     await page.addInitScript(({key,initial})=>{
@@ -184,11 +190,11 @@ async function check(browser,touch){
     await click(action('cancel-manage'));await discard.waitFor();
     await click(discard.locator('[data-keep-editing]'));await discard.waitFor({state:'hidden'});
     await red(5,6,7);assert.ok(await save.isEnabled(),'继续编辑保留草稿');
-    await cancel('3:6–7',true);await red(6,7);
+    await cancel('3:6–7',true,true);await red(6,7);
 
     await click($('.mw-nav [data-list]'));await click($('.mc-item').first());
     await edit('list');assert.equal(await title(),'创世记 3:6–8');
-    await click(action('cancel-manage'));await exited('3:6–8'); // No changes, no prompt.
+    await click(action('cancel-manage'));await exited('3:6–8',true); // No changes, no prompt.
     await edit('card');await tap(5);await tap(5);await back();await exited('3:6–8');
     assert.deepEqual(await stored(),initial,'恢复原范围后可直接退出');
 
@@ -238,6 +244,8 @@ async function check(browser,touch){
       await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
       await click($('.mw-nav [data-order]'));await click($('.mw-menu [data-value=walk]'));
       await click($('.mw-menu [data-done]'));
+      await $('#memory-deck[data-study-mode] .mw-leaf[data-place="0"] svg').first().waitFor();
+      await click($('.mw-nav [data-list]'));
       await click($('.mc-list [data-expand]').first());await scroll.locator('svg').first().waitFor();
       await scroll.press('Shift+F10');await save.waitFor();
       const pick=async ref=>{
@@ -285,7 +293,7 @@ async function check(browser,touch){
         }
       });
       await page.evaluate(()=>PaperImmersion.showChrome());await click($('.rh-more'));await click($('#memory-more [aria-controls="memory-deck"]'));
-      await click($('.mc-list [data-expand]').first());
+      await $('#memory-deck[data-study-mode] .mw-leaf[data-place="0"] svg').first().waitFor();
       const sheets=$('.mw-leaf .mw-scroll svg');
       await sheets.nth(2).waitFor({state:'attached'});
       if(light){

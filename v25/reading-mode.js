@@ -58,6 +58,7 @@
   const left='M15 5l-7 7 7 7',right='M9 5l7 7-7 7';
   const bookIcon='M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14';
   const lines='M4 5h16M4 10h16M4 15h16M4 20h10';
+  const gear='M10 2h4l.6 2.6 2.3 1.3 2.6-.8 2 3.5-2 1.9v3l2 1.9-2 3.5-2.6-.8-2.3 1.3L14 22h-4l-.6-2.6-2.3-1.3-2.6.8-2-3.5 2-1.9v-3l-2-1.9 2-3.5 2.6.8 2.3-1.3zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0';
   const button=(id,label,content)=>'<button type="button" id="'+id+'" aria-label="'+label+'">'+content+'</button>';
   function mount(api){
     const {stage,scripture,paper,selection,compare,memory,study,feedback,citationLinks,storage}=api;
@@ -70,9 +71,14 @@
     section.innerHTML='<header class="flow-head">'+button('flow-books','选择书卷',icon(bookIcon))+
       '<div>'+button('flow-prev','上一章',icon(left))+
       '<button id="flow-location" type="button" aria-haspopup="dialog"><span></span>'+icon('M6 9l6 6 6-6')+'</button>'+
-      button('flow-next','下一章',icon(right))+'</div>'+button('flow-style','主题与排版','Aa')+
+      button('flow-next','下一章',icon(right))+'</div>'+button('flow-style','读经设置',icon(gear))+
       '</header><div id="flow-paper" tabindex="-1"></div><div class="flow-safe" aria-hidden="true"></div>';
     stage.after(section);
+    section.insertAdjacentHTML('afterend',button('paper-style','读经设置',icon(gear)));
+    for(const id of ['paper-style','flow-style']){
+      const entry=$(id);
+      entry.title='读经设置';entry.setAttribute('aria-haspopup','dialog');entry.setAttribute('aria-controls','rd-sheet');
+    }
     const host=$('flow-paper'),safe=section.querySelector('.flow-safe');
     const nav=$('flow-location');
     host.addEventListener('pointercancel',api.resetTap,{passive:true});
@@ -206,17 +212,8 @@
     // page bundles. Do not surrender the current view before its page is ready.
     const transfer=api.preparePaper?api.handoff():null;
     function returnMessage(message,loading=false){
-      const dialog=sheet.open?sheet:settings.open?settings:null;
-      for(const node of [settingsRow,sheet]){
-        const modes=node.querySelector('.rd-modes');
-        let note=node.querySelector('[data-return][role=status]');
-        if(!note){
-          note=doc.createElement('p');note.setAttribute('role','status');
-          note.dataset.return='';modes.after(note);
-        }
-        note.textContent=dialog&&dialog.contains(node)?message:'';
-      }
-      if(!dialog&&message&&!loading)feedback(message);
+      $('rd-status').textContent=sheet.open?message:'';
+      if(!sheet.open&&message&&!loading)feedback(message);
     }
     function cancelSwitch(){
       transfer?.cancel();returnMessage('');
@@ -244,7 +241,8 @@
       }
       if(api.preparePaper)returnMessage('');
       if(mode==='flow')enter();else leave();
-      prefs.mode=mode;persist();sync();
+      prefs.mode=panelMode=mode;persist();sync();
+      if(sheet.open&&sheet.dataset.scope==='reader'){sheet.close();show();}
     }
     const picker=doc.createElement('dialog');
     picker.id='flow-picker';picker.setAttribute('aria-labelledby','flow-picker-title');
@@ -286,15 +284,26 @@
     }
     win.addEventListener('paper-note-scope-changed',retireInput);
     win.addEventListener('paper-reader-paused',retireInput);
-    // One settings surface for both views, also reachable from the Aa key.
-    const modes='<div class="rd-modes" role="group" aria-label="读经模式">'+
+    // Preview either layout's settings without changing the active bookmark owner.
+    let panelMode=prefs.mode;
+    const modes='<div class="rd-modes" role="group" aria-label="选择要调整的版式">'+
       '<button type="button" data-mode="paper">'+icon(bookIcon)+'纸质圣经</button>'+
       '<button type="button" data-mode="flow">'+icon(lines)+'普通读经</button></div>';
     const settingsRow=doc.createElement('div');
     settingsRow.id='rd-choice';
-    settingsRow.innerHTML=modes+'<button class="rd-display" type="button" aria-haspopup="dialog">主题与排版<span></span>'+icon(right)+'</button>';
+    settingsRow.innerHTML='<button class="rd-display" type="button" aria-haspopup="dialog" aria-controls="rd-sheet">外观与标记<span></span>'+icon(right)+'</button>';
     const group=settings.querySelector('.study-qa__settings section h3');
-    if(group)group.after(settingsRow);else settings.querySelector('.study-qa__settings').prepend(settingsRow);
+    if(group){group.textContent='通用偏好';group.after(settingsRow);}
+    else settings.querySelector('.study-qa__settings').prepend(settingsRow);
+    $('study-settings-heading').textContent='全局设置';
+    const globalKey=doc.querySelector('#reading-history .rh-settings');
+    if(globalKey){
+      globalKey.setAttribute('aria-label','全局设置');globalKey.title='全局设置';
+      globalKey.setAttribute('aria-haspopup','dialog');globalKey.setAttribute('aria-controls','study-settings');
+      globalKey.querySelector('svg').innerHTML='<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/>'+
+        '<circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>';
+      globalKey.querySelector('.rh-tool-label').textContent='全局';
+    }
     const shortcut=doc.createElement('button');
     shortcut.id='rd-switch';shortcut.type='button';
     const closeDeck=more.querySelector('[data-close-deck]');
@@ -313,10 +322,10 @@
     }).join('');
     const choices=(kind,map,title)=>'<div class="rd-ink-choices" role="group" aria-label="'+title+'">'+
       Object.entries(map).map(([k,label])=>'<button type="button" data-'+kind+'="'+k+'"><span>'+label+'</span></button>').join('')+'</div>';
-    sheet.innerHTML='<header><h2 id="rd-title">主题与排版</h2><button type="button" id="rd-done">完成</button></header>'+
+    sheet.innerHTML='<header><h2 id="rd-title">读经设置</h2><button type="button" id="rd-done">完成</button></header>'+
       '<div class="rd-body">'+modes+
-      '<div class="rd-themes" role="group" aria-label="阅读主题">'+Object.entries(themes).map(([k,name])=>
-        '<button type="button" data-theme="'+k+'" aria-label="'+(k==='auto'?'跟随系统':name)+'"><i aria-hidden="true"></i>'+name+'</button>').join('')+'</div>'+
+      '<div id="rd-apply"><span></span><button id="rd-use" type="button"></button></div>'+
+      '<p id="rd-status" role="status" data-return></p>'+
       '<section id="rd-print" aria-label="纸质正文">'+
       '<div class="rd-print-example" aria-label="字体示例">他使我的灵魂苏醒，<br>为自己的名引导我走义路。</div>'+
       '<div class="rd-print-options" role="group" aria-label="纸质正文字体"></div>'+
@@ -329,11 +338,23 @@
       '<div class="rd-row">分段<div role="group" aria-label="分段">'+
       '<button type="button" data-break="paragraph">自然分段</button><button type="button" data-break="verse">每节一行</button></div></div>'+
       sliders+'<button type="button" id="rd-reset">恢复默认排版</button></div>'+
+      '<section id="rd-local" class="study-qa__settings"><h3 class="rd-caption">两种读经模式通用</h3></section>'+
+      '<h3 class="rd-caption">全局主题</h3>'+
+      '<div class="rd-themes" role="group" aria-label="全局主题">'+Object.entries(themes).map(([k,name])=>
+        '<button type="button" data-theme="'+k+'" aria-label="'+(k==='auto'?'跟随系统':name)+'"><i aria-hidden="true"></i>'+name+'</button>').join('')+'</div>'+
       '<section id="rd-ink" aria-label="选经与高亮"><h3>选经效果<small>主书与浮窗通用</small></h3>'+
       choices('ink',inks,'选经效果')+'<h3>高亮底色</h3>'+choices('marker',markers,'已保存的高亮底色')+
-      '<p>轻点或选中经文时显示选经效果。高亮底色只改变显示，不改动已保存的标记。</p></section>'+
+      '<p>高亮底色在读经、浮窗和高亮管理中共用，不改动已保存的标记。</p></section>'+
       '<button type="button" id="rd-slip-reset" hidden>恢复默认浮窗字号</button></div>';
     doc.body.append(sheet);
+    // Move the already-bound controls exactly once. Keep their subscriptions,
+    // account isolation, cloud/local persistence and checked states intact.
+    const local=$('rd-local');
+    local.append($('study-index-opening'));
+    const openingLabel=local.querySelector('.index-opening__label');
+    if(openingLabel)openingLabel.textContent='索引打开方式';
+    for(const input of settings.querySelectorAll('[data-ink-setting],#study-marks-enabled'))local.append(input.closest('label'));
+    local.append($('study-marks-help'));
     if(api.preparePaper){
       // Cancel from input, not scroll. Loading fonts and restoring the
       // anchor on resize also change scrollTop without any user navigation.
@@ -363,11 +384,11 @@
     const example=sheet.querySelector('.rd-example');
     const printFonts=win.V25PrintFonts.panel($('rd-print'),sync);
     function syncInk(){
+      settingsRow.querySelector('.rd-display span').textContent=themes[prefs.theme]+' · '+markers[marker];
       for(const el of $('rd-ink').querySelectorAll('button')){
         el.setAttribute('aria-pressed',String(el.dataset.ink===ink||el.dataset.marker===marker));
       }
     }
-    syncInk();
     $('rd-ink').onclick=e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.dataset.ink)ink=b.dataset.ink;
@@ -376,11 +397,13 @@
       inkStyle();syncInk();win.dispatchEvent(new Event('v25-ink-change'));
     };
     function sync(){
-      for(const container of [settingsRow,sheet]){
-        for(const el of container.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===prefs.mode));
-      }
-      settingsRow.querySelector('.rd-display span').textContent=themes[prefs.theme]+' · '+(engine?prefs.size+' 号':win.V25PrintFonts.label);
+      for(const el of sheet.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===panelMode));
+      syncInk();
       const label=engine?'纸质圣经':'普通读经';
+      const current=engine?'普通读经':'纸质圣经';
+      $('rd-apply').firstElementChild.textContent='当前：'+current;
+      $('rd-use').hidden=panelMode===prefs.mode;
+      $('rd-use').textContent='切换到'+label;
       if(shortcut.getAttribute('aria-label')!==label){
         shortcut.setAttribute('aria-label',label);
         shortcut.innerHTML=icon(engine?bookIcon:lines)+label+'<span aria-hidden="true">›</span>';
@@ -389,8 +412,9 @@
         for(const el of sheet.querySelectorAll('[data-'+attr+']'))el.setAttribute('aria-pressed',String(el.dataset[attr]===value));
       }
       $('rd-slip-reset').hidden=!win.V25SlipType?.customized();
-      printFonts(!!engine);$('rd-typeset').hidden=!engine;
-      if(!engine)return;
+      const flowPanel=panelMode==='flow';
+      printFonts(flowPanel);$('rd-typeset').hidden=!flowPanel;
+      if(!flowPanel)return;
       for(const input of sheet.querySelectorAll('[data-option]')){
         const k=input.dataset.option;
         input.value=prefs[k];input.nextElementSibling.textContent=prefs[k];
@@ -404,19 +428,21 @@
       if(Object.keys(patch).some(k=>k!=='theme'))engine?.style(display());
       sync();
     }
-    function openStyle(){
-      actionsOff();$('rd-print').querySelector('details').open=false;sync();
+    function openStyle(scope){
+      if(sheet.open)return;
+      actionsOff();panelMode=prefs.mode;sheet.dataset.scope=scope;
+      $('rd-title').textContent={reader:'读经设置',appearance:'外观与标记',highlight:'高亮设置'}[scope];
+      $('rd-print').querySelector('details').open=false;sync();
       example.textContent=last?.text||'你的话是我脚前的灯，是我路上的光。';
       sheet.showModal();sheet.lastElementChild.scrollTop=0;
     }
-    $('flow-style').onclick=settingsRow.querySelector('.rd-display').onclick=openStyle;
-    settingsRow.querySelector('.rd-modes').onclick=e=>{
-      const mode=e.target.closest('[data-mode]')?.dataset.mode;
-      if(mode){settings.close();choose(mode);}
-    };
+    $('paper-style').onclick=$('flow-style').onclick=()=>openStyle('reader');
+    settingsRow.querySelector('.rd-display').onclick=()=>openStyle('appearance');
+    win.V25ReadingMode.openMarkerSettings=()=>openStyle('highlight');
+    $('rd-use').onclick=()=>choose(panelMode);
     sheet.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.dataset.mode)choose(b.dataset.mode);
+      if(b.dataset.mode){newIntent();panelMode=b.dataset.mode;sync();}
       if(b.dataset.theme)update({theme:b.dataset.theme});
       if(b.dataset.font)update({font:b.dataset.font});
       if(b.dataset.break)update({verses:b.dataset.break==='verse'});
@@ -465,7 +491,7 @@
       $('rd-done').focus({preventScroll:true});
     };
     $('rd-reset').onclick=()=>update({...defaults,mode:prefs.mode,theme:prefs.theme});
-    $('rd-done').onclick=()=>{sheet.close();if(settings.open)settings.close();show();};
+    $('rd-done').onclick=()=>{sheet.close();if(sheet.dataset.scope==='reader')show();};
     for(const dlg of [sheet,picker]){
       dlg.addEventListener('click',e=>{
         if(e.target!==dlg)return;
