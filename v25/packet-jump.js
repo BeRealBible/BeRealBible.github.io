@@ -428,7 +428,7 @@
         const foot=feet[side]=doc.createElement('div');
         foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
         const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
-        const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread});
+        const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread,bedSide:side});
         compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
       }

@@ -114,7 +114,7 @@
     }
     return {bands,groups,bounds:{leftExtent:normalLeft,rightExtent:normalRight,normalLeftExtent:normalLeft,normalRightExtent:normalRight}};
   }
-  function create(host,{books,pageCount,onSelect,depthScale=1,splitLeaves=false,firstSpread=0}={}){
+  function create(host,{books,pageCount,onSelect,depthScale=1,splitLeaves=false,firstSpread=0,bedSide=null}={}){
     if(!host?.ownerDocument||!Array.isArray(books))throw new TypeError('A DOM host and canonical books are required');
     const doc=host.ownerDocument,root=doc.createElement('nav'),listeners=[];
     root.className='edge-index';root.setAttribute('aria-label','书口书卷目录');
@@ -124,6 +124,7 @@
     const stop=event=>event.stopPropagation();
     const configureButton=button=>{
       button.type='button';
+      if(bedSide)return button;
       for(const type of ['pointerdown','pointerup','pointercancel','dblclick'])listen(button,type,stop);
       return button;
     };
@@ -136,13 +137,17 @@
       const band=add('div','edge-index__band',leaf);band.dataset.side=side;
       band.setAttribute('aria-hidden','true');bands[side]=band;
     }
+    // A directory shot owns exactly one inert half per pile. The live
+    // reader still mounts both leaves, event handlers and accessible titles.
     const groupButtons=new Map();
     for(const group of GROUPS)for(const side of ['left','right']){
+      if(bedSide&&side!==bedSide)continue;
       const button=configureButton(add('button','edge-index__group '+(group.nt?'edge-index__nt':'edge-index__ot'),leaves[side]));
       button.dataset.group=String(group.index);button.dataset.side=side;
       button.dataset.track=group.track;button.dataset.row=String(group.row);
       const label=doc.createElement('span');label.className='edge-index__face';label.setAttribute('aria-hidden','true');button.appendChild(label);
-      listen(button,'click',event=>{
+      if(bedSide){button.hidden=true;button.disabled=true;}
+      else listen(button,'click',event=>{
         stop(event);const item=button._edgeItem;
         if(destroyed||state.turning||button.hidden||!item)return;
         const index=item.bookIndices[0];if(typeof onSelect==='function')onSelect(index,books[index],{bookIndices:item.bookIndices.slice(),anchor:anchorRect(button)});
@@ -157,6 +162,23 @@
       geometry=layout(books,pageCount,state.spread,depthScale,firstSpread);
       root.dataset.turning=String(Boolean(state.turning));
       for(const side of ['left','right'])position(bands[side],geometry.bands[side]);
+      if(bedSide){
+        // Sheet count changes only at departure/arrival. Retain the stamp
+        // across those boundaries, updating only its calibrated displacement.
+        for(const item of geometry.groups){
+          if(item.side!==bedSide)continue;
+          const b=groupButtons.get(item.groupIndex+':'+bedSide),old=b._edgeItem;
+          b._edgeItem=item;b._onBed=true;
+          if(!old||old.x!==item.x||old.y!==item.y)position(b,item);
+          if(b.hidden)b.hidden=false;
+          paintFace(b,item);
+        }
+        for(const b of groupButtons.values()){
+          if(!b._onBed&&b._edgeItem){b.hidden=true;b._edgeItem=null;}
+          b._onBed=false;
+        }
+        return {...geometry.bounds};
+      }
       for(const button of groupButtons.values()){button.hidden=true;button._edgeItem=null;}
       for(const item of geometry.groups){
         const button=groupButtons.get(item.groupIndex+':'+item.side);button._edgeItem=item;
@@ -196,7 +218,8 @@
       for(const [el,type,fn,capture] of listeners)el.removeEventListener(type,fn,capture);
       root.remove();
     }
-    paint();
+    if(!bedSide)paint();
+    else state.spread=null;
     return {update,getBounds:()=>({...geometry.bounds}),getNormalBounds:()=>({leftExtent:geometry.bounds.normalLeftExtent,rightExtent:geometry.bounds.normalRightExtent}),
       cutForBook,destroy,element:root};
   }
