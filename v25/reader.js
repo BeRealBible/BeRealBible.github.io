@@ -72,7 +72,19 @@
     delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
   const delivery=window.V25PaperDelivery;
-  const turnSupply=delivery||window.V25OriginalData?.turnDelivery;
+  // The packaged store keeps loaded raw pages for this document. Track
+  // only page ids acknowledged by its async API, not the size/format of
+  // generated bundles. Probing with get() would do synchronous file I/O.
+  const packaged=!delivery&&platform.native&&window.V25OriginalData;
+  const available=packaged?.load?new Set():null;
+  const turnSupply=delivery||(available&&{
+    pagesFor:n=>[n,n+1],
+    ready:ids=>ids.every(n=>available.has(n)),
+    async ensure(ids){
+      await Promise.all(ids.map(n=>packaged.load(n)));
+      for(const n of ids)available.add(n);
+    }
+  });
   let inkWait=null;
   function cancelInk(){
     if(!inkWait)return;
@@ -184,8 +196,7 @@
       // Respect the web delivery queue (including save-data and continuations).
       // The native reader may asynchronously read its own packaged neighbours.
       if(delivery&&!delivery.ready(delivery.pagesFor(target)))continue;
-      const data=window.V25OriginalData;
-      if(!delivery&&platform.native&&data?.load)yield Promise.all([data.load(target),data.load(target+1)]);
+      if(available)yield turnSupply.ensure(turnSupply.pagesFor(target));
       const under=dir>0?target+1:target,back=dir>0?target:target+1;
       if(!standby.has(under)||!standby.has(back))yield* Page.warmLeafMetrics([under,back]);
       standbyFace(under);yield;
@@ -376,6 +387,7 @@
         else paper.innerHTML=svgPage(spread+i);
       });
       if(alreadyMounted>=0)keepNeighbours();
+      if(available){available.add(spread);available.add(spread+1);}
       selection?.refresh?.();markSearchInk();
     }
     memory?.moved(readingLocation());

@@ -100,12 +100,7 @@
      throw Error('原纸经文数据未加载完整');
    return index.meta;
  }
-Object.assign(index,{get,load,installPack,finalize,packURL});
-  if(root.PAPER_ANDROID===true)index.turnDelivery={
-    pagesFor:n=>[n,n+1],
-    ready:ids=>ids.every(n=>!printed(n)||raw.has(n)),
-    ensure:ids=>Promise.all(ids.map(load))
-  };
+ Object.assign(index,{get,load,installPack,finalize,packURL});
  Object.defineProperties(index,{
    lineVersion:{enumerable:true,get:()=>raw.size?'PAPER1':null},
    lineDecodeCount:{enumerable:true,get:()=>decoded},
