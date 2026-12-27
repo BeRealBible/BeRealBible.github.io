@@ -680,8 +680,9 @@
     if(reframeDirectory)pageJump.reframe(openingPose());
   }
   function zoomWithChapterMenu(factor){
-    const dock=chapters?.getDock?.();if(!dock||!Number.isFinite(factor)||factor<=0)return;
+    if(!Number.isFinite(factor)||factor<=0)return;
     if(startPanKind==='directoryPan')cancelStartPan();
+    const dock=chapters?.getDock?.();if(!dock)return;
     const r=stage.getBoundingClientRect(),ax=dock.x-r.left,ay=dock.y-r.top,next=clamp(scale*factor,fitScale,MAX_SCALE);
     x=ax-(ax-x)*next/scale;y=ay-(ay-y)*next/scale;scale=next;focus='custom';transform();save();
   }
@@ -694,9 +695,10 @@
   function cancelStartPan(){
     if(!startPanFrame&&!startPanLayer)return;
     if(startPanLayer){
-      const {motion,fromX,fromY,dx,dy}=startPanLayer;startPanLayer=null;
+      const {motion,fromX,fromY,dx,dy,release}=startPanLayer;startPanLayer=null;
       const t=motion.effect.getComputedTiming().progress??0;
-      motion.onfinish=null;motion.cancel();x=fromX+dx*t;y=fromY+dy*t;transform(true);
+      if(release)release();else{motion.onfinish=null;motion.cancel();}
+      x=fromX+dx*t;y=fromY+dy*t;transform(true);
     }
     cancelAnimationFrame(startPanFrame);startPanFrame=0;
     const kind=startPanKind;stage.dataset[kind]='cancelled';startPanKind=null;
@@ -708,18 +710,80 @@
     x=fromX;y=fromY;
     return {x:toX,y:toY};
   }
+  // Typeset the chapter sheet at its arrival hinge, including during a
+  // ResizeObserver callback. Only its fixed panel travels, never the modal
+  // backdrop. Book offsets are in zoomed paper units; portal offsets are not.
+  let directoryArrival=null;
+  function composeDirectoryPan(fromX,fromY,dx,dy,complete){
+    const root=chapters.element,panel=root?.querySelector?.('.edge-chapters__panel');
+    const tracks=[],media=matchMedia('(prefers-reduced-motion: reduce)');
+    const timing={duration:focusTravelMs,easing:'cubic-bezier(.445,.05,.55,.95)',fill:'both'};
+    function move(node,x0,y0,x1,y1,base=''){
+      const key=(x,y)=>({transform:'translate('+x+'px,'+y+'px) '+base});
+      const track=node.animate([key(x0,y0),key(x1,y1)],timing);
+      tracks.push(track);return track;
+    }
+    let motion;
+    function release(){
+      directoryArrival=null;
+      cancelAnimationFrame(startPanFrame);startPanFrame=0;
+      media.removeEventListener?.('change',finish);
+      window.removeEventListener('pagehide',pause);
+      window.removeEventListener('paper-reader-paused',pause);
+      for(const track of tracks){track.onfinish=null;track.cancel();}
+    }
+    function finish(){
+      if(startPanLayer?.motion!==motion)return;
+      startPanLayer=null;release();complete();
+    }
+    function pause(){if(startPanLayer?.motion===motion)cancelStartPan();}
+    // The compositor owns both surfaces. Publish the interpolated camera
+    // for other readers without measuring the paper or resizing the menu.
+    function sample(){
+      if(startPanLayer?.motion!==motion)return;
+      const t=motion.effect.getComputedTiming().progress??0;
+      x=fromX+dx*t;y=fromY+dy*t;
+      stage.dataset.x=x.toFixed(2);stage.dataset.y=y.toFixed(2);
+      const dock=chapters.getDock();
+      if(dock)for(const el of [root,panel]){
+        el.dataset.anchorX=String(dock.x-dx*(1-t));el.dataset.anchorY=String(dock.y-dy*(1-t));
+      }
+      window.dispatchEvent(new Event('v25-camera-changed'));
+      if(startPanLayer?.motion===motion)startPanFrame=requestAnimationFrame(sample);
+    }
+    try{
+      // A wide desk can mount its leather and active seat beside the book.
+      // Retain their own transforms; the desk itself clips the viewport.
+      const extras=[caseNode.parentNode===caseDesk?caseNode:null,caseDesk.querySelector('.pd-seat[data-active]')]
+        .filter(Boolean).map(el=>[el,getComputedStyle(el).transform]);
+      motion=move(book,0,0,dx/scale,dy/scale);
+      move(panel,-dx,-dy,0,0);
+      for(const [el,base] of extras)move(el,0,0,dx,dy,base==='none'?'':base);
+      if(typeof motion.effect?.getComputedTiming!=='function')throw Error('No directory timeline');
+      startPanLayer={motion,fromX,fromY,dx,dy,release};
+      motion.onfinish=finish;
+      media.addEventListener?.('change',finish);
+      window.addEventListener('pagehide',pause);
+      window.addEventListener('paper-reader-paused',pause);
+      startPanFrame=requestAnimationFrame(sample);
+      return true;
+    }catch{
+      startPanLayer=null;release();chapters.reposition();return false;
+    }
+  }
   function slideCamera({x:toX,y:toY},kind,onCommit){
     const fromX=x,fromY=y;
     const complete=()=>{
+      if(kind==='directoryPan')directoryArrival=null;
       startPanFrame=0;startPanKind=null;stage.dataset[kind]='committed';
       x=toX;y=toY;onCommit();
     };
     if(reduceMotion()||Math.hypot(toX-fromX,toY-fromY)<.5){complete();return;}
-    const started=performance.now();
     startPanKind=kind;stage.dataset[kind]='running';
+    if(kind==='directoryPan'&&directoryArrival&&composeDirectoryPan(fromX,fromY,toX-fromX,toY-fromY,complete))return;
+    const started=performance.now();
     // Column/start shortcuts translate already-typeset paper at a CONSTANT zoom.
-    // Don't lay out the book and all anchored controls on every intermediate
-    // frame. Keep the directory on its live path: its open menu follows the ink.
+    // Directory fallback must keep following the live paper on older engines.
     if(flatTouch&&kind!=='directoryPan'&&CSS.supports('zoom','1')&&typeof book.animate==='function'){
       const dx=toX-fromX,dy=toY-fromY;
       try{
@@ -1267,7 +1331,7 @@
     compare.open(row);
   }
   chapters=window.PaperEdgeChapters.create(document.querySelector('.stage-wrap'),{books:D.books,onSelect:selectIndexChapter,opening:openingChoice,
-    getBookFrame:bookFrame,onZoom:zoomWithChapterMenu,
+    getBookFrame:()=>directoryArrival||bookFrame(),onZoom:zoomWithChapterMenu,
     onDismiss:()=>{if(startPanKind==='directoryPan')cancelStartPan();},
     getPreview:(index,chapter)=>chapterPreview(D.books[index]?.code,chapter),
     getCurrent:()=>({bookIndex:D.books.indexOf(currentBook()),chapter:parseInt(readingLocation().ref,10)||1})});
@@ -1299,11 +1363,14 @@
     window.PaperImmersion?.hideChrome();stage.focus({preventScroll:true});
     const to=table?.multiple()&&boardPose()?.whole?{x,y}:cameraTarget(view.w*(cut.side==='left'?.22:.78)-(cut.x+cut.width/2)*scale,
       view.h*.5-(cut.y+cut.height/2)*scale),dx=to.x-x,dy=to.y-y;
-    const frame=bookFrame(),a=cut.anchor;
+    const frame=bookFrame(),a=cut.anchor,arrivalFrame={x:frame.x+dx,y:frame.y+dy,scale};
     // Choose the dock at the real cut's arrival point, even if the cut
     // initially lies offscreen, and let the existing leaf follow the camera.
+    // Multiple live desk copies still need the ordinary per-frame layout.
+    if(layoutInk&&!(Number(stage.dataset.deskCount)>1)&&typeof book.animate==='function'&&
+       !reduceMotion()&&Math.hypot(dx,dy)>=.5)directoryArrival=arrivalFrame;
     if(!chapters.open({index:i,bookIndices:cut.bookIndices,anchor:{left:a.left+dx,right:a.right+dx,top:a.top+dy,bottom:a.bottom+dy},
-      arrivalFrame:{x:frame.x+dx,y:frame.y+dy,scale},deferFocus:true}))return;
+      arrivalFrame,deferFocus:true})){directoryArrival=null;return;}
     if(Math.hypot(dx,dy)>=.5)focus='custom';
     slideCamera(to,'directoryPan',()=>{transform();chapters.focus();});
   }
