@@ -46,6 +46,9 @@ const goldens=new Map([
   // 280 chapters changed paragraph-start rows only. The separate canonical
   // heading/alias digest and per-verse oracle must still match.
   ['paper-b:2b8e4cf3225f1c5dd99499689b876acbf65c55fb9eaec0ecdfc838055146b2b9',
+    [3287,'95255d92c51bed2fde04c60c85a38ff1ec95ed90862fdf8ffb40a4ce020d1d87']],
+  // 31 additional intra-verse q1 lines; no changes to unit aliases or titles.
+  ['paper-b:51aea7be0a9f7b1138256f0f35cfa565c17fca95d570ec19f2568a70cbbffdf8',
     [3287,'95255d92c51bed2fde04c60c85a38ff1ec95ed90862fdf8ffb40a4ce020d1d87']]
 ]);
 const edition=text.edition==='rules-3'?text.edition:text.edition+':'+text.contentHash;
