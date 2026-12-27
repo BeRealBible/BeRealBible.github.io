@@ -86,14 +86,15 @@
     }
   });
   let inkWait=null;
-  function cancelInk(){
+  function cancelInk(completed=false){
     if(!inkWait)return;
+    if(completed!==true)queuedTurns=[];
     clearTimeout(inkWait.timer);
     inkWait=null;
   }
   // Older/cancelled network replies must not move the bookmark. Stay on the
   // current, readable spread until all actual ink used by THIS action is ready.
-  function waitInk(ids,continueAction,supply=delivery){
+  function waitInk(ids,continueAction,supply=turnSupply){
     if(!supply||supply.ready(ids))return false;
     cancelInk();
     const ticket=inkWait={from:spread};
@@ -102,7 +103,7 @@
     function settle(action){
       if(ticket!==inkWait)return;
       const apply=current();
-      cancelInk();
+      cancelInk(apply&&action===continueAction);
       if(apply)action();
     }
     supply.ensure(ids).then(()=>settle(continueAction),()=>settle(()=>feedback('书页未能载入，请再试一次')));
@@ -1156,8 +1157,8 @@
     if(FIRST_SPREAD>0&&page<FIRST_SPREAD){page=FIRST_SPREAD+1;pose=null;requested={bookCode:'GEN',ref:'1:1'};}
     page=clamp(page,FIRST_SPREAD,LAST_PAGE);
     const target=clamp(page&~1,FIRST_SPREAD,MAX_SPREAD),transaction={from:spread,target,page,pose,indexJump},still=indexJump&&!pose?boardPose():null;
-    if(delivery){
-      const ids=[...delivery.pagesFor(target)];
+    if(turnSupply){
+      const ids=[...turnSupply.pagesFor(target)];
       // A distant physical jump prints only the packet faces which the
       // existing riffle model actually exposes. Keep that animation intact.
       if(target!==spread&&!noTurnMotion&&!reduceMotion()&&!requested?.search&&!destinationKey){
