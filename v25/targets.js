@@ -68,7 +68,11 @@
       const db=win.V25OriginalData,passages=win.PaperFootnotePassages;
       if(!db||!passages||!win.BIBLE_SOURCE||!win.BIBLE_DATA?.physical||db.sha!==passages.seal)return;
       const locked=book.classList.contains('curl-active')||['running','switching'].includes(stage.dataset.jumpState);
-      for(const [side,paper] of papers.entries()){
+      // A retained turn promotes the article, not its children. Follow
+      // both live slots on commit, reversal and the first drag frame.
+      for(let side=0;side<2;side++){
+        const paper=doc.getElementById(side?'right-paper':'left-paper');
+        if(paper!==papers[side]){papers[side]=paper;hot.delete(paper);}
         const svg=paper.querySelector(':scope > svg[data-pdf]'),page=Number(svg?.dataset.pdf);
         const active=!locked&&!!svg&&stage.dataset.spread!==undefined&&page===Number(stage.dataset.spread)+side;
         const old=hot.get(paper);
@@ -99,11 +103,16 @@
       }
     }
     const observer=new win.MutationObserver(sync);
-    papers.forEach(p=>observer.observe(p,{childList:true}));
-    observer.observe(stage,{attributes:true,attributeFilter:['data-spread','data-jump-state']});
-    observer.observe(book,{attributes:true,attributeFilter:['class']});
-    sync();
-    return ()=>{observer.disconnect();for(const paper of papers)for(const hit of paper.querySelectorAll(':scope > [data-footnote-anchor]'))hit.remove();};
+    const bind=()=>{
+      observer.disconnect();
+      papers.forEach(p=>observer.observe(p,{childList:true}));
+      observer.observe(stage,{attributes:true,attributeFilter:['data-spread','data-jump-state']});
+      observer.observe(book,{attributes:true,attributeFilter:['class']});
+    };
+    const refresh=()=>{sync();bind();};
+    win.addEventListener('v25-beds-changed',refresh);
+    bind();sync();
+    return ()=>{win.removeEventListener('v25-beds-changed',refresh);observer.disconnect();for(const paper of papers)for(const hit of paper.querySelectorAll(':scope > [data-footnote-anchor]'))hit.remove();};
   }
   return {targets,bodyTargets,install};
 });

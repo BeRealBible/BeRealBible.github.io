@@ -111,3 +111,14 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 .stage>#spread-start-shortcut[data-corner]:not(.reading-tab):is(:hover,:focus-visible):not([hidden]){
   border-color:#a3855f74;background:#fffaf0;color:#664e36;
 }
+
+/* Same geometry and type hints as the live SVG. Unlike display:none, an
+   unpainted sibling keeps its text layout when it becomes the active bed. */
+#book :is([data-turn-standby],[data-turn-origin]){
+  position:absolute;left:0;top:0;width:480px;height:704px;overflow:hidden;
+  opacity:0;pointer-events:none;user-select:none;color:#26241e;
+}
+#book :is([data-turn-standby],[data-turn-origin])>svg{
+  display:block;width:480px;height:704px;font-family:var(--serif);
+  overflow:visible;text-rendering:geometricPrecision;
+}

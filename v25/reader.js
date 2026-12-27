@@ -105,24 +105,106 @@
   });
   window.addEventListener('pagehide',warming.stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)warming.stop();});
+  // Each bed owns exactly one interactive article. Keep the two adjacent
+  // spreads in the SAME zoom context, outside .paper, inert and unpainted.
+  // Promoting the article (not moving its SVG) preserves the browser's glyph
+  // layout. Never park user annotations or include standby pages in hit tests.
+  const standby=new Map(),edgeMargin=28;
+  const retained=smoothTurn&&D.physical&&layoutInk;
+  let printEpoch=0;
+  function discardFaces(){
+    printEpoch++;
+    for(const node of standby.values())node.remove();
+    standby.clear();
+  }
+  function keepNeighbours(){
+    for(const [n,node] of standby)if(Math.abs((n&~1)-spread)!==2){
+      node.remove();standby.delete(n);
+    }
+  }
+  function standbyFace(n){
+    if(standby.has(n))return;
+    const host=document.createElement('article');
+    host.inert=true;host.dataset.turnStandby='';
+    host.innerHTML=svgPage(n);
+    const svg=host.firstElementChild;
+    if(!svg||Number(svg.dataset.pdf)!==n)return;
+    papers[n&1].parentNode.appendChild(host);
+    standby.set(n,host);
+  }
+  function switchBed(side,next){
+    const previous=papers[side];
+    const id=previous.id,label=previous.getAttribute('aria-label');
+    previous.removeAttribute('id');previous.removeAttribute('aria-label');
+    previous.className='';previous.inert=true;previous.dataset.turnOrigin='';
+    next.removeAttribute('data-turn-standby');next.removeAttribute('data-turn-origin');
+    next.id=id;next.className='paper '+id;next.inert=false;
+    if(label)next.setAttribute('aria-label',label);
+    papers[side]=next;
+    return previous;
+  }
+  function retire(host,n,keep){
+    const svg=host.firstElementChild;
+    if(!keep||!svg||Number(svg.dataset.pdf)!==n){host.remove();return;}
+    for(const layer of host.querySelectorAll('[data-footnote-anchor],.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-counts],[data-reader-note-layer],[data-reader-strokes]'))layer.remove();
+    for(const el of svg.querySelectorAll('.vf-found,.vf-word,[data-paper-emphasis],[data-note-mark],[data-qap-mark]')){
+      el.classList.remove('vf-found','vf-word');
+      for(const attr of ['data-paper-emphasis','data-note-mark','data-qap-mark'])el.removeAttribute(attr);
+    }
+    host.removeAttribute('data-turn-origin');host.dataset.turnStandby='';
+    standby.set(n,host);
+  }
+  function liftBed(side,n){
+    const next=standby.get(n);
+    if(!next)return null;
+    standby.delete(n);
+    return switchBed(side,next);
+  }
+  function* prepareTurns(at){
+    const left=x<view.w&&x+edgeMargin*scale>0;
+    const right=x+960*scale>0&&x+(960-edgeMargin)*scale<view.w;
+    const spine=x+480*scale;
+    const first=left!==right?(right?1:-1):spine<0?1:spine>view.w?-1:lastTurnDirection;
+    const turns=[];
+    for(const dir of [first,-first]){
+      const target=at+2*dir;
+      if(target<FIRST_SPREAD||target>MAX_SPREAD)continue;
+      // Respect the web delivery queue (including save-data and continuations).
+      // The native reader may asynchronously read its own packaged neighbours.
+      if(delivery&&!delivery.ready(delivery.pagesFor(target)))continue;
+      const data=window.V25OriginalData;
+      if(!delivery&&platform.native&&data?.load)yield Promise.all([data.load(target),data.load(target+1)]);
+      const under=dir>0?target+1:target,back=dir>0?target:target+1;
+      if(!standby.has(under)||!standby.has(back))yield* Page.warmLeafMetrics([under,back]);
+      standbyFace(under);yield;
+      turns.push({dir,front:dir>0?at+1:at,back});
+    }
+    yield* renderer.warm(turns,left===right&&spine>0&&spine<view.w);
+    for(const {back} of turns){standbyFace(back);yield;}
+  }
   function warmNeighbour(){
     warming.stop();
-    if(!flatTouch||!smoothTurn||!Page.warmLeafMetrics||!window.requestIdleCallback||document.hidden)return;
-    const at=spread,n=spread+2*lastTurnDirection;
-    const preload=false;
-    const usable=()=>!flow?.active;
-    const idle=()=>true;
-    if(!preload&&(n<FIRST_SPREAD||n>MAX_SPREAD))return;
-    if(!usable())return;
-    warming.start({preload,
-      live:()=>at===spread&&!document.hidden&&usable(),
-      busy:()=>!!(opening?.active||gesture||fold||jumpState||startPanKind||pointers.size||coastFrame||!idle()),
-      work:()=>Page.warmLeafMetrics([n,n+1])
+    const usable=()=>!flow?.active&&!reduceMotion()&&!document.hidden;
+    if(!retained||!renderer.warm||!Page.warmLeafMetrics||!window.requestIdleCallback||!usable())return;
+    const at=spread;
+    warming.start({preload:true,
+      live:()=>at===spread&&usable(),
+      busy:()=>!!(opening?.active||gesture||fold||jumpState||startPanKind||pointers.size||coastFrame),
+      work:()=>prepareTurns(at)
     });
   }
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
-    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,flatTouch&&smoothTurn);
+    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,retained);
+  if(retained){
+    const reset=()=>{discardFaces();warmNeighbour();};
+    document.fonts?.addEventListener?.('loadingdone',reset);
+    window.addEventListener('v25-theme-change',reset);
+    window.addEventListener('v25-print-change',reset);
+    document.addEventListener('visibilitychange',reset);
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change',reset);
+    window.addEventListener('v25-camera-changed',warmNeighbour);
+  }
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null,table=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
   const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
@@ -268,10 +350,15 @@
   });
   function render({reusePages=false,keepFocus=false,preserveSelection=false,alreadyMounted=-1,preparedPages=null}={}){
     if(!reusePages){
+      if(alreadyMounted<0)discardFaces();else keepNeighbours();
       columnGeometry=null;
       if(!preserveSelection)selection?.reset({keepFocus});
       papers.forEach((paper,i)=>{
         if(i===alreadyMounted)return;
+        if(alreadyMounted>=0){
+          const old=liftBed(i,spread+i);
+          if(old){retire(old,Number(old.firstElementChild.dataset.pdf),!document.hidden);return;}
+        }
         const prepared=preparedPages?.[i];
         if(prepared&&Number(prepared.dataset.pdf)===spread+i)paper.replaceChildren(prepared);
         else paper.innerHTML=svgPage(spread+i);
@@ -906,16 +993,19 @@
       radius:contact?.radius??450,grabY,corner:grabY<352?'top':'bottom',vertical:0,
       progress:0,settling:false,animate,original:null};
     if(!animate){stage.dataset.foldState='dragging';return true;}
-    const paper=papers[side];
-    // Keep the source nodes themselves, with their original marks. Serializing
-    // and parsing hundreds of SVG glyphs just to support undo stalls touch.
-    fold.original=paper.firstChild&&typeof paper.replaceChildren==='function'?[...paper.childNodes]:paper.innerHTML;
+    const under=target+side;
     renderer.prepare(spread+side,direction>0?target:target+1,direction,smoothTurn);
-    papers[side].classList.add('under-curl');book.classList.add('curl-active');
-    // The opaque source leaf is already in place; only the portion uncovered
-    // by its projected outer edge may paint ink from the destination page.
-    papers[side].innerHTML=svgPage(direction>0?target+1:target);
-    fold.under=flatTouch&&smoothTurn?paper.firstElementChild:null;updateFold(0);
+    fold.epoch=printEpoch;
+    fold.origin=liftBed(side,under);
+    const paper=papers[side];
+    if(!fold.origin){
+      // The idle queue is opportunistic. A cold or distant turn never waits
+      // for it and can still restore the exact source nodes on cancellation.
+      fold.original=paper.firstChild&&typeof paper.replaceChildren==='function'?[...paper.childNodes]:paper.innerHTML;
+      paper.innerHTML=svgPage(under);
+    }
+    paper.classList.add('under-curl');book.classList.add('curl-active');
+    fold.under=retained?paper.firstElementChild:null;updateFold(0);
     stage.dataset.foldState=contact?'dragging':'automatic';updateIndex();return true;
   }
   function updateFold(progress,vertical=0){
@@ -935,6 +1025,7 @@
   }
   function finishFold(commit){
     if(!fold)return;const f=fold;cancelAnimationFrame(foldFrame);foldFrame=0;
+    const keep=retained&&f.epoch===printEpoch&&f.count===1&&!document.hidden;
     cancelAnimationFrame(foldDragFrame);foldDragFrame=0;
     renderer.hide();book.classList.remove('curl-active');papers[f.side].classList.remove('under-curl');papers[f.side].style.removeProperty('--under-sheet-clip');if(f.under)f.under.style.removeProperty('clip-path');fold=null;
     let landed=null;
@@ -945,6 +1036,7 @@
         const lanes=readingColumns();landed=f.direction>0?lanes[0]:lanes.at(-1);
         if(landed)readingSide=landed.side;
       }
+      if(f.origin)retire(f.origin,f.from+f.side,keep);
       render({preserveSelection:selection?.isActive(),alreadyMounted:f.animate?f.side:-1});fitScale=measureFit();if(focus==='fit')scale=fitScale;
       if(landed){
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
@@ -952,7 +1044,16 @@
       }
       constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);transform();save();advanceHistory();
     }
-    else{if(f.animate){if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);else papers[f.side].innerHTML=f.original;applyMaterial();updateIndex();}selection?.refresh?.();}
+    else{
+      if(f.origin)retire(switchBed(f.side,f.origin),f.target+f.side,keep);
+      else if(f.animate){
+        if(Array.isArray(f.original))papers[f.side].replaceChildren(...f.original);
+        else papers[f.side].innerHTML=f.original;
+      }
+      if(f.animate){applyMaterial();updateIndex();}
+      selection?.refresh?.();warmNeighbour();
+    }
+    if(f.animate)window.dispatchEvent(new Event('v25-beds-changed'));
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
     if(queuedTurns.length)turn(...queuedTurns.shift());
     else if(commit&&f.offerStart&&!landed)offerStartShortcut(f.direction);
@@ -1003,7 +1104,7 @@
     // Programmatic and assistive input need not dispatch a pointer event.
     // Never let a second clock take ownership of the same reading surface.
     if(opening?.active)opening.finish();
-    interrupt();adaptRightEdge=null;$('book-picker').close();
+    interrupt();discardFaces();adaptRightEdge=null;$('book-picker').close();
     if(flow?.active){
       const pageData=D.pages[page];
       const bookCode=requested?.bookCode||D.books[pageData?.b]?.code;
@@ -1723,7 +1824,7 @@
     resetTap:resetShelfTap,
     beforeEnter(){
       if(opening?.active)opening.finish();
-      warming.stop();
+      warming.stop();discardFaces();
       interrupt();selection?.reset({keepFocus:true});compare.clearSelection();chapters?.close();
       return {precise:preciseRef?.page===readingLocation().page,spread};
     },
