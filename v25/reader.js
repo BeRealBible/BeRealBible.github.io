@@ -164,6 +164,9 @@
     standby.set(n,host);
   }
   function liftBed(side,n){
+    // A fast second turn may outrun idle preparation. Keep the outgoing
+    // page intact for an immediate reversal even on a cold miss.
+    if(retained&&!standby.has(n)&&papers[side].parentNode?.appendChild)standbyFace(n);
     const next=standby.get(n);
     if(!next)return null;
     standby.delete(n);
@@ -366,7 +369,7 @@
         if(i===alreadyMounted)return;
         if(alreadyMounted>=0){
           const old=liftBed(i,spread+i);
-          if(old){retire(old,Number(old.firstElementChild.dataset.pdf),!document.hidden);return;}
+          if(old){retire(old,Number(old.firstElementChild?.dataset?.pdf),!document.hidden);return;}
         }
         const prepared=preparedPages?.[i];
         if(prepared&&Number(prepared.dataset.pdf)===spread+i)paper.replaceChildren(prepared);
