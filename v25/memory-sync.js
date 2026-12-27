@@ -29,8 +29,10 @@
     }
     return map;
   }
-  function legacy(scope){
-    const rows=JSON.parse(win.localStorage.getItem(base+(scope||'guest'))||'[]');
+  const observed=new WeakMap(),readTickets=new WeakMap();
+  const mirror=scope=>win.localStorage.getItem(base+(scope||'guest'));
+  function legacy(scope,text=mirror(scope)){
+    const rows=JSON.parse(text||'[]');
     requireValid(Array.isArray(rows));
     for(const row of rows){
       requireValid(object(row)&&Number.isSafeInteger(row.count)&&row.count>=0);
@@ -74,17 +76,29 @@
       const allowed=new Set(keysOf(op.changes));
       requireValid(Object.keys(op.before).every(k=>allowed.has(k)));
     }
-    // A legacy tab replaced the pending map. Do not reinterpret it as a
-    // brand new operation or silently swallow its data.
-    requireValid(equal(s.pending,folded(s.queue)));
+    // Keep the old wire-visible field empty. Otherwise a v1 tab could
+    // push a v2 journal's not-yet-reviewed queue without its preflight.
+    requireValid(!any(s.pending));
     return s;
   }
   function state(scope){
     const text=win.localStorage.getItem(journal+scope);
     const s=text===null?{remote:{},seed:{},pending:{},counts:{}}:JSON.parse(text);
     requireValid(object(s)&&object(s.counts));checked(s.remote);checked(s.seed);checked(s.pending);
-    if(Object.hasOwn(s,'schema'))return validate(s,scope);
-    if(text===null)legacy(scope).forEach((r,i)=>{
+    const legacyText=text===null?mirror(scope):null;
+    observed.set(s,{text,legacyText});
+    if(Object.hasOwn(s,'schema')){
+      if(any(s.pending)){
+        // A mixed-version tab appended its own untracked v1 attempt.
+        // Preserve it as uncertain, not as a ready-to-retry operation.
+        const foreign=s.pending;s.pending={};validate(s,scope);
+        const old=operation(s,foreign,s.remote,'legacy');
+        s.inflight={id:uid(),operations:[...(s.inflight?.operations||[]),old]};
+        s.revision='';
+      }
+      return validate(s,scope);
+    }
+    if(text===null)legacy(scope,legacyText).forEach((r,i)=>{
       const id=idOf(r);
       s.seed[key(id)]??=String(-1-i);
       if(r.pinned)s.seed[pin(id)]='1';
@@ -112,8 +126,25 @@
     return rows.sort((a,b)=>Number(all[key(idOf(b))])-Number(all[key(idOf(a))])||(idOf(a)<idOf(b)?-1:1));
   }
   function records(){
-    const scope=owner();
-    return scope?visible(state(scope)):legacy(null);
+    const scope=owner(),s=scope?state(scope):null;
+    const source=s?observed.get(s):{text:null,legacyText:mirror(null)};
+    const rows=s?visible(s):legacy(null,source.legacyText);
+    const ticket={scope,epoch:generation,...source};
+    readTickets.set(rows,ticket);
+    for(const row of rows)readTickets.set(row,ticket);
+    return rows;
+  }
+  function checkRead(scope,s,rows,basis){
+    const current=s?observed.get(s):{text:null,legacyText:mirror(null)};
+    const seen=new Set();
+    if(basis!==undefined&&!readTickets.has(basis))retry();
+    for(const object of [basis,rows,...rows]){
+      const ticket=readTickets.get(object);
+      if(!ticket||seen.has(ticket))continue;
+      seen.add(ticket);
+      if(ticket.scope!==scope||ticket.epoch!==generation||
+        ticket.text!==current.text||ticket.legacyText!==current.legacyText)retry();
+    }
   }
   function hasPending(){
     const scope=owner();if(!scope)return false;
@@ -126,26 +157,33 @@
   const changed=()=>win.dispatchEvent(new win.Event('paper-memory-changed'));
   function persist(scope,s){
     if(scope!==owner())retry();
-    s.pending=folded(s.queue); // never expose in-flight changes as a v1 retry
+    const before=observed.get(s);
     const text=JSON.stringify(validate(s,scope));
-    if(win.localStorage.getItem(journal+scope)===text)return;
+    // Catch interleaving callbacks, including old tabs that never set
+    // revision. This is an optimistic guard, not a cross-process CAS.
+    if(!before||win.localStorage.getItem(journal+scope)!==before.text||
+      (before.text===null&&mirror(scope)!==before.legacyText))retry();
+    if(before.text===text)return;
     win.localStorage.setItem(journal+scope,text);
     if(win.localStorage.getItem(journal+scope)!==text)retry();
+    observed.set(s,{text,legacyText:null});
     try{win.localStorage.setItem(base+scope,JSON.stringify(visible(s)));}catch{}
   }
   function checkpoint(scope,s,before){
     s.revision=uid();persist(scope,s);
     if(JSON.stringify(before)!==JSON.stringify(visible(s)))changed();
   }
-  function save(rows){
-    const scope=owner();
+  function save(rows,basis){
+    const scope=owner(),s=scope?state(scope):null;
+    checkRead(scope,s,rows,basis);
     if(!scope){win.localStorage.setItem(base+'guest',JSON.stringify(rows));return;}
-    const s=state(scope),before=new Map(visible(s).map(r=>[idOf(r),r])),patch={},seen=new Set();
+    const before=new Map(visible(s).map(r=>[idOf(r),r])),patch={},seen=new Set();
     let stamp=Date.now();
     for(const row of rows){
       const id=idOf(row),old=before.get(id);check(id);
       requireValid(!seen.has(id));seen.add(id);
       if(!old){
+        if(String(stamp)===s.remote[key(id)])stamp--;
         patch[key(id)]=String(stamp--);
         patch[pin(id)]=row.pinned?'1':'0';
       }else if(!!old.pinned!==!!row.pinned)patch[pin(id)]=row.pinned?'1':'0';
@@ -215,10 +253,17 @@
     for(const group of components(s.queue)){
       const goal=intent(group),patch={...goal.changes};
       const adding=goal.affectedKeys.some(({card})=>Object.hasOwn(patch,card)&&patch[card]!=='0');
-      let conflict=group.some(op=>op.kind==='confirmed')&&!equal(goal.before,entries(remote,keysOf(patch)));
+      let conflict=false;
       for(const {card,pin} of goal.affectedKeys){
         const previous=goal.before[card],actual=snapshot[card];
         if(Object.hasOwn(patch,card)){
+          // Only cancel a *never dispatched* creation. A previously
+          // live card, an uncertain attempt or a pure deletion is
+          // not a cancellation. Never tombstone another device's new card.
+          if(patch[card]==='0'&&(!previous||previous==='0')&&
+             group.some(op=>op.changes[card]&&op.changes[card]!=='0')){
+            delete patch[card];delete patch[pin];continue;
+          }
           if(patch[card]==='0'&&actual==='0'){
             // A range edit cannot silently become a standalone add when
             // another device deleted its original endpoint in the meantime.
@@ -234,6 +279,10 @@
           }
           if((goal.before[pin]||'0')!==(snapshot[pin]||'0'))conflict=true;
         }
+      }
+      if(group.some(op=>op.kind==='confirmed')){
+        const keys=keysOf(patch);
+        if(!equal(entries(goal.before,keys),entries(remote,keys)))conflict=true;
       }
       if(conflict)suspend(s,group,'其他设备已改动同一组卡片');
       else if(any(patch)){
@@ -257,7 +306,7 @@
   }
   function latest(scope,sent,read){
     const s=state(scope);
-    if(s.revision!==sent.revision||s.inflight?.id!==sent.inflight?.id){
+    if(s.revision!==sent.revision||s.inflight?.id!==sent.inflight?.id||!equal(s.remote,sent.remote)){
       const idle=state=>!state.inflight&&!state.queue.length&&!state.conflicts.length&&!any(state.seed);
       // Two tabs may initialize the very same empty read concurrently.
       // An old write, a pending edit or a differing snapshot never qualifies.

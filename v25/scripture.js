@@ -236,7 +236,10 @@
       if(!paper?.fragments||loc?.edition!==paper.edition||loc.contentEdition!==edition||
          loc.layoutHash!==paper.layoutHash)return;
       index(loc.code);
-      return links.get(loc.code)?.byFragment.get(loc.fragment);
+      const hit=links.get(loc.code)?.byFragment.get(loc.fragment);
+      // An explicit physical destination is a constraint, not a fallback.
+      if(loc.page!=null&&loc.page!==hit?.fragment.page)return;
+      return hit;
     }
     function unitsAt(loc){return at(loc)?.members.slice()||[];}
     function fragmentAt(loc){return at(loc)?.fragment??null;}

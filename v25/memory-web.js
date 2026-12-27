@@ -476,7 +476,7 @@
       try{
         const rows=records(),{code,ref}=card;
         if(rows.some(r=>r.code===code&&r.ref===ref)){tell('已在背经卡片中');return true;}
-        save([{code,ref,count:0},...rows]);
+        save([{code,ref,count:0},...rows],rows);
         // A preview may add a card while the round is limited. Reuse the
         // same projection as a sync; a closed deck rechecks on quick return.
         if(dialog.open&&!marked)reconcileDeck();
@@ -1091,7 +1091,7 @@
         const rows=remove?all.filter(r=>!chosen(r)):all;
         const full=readDeck(rows);remaining=full.length;
         updated=project(full);
-        save(rows);
+        save(rows,all);
       }catch{
         batchStart=oldStart;
         if(confirmBox.open)confirmBox.close();

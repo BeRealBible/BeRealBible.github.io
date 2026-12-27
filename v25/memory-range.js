@@ -159,7 +159,7 @@
         if(!all.some(r=>id(r)===card.id)){tell('原卡片已删除，请取消编辑');return;}
         if(all.some(r=>id(r)===next.id)){tell('这个范围已有背经卡片');apply.disabled=true;return;}
         // One durable write queues the old deletion and new insertion together.
-        save([{code:next.code,ref:next.ref,count:0},...all.filter(r=>id(r)!==card.id)]);
+        save([{code:next.code,ref:next.ref,count:0},...all.filter(r=>id(r)!==card.id)],all);
       }catch{tell('未能保存，请重试');return;}
       onSaved(next);
     };
