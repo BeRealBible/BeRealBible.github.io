@@ -350,7 +350,7 @@
   });
   function render({reusePages=false,keepFocus=false,preserveSelection=false,alreadyMounted=-1,preparedPages=null}={}){
     if(!reusePages){
-      if(alreadyMounted<0)discardFaces();else keepNeighbours();
+      if(alreadyMounted<0)discardFaces();
       columnGeometry=null;
       if(!preserveSelection)selection?.reset({keepFocus});
       papers.forEach((paper,i)=>{
@@ -363,6 +363,7 @@
         if(prepared&&Number(prepared.dataset.pdf)===spread+i)paper.replaceChildren(prepared);
         else paper.innerHTML=svgPage(spread+i);
       });
+      if(alreadyMounted>=0)keepNeighbours();
       selection?.refresh?.();markSearchInk();
     }
     memory?.moved(readingLocation());
