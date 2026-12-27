@@ -39,6 +39,7 @@
       '<header><button class="nl-exit" autofocus aria-label="返回读经">'+icon('M15 5l-7 7 7 7')+'</button>',
       '<h1>我的笔记</h1><button class="nl-count" title="选择顺序和数量"></button>',
       '<button class="nl-search" aria-label="搜索笔记" aria-expanded="false">'+icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6')+'</button>',
+      '<button class="nl-settings" aria-label="笔记设置" aria-controls="nl-preferences" aria-haspopup="dialog">'+icon('M10 2h4l.6 2.6 2.3 1.3 2.6-.8 2 3.5-2 1.9v3l2 1.9-2 3.5-2.6-.8-2.3 1.3L14 22h-4l-.6-2.6-2.3-1.3-2.6.8-2-3.5 2-1.9v-3l-2-1.9 2-3.5 2.6.8 2.3-1.3zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0')+'</button>',
       '<label class="nl-find" hidden>',
       '<input class="nl-query" type="search" aria-label="搜索笔记或经文出处" placeholder="搜索笔记或出处，空格分词" enterkeyhint="search" autocomplete="off" maxlength="256">',
       '<button type="button" class="nl-clear" aria-label="清空搜索" hidden>'+icon('M7 7l10 10M17 7 7 17')+'</button></label>',
@@ -54,9 +55,17 @@
       '<footer class="nl-actions" aria-label="笔记工具栏">',
       '<button class="nl-expand" aria-pressed="false"></button>',
       '<button class="nl-sort" title="选择顺序和数量">'+icon('M3 5h11M3 10h8M3 15h5M17 8v12m-4-4 4 4 4-4')+'<span>最近编辑</span></button></footer></section>',
-      '<section class="nl-read" hidden><nav aria-label="随机漫步" hidden>',
+      '<section class="nl-read" hidden><footer class="nl-tail"><nav aria-label="随机漫步" hidden>',
       '<button class="nl-prev">'+icon('M15 5l-7 7 7 7')+'上一篇</button><output></output>',
-      '<button class="nl-next"></button></nav></section><div class="nl-toast" role="status"></div></div>'
+      '<button class="nl-next"></button></nav></footer></section><div class="nl-toast" role="status"></div>',
+      '<dialog id="nl-preferences" aria-label="笔记设置">',
+      '<div><strong>笔记字号</strong><button data-done autofocus>完成</button></div>',
+      '<p>记下今天的思考</p>',
+      '<div role="group" aria-label="列表与详情字号">',
+      '<button data-smaller aria-label="缩小字号">A−</button>',
+      '<button data-reset title="恢复默认字号" aria-live="polite"></button>',
+      '<button data-larger aria-label="放大字号">A+</button></div>',
+      '<small></small></dialog></div>'
     ].join('');
     document.body.append(dialog);
     window.PaperImmersion?.bindNotes?.(dialog);
@@ -121,8 +130,12 @@
     });
     function updateTools(){
       const short=matches.length<total;
-      count.textContent=short?(sort.value==='walk'?total+' 篇 · 随机 '+matches.length:
-        (offset+1)+'–'+(offset+matches.length)+' / '+total):total+' 篇';
+      count.textContent=short&&sort.value!=='walk'?(offset+1)+'–'+(offset+matches.length)+' / '+total:total+' 篇';
+      if(short&&sort.value==='walk'){
+        // On narrow screens the footer already shows the draw and its size.
+        const draw=document.createElement('span');draw.textContent=' · 随机 '+matches.length;count.append(draw);
+      }
+      count.setAttribute('aria-label',count.textContent+'，选择顺序和数量');
       count.disabled=expand.disabled=!total;
       count.hidden=magnifier.hidden=incomplete||!model||!items.length&&!query.value;
       count.title=sort.title='选择顺序和数量';
@@ -138,8 +151,42 @@
     let model,profile,unlisten,items=[],matches=[],round=null,at=0,detail,page,current,editing=false,related=null;
     let full=false,total=0,offset=0,sequence=[];
     let refreshFrame,toastTimer,failed=false,incomplete=false,listTop=0,returnId=null,login=false;
-    // Only a host offering the cross-library menu supplies showFor. Move one
-    // trigger between list and detail; the viewer hides its group in edit mode.
+    // A per-owner display preference, not a change to the note, editor or paper.
+    const settings=$('.nl-settings'),prefs=$('#nl-preferences'),resetSize=prefs.querySelector('[data-reset]');
+    const sizeKey=()=>'paper:v25:note-display-size:1:'+encodeURIComponent(profile||'guest');
+    const smaller=prefs.querySelector('[data-smaller]'),larger=prefs.querySelector('[data-larger]');
+    const sizeNotice=prefs.querySelector('small'),sizeHint='仅调整列表和详情的显示';
+    let size;
+    function displaySize(value){
+      size=Number.isInteger(value)&&value>=14&&value<=30&&value%2===0?value:18;
+      dialog.style.setProperty('--nl-size',size+'px');
+      smaller.disabled=size<=14;larger.disabled=size>=30;
+      resetSize.textContent=size;resetSize.setAttribute('aria-label','当前字号 '+size+'，恢复默认字号');
+    }
+    function adjust(value){
+      if(!prefs.open||profile!==scope())return;
+      const anchor=!page&&locateList();
+      displaySize(value);
+      if(anchor){
+        const row=locateList(anchor.id);
+        if(row)list.scrollTop+=row.y-anchor.y;
+      }
+      try{localStorage.setItem(sizeKey(),String(size));sizeNotice.textContent=sizeHint;}
+      catch{sizeNotice.textContent='本机无法保存，字号仅本次有效';}
+    }
+    settings.onclick=()=>{
+      if(!dialog.open||editing||profile!==scope()||dialog.querySelector('dialog[open],.compare-slip'))return;
+      filters.close();orderMenu.close();query.blur();prefs.showModal();
+    };
+    smaller.onclick=()=>adjust(size-2);larger.onclick=()=>adjust(size+2);resetSize.onclick=()=>adjust(18);
+    prefs.querySelector('[data-done]').onclick=()=>prefs.close();
+    prefs.onclick=e=>{
+      if(e.target!==prefs)return;
+      const r=prefs.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)prefs.close();
+    };
+    // Keep the settings trigger in the header and the shared switcher in
+    // the footer. Neither belongs to the editor or its keyboard toolbar.
     let switcher;
     if(!finderOnly&&typeof more.showFor==='function'){
       switcher=document.createElement('button');switcher.type='button';switcher.dataset.more='';
@@ -158,9 +205,9 @@
       placeSwitcher();
     }
     function placeSwitcher(view){
-      if(!switcher)return;
-      switcher.classList.toggle('study-notes__icon',!!view);
-      (view?view.querySelector('.study-notes__view-actions'):$('.nl-actions')).append(switcher);
+      settings.classList.toggle('study-notes__icon',!!view);
+      (view?view.querySelector('.study-notes__view-actions'):$('.nl-index header')).append(settings);
+      if(switcher)$(view?'.nl-tail':'.nl-actions').append(switcher);
     }
     // This marker is a device preference, never a synthetic edit or a cloud field.
     const keyFor=id=>'paper:v25:favorite-note:1:'+encodeURIComponent(profile||'guest')+':'+encodeURIComponent(id);
@@ -649,6 +696,7 @@
       handoff?.changed();
     }
     function progress(){
+      $('.nl-tail').hidden=editing;
       nav.hidden=!round||editing;
       if(nav.hidden)return;
       const label=range==='all'?'':range.startsWith('book:')?books[rank.get(range.slice(5))]?.name:range;
@@ -753,6 +801,9 @@
       if(switcher)switcher.hidden=!!related;
       labelExit();
       profile=scope();model=notes();unlisten=model?.listen(schedule);
+      let saved;
+      try{saved=Number(localStorage.getItem(sizeKey()));}catch{}
+      displaySize(saved);sizeNotice.textContent=sizeHint;
       setKindFilter('');incomplete=false;
       starred.setAttribute('aria-pressed','false');query.value='';tag.value='';
       full=false;sequence=[];offset=0;orderMenu.set('recent',0);searching(false);
@@ -775,6 +826,7 @@
     entry.onclick=()=>{more.close();enter();};
     dialog.addEventListener('change',()=>handoff?.changed());
     function clearSession(){
+      prefs.close();
       if(refreshFrame)cancelAnimationFrame(refreshFrame);
       refreshFrame=null;setKindFilter('');
       while(tagTrail.length)tagTrail.pop().dispose();

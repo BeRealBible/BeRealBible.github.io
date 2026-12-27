@@ -36,6 +36,27 @@ const text='😀请读《馬太福音》5:3，还有**原文**。';
 const [hit]=reader.scan(text);
 assert.equal(text.slice(hit.start,hit.end),'《馬太福音》5:3');
 assert.deepEqual(refs('无书卷上下文的 3:16',{}),[]);
+// Same coordinates as SeeVerse, with a fixed home for the answer. Only an
+// adjacent list/explicit title can override that home, not a prior mention.
+const eph={code:'EPH',ch:2};
+const sample='在以弗所书的前两章，保罗就明确宣告信徒，‘信了基督就受了所应许的圣灵为印记’（1:13）。';
+assert.deepEqual(refs(sample,eph),['EPH.1:13']);
+assert.deepEqual(refs(sample,{}),['EPH.1:13']);
+assert.deepEqual(refs('另参罗马书8:28。这里的（1:13）呢？',eph),['ROM.8:28','EPH.1:13']);
+assert.deepEqual(refs('约翰福音3:16，另见1:13。',eph),['JHN.3:16','JHN.1:13']);
+assert.deepEqual(refs('约翰福音（3:16）。另见1:13。',eph),['JHN.3:16','EPH.1:13']);
+const grouped='（如西 １：１９、　２：９，11--12）。';
+assert.deepEqual(reader.scan(grouped,eph).map(x=>x.text),['西 １：１９','２：９，11--12']);
+assert.deepEqual(refs(grouped,eph),['COL.1:19','COL.2:9','COL.2:11-12']);
+assert.deepEqual(reader.scan('西1:19--2:9',eph).map(x=>x.text),['西1:19--2:9']);
+assert.deepEqual(refs('西 1:19、2:99',eph),[]);
+assert.deepEqual(refs('上午约 1:13。比例为 1:2。会议 1:13 开始。',eph),[]);
+assert.deepEqual(refs('诗篇 23 篇，第一节；下一章第 2 节',eph),['PSA.23:1章','PSA.23:1','EPH.3:2']);
+assert.deepEqual(refs('从9:43起（参出12章）。但4:10却说……但第5节指出。',{code:'ACT',ch:10}),
+  ['ACT.9:43','EXO.12:1章','ACT.4:10','ACT.10:5']);
+assert.deepEqual(refs('但第26章与第2、3节，另见约14:17a。',{code:'GEN',ch:1}),
+  ['GEN.26:1章','GEN.26:2','GEN.26:3','JHN.14:17']);
+assert.deepEqual(refs('这里引出第4节。为何第5节提到本书 1:2？',eph),['EPH.2:4','EPH.2:5','EPH.1:2']);
 // Round-trip every canonical verse with Chinese numerals and a deliberately
 // unrelated context. Generate the wording independently of the recognizer.
 function chinese(n){

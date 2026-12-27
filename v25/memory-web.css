@@ -17,17 +17,9 @@
 #memory-deck.mw .mc-shell{overflow:clip}
 .mw .mc-top,.mw .mw-browse{width:var(--panel);box-sizing:border-box}
 .mw .mw-scope{flex:none;max-width:100%;margin-right:auto}
-.mw .mc-top h2:has(+.mw-scope){margin-right:0;white-space:nowrap}
 .mw .mc-top [data-total]{margin-left:auto}
-.mw .mc-top [data-batch-add]{
-  display:flex;align-items:center;justify-content:center;flex:none;min-height:38px;padding:0 4px;
-  font:600 13px/1.2 var(--ui,system-ui,sans-serif);color:#855133;white-space:nowrap
-}
-.mw .mc-top [data-batch-add] span{font-size:16px}
-.mw[data-managing] [data-batch-add]{display:none}
 @media(max-width:470px){
   .mw .mc-shell .mw-nav{gap:0;padding-inline:2px}
-  .mw .mc-shell .mw-nav [data-order]{flex:1.34 1 0}
   .mw .mc-shell .mc-top{gap:0 3px;padding-inline:8px}
   .mw .mc-shell .mc-top h2{font-size:16px}
   .mw .mc-shell .mc-top h2::before{display:none}
@@ -42,7 +34,7 @@
 .mw .mw-choices{
   position:absolute;inset:0;box-sizing:border-box;padding:5px 8px calc(8px + var(--safe-bottom))
 }
-.mw .mc-shell[data-choosing] :is(.mc-list,.mw-nav){visibility:hidden;transition:none}
+.mw .mc-shell[data-choosing] :is(.mc-list,.mc-study,.mw-nav){visibility:hidden;transition:none}
 .mw .mc-top{
   padding:calc(6px + var(--safe-top)) 14px 6px;gap:2px 8px;min-height:52px;flex:none;
   flex-wrap:wrap
@@ -74,9 +66,10 @@
   display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;
   padding:0 12px;height:39px;font-size:14px;text-align:left;white-space:nowrap
 }
+.mw [data-related] span{position:relative}
 .mw [data-related] span::after{
-  content:"";display:inline-block;width:4px;height:4px;border:solid currentColor;border-width:0 1px 1px 0;
-  transform:rotate(45deg);vertical-align:3px;margin-left:4px
+  content:"";position:absolute;top:24%;left:calc(100% + 3px);width:4px;height:4px;
+  border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)
 }
 .mw .mw-related{
   box-sizing:border-box;min-width:0;left:50%;transform:translateX(-50%);overscroll-behavior:contain
@@ -190,12 +183,19 @@ html:not([data-reading-theme]) .mw:not([data-study-mode]) .mw-flight-desk{
 #memory-more.mw-more [data-settings]{border-radius:0 0 7px 7px;margin-top:4px;border-top:1px solid var(--mc-line)}
 @media(forced-colors:active){#memory-more.mw-more [aria-current]{outline:1px solid GrayText;outline-offset:-2px}}
 .mw .mw-nav [data-order] span{font-variant-numeric:tabular-nums}
+@media(max-width:340px){
+  #memory-deck .mw-nav [data-order] span{font-size:11px;letter-spacing:-.03em}
+  #memory-deck .mw-nav [data-related] span::after{left:calc(100% + 1px);width:3px;height:3px}
+}
 .mw .mw-nav button:disabled{color:#695f54;opacity:.46}
 .mw .mw-manage{gap:clamp(4px,2vw,18px)}
 .mw .mw-manage button,.mw :is(#mw-confirm,#mw-discard) button{min-height:42px;padding:0 12px;font-size:14px}
 .mw .mw-manage [data-picked]{text-align:center;flex:1;max-width:230px;color:#7b654e;font-size:13px}
 .mw .mw-manage [data-delete]{color:var(--mc-red);font-weight:600}
-.mw[data-managing] .mw-leaf[data-place="0"]{border-color:#ae7455;outline:1px solid #ae7455}
+.mw[data-managing]:not([data-card-multi]) .mw-leaf[data-place="0"],
+.mw[data-card-multi]:has([data-pick-current][aria-pressed=true]) .mw-leaf[data-place="0"]{
+  border-color:var(--read-accent,#ae7455);outline:1px solid var(--read-accent,#ae7455)
+}
 .mw[data-managing] .mw-leaf[data-place="0"] .mw-foot::after{display:none}
 .mw .mw-leaf{-webkit-touch-callout:none}
 :is(#mw-confirm,#mw-discard){
@@ -212,13 +212,13 @@ html:not([data-reading-theme]) .mw:not([data-study-mode]) .mw-flight-desk{
   transition:transform .19s ease,visibility 0s .19s
 }
 .mw[data-tools] :is(.mw-nav,.mw-manage){visibility:visible;transform:none;transition-delay:0s}
-.mw [data-mw-counter]{
+#seeverse-reader [data-mw-counter]{
   position:absolute;z-index:3;top:var(--safe-top);min-height:34px;left:50%;transform:translateX(-50%);
   opacity:0;color:#745d43;font:13px/20px var(--ui,system-ui,sans-serif);font-variant-numeric:tabular-nums;
   letter-spacing:.04em;white-space:nowrap;pointer-events:none;transition:opacity .16s
 }
-.mw[data-tools] [data-mw-counter]{opacity:1;pointer-events:auto}
-.mw:not([data-tools]) [data-mw-counter]{visibility:hidden}
+#seeverse-reader[data-tools] [data-mw-counter]{opacity:1;pointer-events:auto}
+#seeverse-reader:not([data-tools]) [data-mw-counter]{visibility:hidden}
 .mw .mc-study{
   /* Reserve the rail once. Idle changes never move the verse under the reader. */
   --clearance:max(0px,calc(68px - var(--edge)));
@@ -312,48 +312,78 @@ html:not([data-reading-theme]) .mw:not([data-study-mode]) .mw-flight-desk{
   .mw .mc-top{padding-block:5px;min-height:48px}
   .mw .mw-menu button{max-height:34px;min-height:31px}
 }
-/* The font controls share the toolbar lifetime. Reserve their footprint
-   once, even when asleep; toggling the bar never moves the current line. */
-#memory-deck.mw:not([data-highlights]){
-  --mw-font-rail:50px;
-  --mw-tools-height:calc(var(--rail) + var(--mw-font-rail))
+/* Both modes keep the same controls on the same baseline. The top edge
+   stays fixed when tools sleep; the lower rail no longer reserves a font row. */
+#memory-deck.mw{--deck-head:56px}
+#memory-deck .mc-top{
+  padding:var(--safe-top) 10px 0;gap:4px;flex-wrap:nowrap;
+  height:calc(var(--safe-top) + var(--deck-head));min-height:0;
+  font:500 14px/1.3 var(--ui,system-ui,sans-serif);font-variant-numeric:tabular-nums
 }
-#memory-deck.mw:not([data-highlights]) .mc-study{
-  bottom:max(var(--mw-tools-height),calc(var(--edge) + var(--safe-bottom) + var(--clearance)))
+#memory-deck .mc-top h2{flex:none;margin:0 8px 0 0;font-size:18px;white-space:nowrap}
+#memory-deck .mc-top button{min-height:42px;min-width:40px;padding:0 5px;touch-action:manipulation}
+#memory-deck .mc-top .mw-scope{max-width:37%;margin:0}
+#memory-deck .mc-top :is([data-total],[data-mw-counter]){
+  flex:1;margin:0;padding:0 2px;min-width:0;color:var(--read-muted,#745d43);
+  white-space:normal;font:400 13px/1.35 var(--ui,system-ui,sans-serif);
+  font-variant-numeric:tabular-nums;text-wrap:balance
 }
-#memory-deck.mw:not([data-highlights]) .mc-list{
-  padding-bottom:calc(14px + var(--mw-tools-height));scroll-padding-bottom:var(--mw-tools-height)
+#memory-deck .mc-top :is([data-batch-add],[data-deck-settings]){
+  display:flex;align-items:center;justify-content:center;gap:1px;flex:none;white-space:nowrap
+}
+#memory-deck .mc-top svg{
+  width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round
+}
+#memory-deck .mc-top [data-batch-add]{color:var(--read-accent,#85482f)}
+#memory-deck .mc-top [data-batch-add] svg{width:17px;height:17px;stroke-width:2}
+#memory-deck .mc-top [data-deck-settings]{color:var(--read-muted,#705c48);width:42px}
+#memory-deck[data-managing] .mc-top :is([data-batch-add],[data-deck-settings]),
+#memory-deck[data-card-multi] .mc-top .mw-scope{display:none}
+#memory-deck .mc-top [data-pick-current][aria-pressed=true]{
+  color:var(--read-accent,#81412a);background:var(--read-tint,#9b683115)
+}
+#memory-deck[data-study-mode] .mc-top{border-color:transparent;transition:opacity .16s}
+#memory-deck[data-study-mode]:not([data-tools]) .mc-top{opacity:0;visibility:hidden}
+#memory-deck .mc-study{top:calc(var(--safe-top) + var(--deck-head))}
+@media(forced-colors:none){
+  #memory-deck[data-highlights] .paper-ink-mark--saved>rect{fill:var(--book-mark,#f5d99a)}
 }
 #memory-deck.mw:not([data-highlights]) .mc-mini{
   font-size:var(--mw-list-size,16px);line-height:max(26px,1.68em);text-size-adjust:100%;-webkit-text-size-adjust:100%
 }
-.mw .mw-font{
-  position:absolute;left:50%;bottom:calc(var(--rail) + 4px);z-index:5;box-sizing:border-box;
-  display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:42px;
-  background:var(--read-bar,#f9f2e4);color:var(--read-ink,#533d2e);border:1px solid var(--mc-line);
-  border-radius:22px;box-shadow:0 2px 6px #46321b10;
-  font:13px/1 var(--ui,system-ui,sans-serif);font-variant-numeric:tabular-nums;
-  opacity:0;visibility:hidden;transform:translate(-50%,8px);
-  transition:opacity .16s,transform .19s ease,visibility 0s .19s
+@media(max-width:540px){#memory-deck .mc-top h2{display:none}}
+@media(max-width:380px){
+  #memory-deck .mc-top{padding-inline:5px;gap:1px}
+  #memory-deck .mc-top :is([data-total],[data-mw-counter]){font-size:12px}
 }
-.mw[data-tools]:not([data-managing]) .mc-shell:not([data-choosing]) .mw-font{
-  opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s
+@media(max-width:320px){
+  #memory-deck .mc-top [data-batch-add]{font-size:0;gap:0}
+  #memory-deck .mc-top [data-batch-add] svg{width:20px;height:20px}
+  #memory-deck .mc-top .mw-scope{max-width:34%}
+  #memory-deck .mc-top button[data-scope]{padding-inline:1px;font-size:13px}
+  #memory-deck .mw-manage button{padding-inline:7px}
 }
-.mw .mw-font[hidden],.mw .mc-shell:has(.mw-nav [aria-expanded=true]) .mw-font{display:none}
-.mw .mw-font [role=status]{min-width:25px;text-align:center;color:var(--read-muted,#79644e)}
-.mw .mc-shell .mw-font button{
-  display:flex;align-items:center;justify-content:center;min-width:46px;height:40px;padding:0;
-  color:inherit;font:500 16px/1 var(--ui,system-ui,sans-serif);touch-action:manipulation;border-radius:20px
+@media(max-height:490px){#memory-deck.mw{--deck-head:48px}}
+#memory-deck [data-deck-preferences]{
+  box-sizing:border-box;width:min(350px,100% - 24px);max-height:90dvh;overscroll-behavior:contain;
+  margin:auto;padding:8px 18px;border-radius:16px;box-shadow:0 8px 36px #381f1133;
+  color:var(--read-ink,#493624);background:var(--read-bg,#fffaf0);
+  border:1px solid var(--read-line,#af906a77);font:15px/1.4 var(--ui,system-ui,sans-serif)
 }
-.mw .mc-shell .mw-font [data-memory-font=smaller]{font-size:13px}
-.mw .mw-font button span{font:500 15px/1 var(--ui,system-ui,sans-serif)}
-.mw .mw-font button:active{background:var(--read-tint,#9b683115)}
-.mw .mw-font button:disabled{opacity:.36}
-@media(max-height:490px){
-  #memory-deck.mw:not([data-highlights]){--mw-font-rail:42px}
-  .mw .mw-font{bottom:calc(var(--rail) + 2px);min-height:38px}
-  .mw .mc-shell .mw-font button{height:36px}
+#memory-deck [data-deck-preferences]::backdrop{background:#23191155;backdrop-filter:none}
+#memory-deck [data-deck-preferences] header,
+#memory-deck [data-font-mode]{display:flex;align-items:center;gap:6px;min-height:56px}
+#memory-deck [data-deck-preferences] h3{margin:0 auto 0 0;font:600 18px/1.5 var(--serif,serif)}
+#memory-deck [data-deck-done]{min-height:44px;color:var(--read-accent,#83472f);font-weight:600;padding:0 5px}
+#memory-deck [data-font-mode]{border-top:1px solid var(--read-line,#98714636);min-height:64px}
+#memory-deck [data-font-mode] span{margin-right:auto}
+#memory-deck [data-font-mode] output{min-width:32px;text-align:center;font-variant-numeric:tabular-nums}
+#memory-deck [data-font-mode] button{
+  width:46px;min-height:44px;padding:0;border-radius:10px;
+  background:var(--read-tint,#9b683112);font:500 17px/1 var(--ui,system-ui,sans-serif)
 }
+#memory-deck [data-font-mode] [data-memory-font=smaller]{font-size:14px}
+#memory-deck [data-font-mode] button:active{background:var(--read-line,#9b683135)}
 /* The reader's global .01ms transition duration can leave a menu at its
    previous anchor until the first frame. Disable interpolation altogether. */
 @media(prefers-reduced-motion:reduce){.mw .mc-shell,.mw .mc-shell *{transition-property:none!important}}

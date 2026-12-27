@@ -268,7 +268,7 @@
   // a gesture, cache each face just once at display density and map its ink
   // across the moving mesh in one draw, rather than repainting thousands of
   // CJK glyphs through 48 SVG clips on every pointer update.
-  function movingInk(host,painter,croppedInk){
+  function movingInk(host,painter,croppedInk,markFace){
     if(typeof painter!=='function')return null;
     const doc=host.ownerDocument,cache=new Map(),out=doc.createElement('canvas');
     // Bound CPU-side face storage; WebGL also needs a copy of active faces.
@@ -335,7 +335,14 @@
       tiles=[false,true].map(back=>({x:(direction<0)!==back?0:inner,y:ty,w:480-inner,h:by-ty}));
       const {w:tw,h:th}=tiles[0],allow=Math.min(Math.sqrt(texturePixels/(2*tw*th)),gpuLimit/Math.max(tw,th));
       const tr=Math.max(.25,Math.min(Math.max(.75,Math.ceil(ratio*4)/4),Math.floor(allow*4)/4));
-      images=[texture(front,tr,tiles[0]),texture(back,tr,tiles[1])];
+      images=[front,back].map((n,i)=>{
+        const tile=tiles[i],paper=texture(n,tr,tile),marks=markFace?.(n);
+        if(!marks)return paper;
+        // Don't write into the shared LRU, including on WebGL loss.
+        const face=doc.createElement('canvas');face.width=paper.width;face.height=paper.height;
+        face.getContext('2d').drawImage(paper,0,0);
+        marks.compose(face,tr,tile);return face;
+      });
       if(gl?.isContextLost())fallback();
       // On context loss recover immediately to a separate 2D canvas (a canvas
       // with an allocated WebGL context cannot acquire another context type).
@@ -387,14 +394,14 @@
   // Their first use must not evict the reverse turn under a reader's finger.
   Renderer.printChanged=event=>!event?.fontfaces?.length||event.fontfaces.some(
     face=>!/^PaperActive(?:Print|Serif)$/.test(face.family.replace(/["']/g,'')));
-  function bandInk(host,painter){
+  function bandInk(host,painter,markFace){
     const doc=host.ownerDocument,cache=new Map(),mem=Number(root.navigator?.deviceMemory)||4;
     const budget=mem<=2?3400000:mem<=4?5200000:7200000;let cached=0;
     const invalidate=()=>{cache.clear();cached=0;};
     doc.fonts?.addEventListener?.('loadingdone',e=>{if(Renderer.printChanged(e))invalidate();});
     root.addEventListener?.('v25-theme-change',invalidate);
     root.addEventListener?.('v25-print-change',invalidate);
-    let layer,faces,view,slots,noteFaces,noteBands;
+    let layer,faces,view,slots,noteFaces,markBands,overlays;
     function viewport(){
       const box=host.getBoundingClientRect(),scale=box.width/960||1,vv=root.visualViewport,vp=doc.documentElement;
       const x=((vv?.offsetLeft||0)-box.left)/scale,y=((vv?.offsetTop||0)-box.top)/scale;
@@ -414,6 +421,7 @@
       const ink=root.V25ReaderNoteInk;
       noteFaces=ink?.turnFace?faces.map(page=>ink.turnFace(host,page)):null;
       if(!noteFaces?.some(Boolean))noteFaces=null;
+      markBands=markFace&&faces.map(n=>markFace(n,true)?.bands(layer));
     }
     // Only the two strips adjoining the finger can differ from an idle
     // 60-unit grid. Keep the exact contact knot, not a quantised grip.
@@ -477,11 +485,16 @@
     function mountBand(parent,side,u0,u1,flip){
       const node=band(faces[side],u0,u1,flip,view);
       node.style.visibility='hidden';parent.appendChild(node);
-      const note=noteFaces?.[side]?.(flip?480-u1:u0,view.top,u1-u0,view.bottom-view.top);
-      if(note){
-        note.style.cssText+=';'+node.style.cssText;
-        parent.appendChild(note);
-        (noteBands??=new Map()).set(node,note);
+      const x=flip?480-u1:u0,h=view.bottom-view.top;
+      const note=noteFaces?.[side]?.(x,view.top,u1-u0,h);
+      const marks=markBands?.[side]?.(x,view.top,u1-u0,h);
+      if(note||marks){
+        const siblings=[note,marks].filter(Boolean);
+        for(const el of siblings){
+          el.style.cssText+=';'+node.style.cssText;
+          parent.appendChild(el);
+        }
+        (overlays??=new Map()).set(node,siblings);
       }
       return node;
     }
@@ -502,30 +515,30 @@
       const bands=slots.map((v,k)=>k).filter(k=>slots[k]).sort((a,b)=>s.triangles[2*a].z-s.triangles[2*b].z);
       bands.forEach((k,z)=>{
         const t=s.triangles[2*k],a=slots[k],side=t.front?0:1,flip=(s.dir<0)!==(side===1);
-        const node=a.pair[side]??=mountBand(layer,side,a.u0,a.u1,flip),note=noteBands?.get(node);
+        const node=a.pair[side]??=mountBand(layer,side,a.u0,a.u1,flip),ink=overlays?.get(node);
         if(side!==a.side){
           if(a.side>=0){
-            const old=a.pair[a.side],previous=noteBands?.get(old);
-            old.style.visibility='hidden';if(previous)previous.style.visibility='hidden';
+            const old=a.pair[a.side],previous=overlays?.get(old);
+            old.style.visibility='hidden';if(previous)for(const el of previous)el.style.visibility='hidden';
           }
-          node.style.visibility='visible';if(note)note.style.visibility='visible';
+          node.style.visibility='visible';if(ink)for(const el of ink)el.style.visibility='visible';
           a.side=side;a.z=-1;
         }
-        if(z!==a.z){node.style.zIndex=z;if(note)note.style.zIndex=z;a.z=z;}
+        if(z!==a.z){node.style.zIndex=z;if(ink)for(const el of ink)el.style.zIndex=z;a.z=z;}
         const [xx,yx,xy,yy,dx,dy]=t.m,u=flip?a.u1:a.u0,f=flip?-1:1;
         const transform='matrix('+[f*xx,f*yx,xy,yy,xx*u+xy*top+dx,yx*u+yy*top+dy].join(',')+')';
-        node.style.transform=transform;if(note)note.style.transform=transform;
+        node.style.transform=transform;if(ink)for(const el of ink)el.style.transform=transform;
       });return true;
     }
-    function hide(){layer?.remove();layer?.replaceChildren();layer=slots=noteFaces=noteBands=null;delete host.dataset.turnInk;}
+    function hide(){layer?.remove();layer?.replaceChildren();layer=slots=noteFaces=markBands=overlays=null;delete host.dataset.turnInk;}
     return {prepare,draw,hide,warm,viewport};
   }
   let vectorSerial=0;
-  Renderer.vector=function(host,renderPage,painter,croppedInk=false,retainedTouch=false){
+  Renderer.vector=function(host,renderPage,painter,croppedInk=false,retainedTouch=false,markFace=null){
     const doc=host.ownerDocument,ns='http://www.w3.org/2000/svg';
     const make=(type,attrs={})=>{const n=doc.createElementNS(ns,type);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
     const retained=retainedTouch&&croppedInk&&typeof painter==='function';
-    const motion=retained?bandInk(host,painter):movingInk(host,painter,croppedInk);
+    const motion=retained?bandInk(host,painter,markFace):movingInk(host,painter,croppedInk,markFace);
     let layer,defs,shadow,stock,group,nodes,faces,dir,prefix,lastOrder='',gridKey='',tiles,patches,pages,accelerated;
     function hide(){motion?.hide();layer?.remove();layer=patches=defs=group=stock=shadow=faces=tiles=nodes=null;lastOrder=gridKey='';delete host.dataset.curlProgress;delete host.dataset.curlHeight;delete host.dataset.curlCorner;}
     function prepare(front,back,direction,light=false){
@@ -545,6 +558,9 @@
       faces=pages.map((page,i)=>{
         const src=renderPage(page).replace(/^<svg\b[^>]*>|<\/svg>$/g,'').replaceAll('paper-'+page+'"',prefix+'paint-'+i+'"').replaceAll('#paper-'+page+')','#'+prefix+'paint-'+i+')');
         const {stock,glyphs}=splitInk(src),paper=make('g',{id:prefix+'paper'+i}),print=make('g');print.innerHTML=stock;
+        const marks=markFace?.(page),top=make('g',{id:prefix+'marks'+i});
+        if(marks){print.append(marks.base);top.append(marks.top);}
+        defs.appendChild(top);
         paper.append(make('rect',{width:480,height:704,fill:'#fffdf1'}),print);defs.appendChild(paper);return glyphs;
       });
     }
@@ -557,7 +573,7 @@
         tiles[t]=faces.map((glyphs,side)=>{
           const id=prefix+'ink'+side+'-'+t,flip=(dir<0)!==(side===1),left=flip?480-u1:u,right=flip?480-u:u1;
           const tile=make('g',{id}),ink=make('g');ink.innerHTML=glyphs.filter(g=>g.r>=left&&g.l<=right&&g.b>=v&&g.t<=v1).map(g=>g.el).join('');
-          tile.append(make('use',{href:'#'+prefix+'paper'+side}),ink);if(flip)tile.setAttribute('transform','translate(480 0) scale(-1 1)');
+          tile.append(make('use',{href:'#'+prefix+'paper'+side}),ink,make('use',{href:'#'+prefix+'marks'+side}));if(flip)tile.setAttribute('transform','translate(480 0) scale(-1 1)');
           patches.appendChild(tile);return '#'+id;
         });
       }

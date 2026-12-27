@@ -109,6 +109,8 @@
   // Paint only overlays on the physical text. Never walk/style all the glyphs
   // or use a screenshot, foreignObject, SVG serialization or a GPU readback.
   function drawMarks(c,svg,top){
+    const ink=svg.ownerDocument.defaultView.V25PaperMarks;
+    if(ink)return ink.drawLive(c,svg,top);
     const nodes=svg.querySelectorAll(top?'[data-qap-paper-cues] line,[data-chapter-total] path,[data-chapter-total] text,circle:not(defs circle)':
       '.paper-ink-mark rect,.paper-ink-mark--saved rect,.vf-word-layer rect');
     for(const el of nodes){

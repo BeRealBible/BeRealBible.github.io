@@ -321,7 +321,7 @@
       const width=column?column.width:clamp((manual?.width??base.width)*z,Math.min(214*z,roomW),roomW);
       const step=searchResult&&!manual&&!column?Math.min(44*z,Math.max(0,(roomH-100)/2)):0;
       const available=roomH-step*rank;
-      const height=clamp((manual?.height??base.height)*z,Math.min(152*z,available),available);
+      let height=clamp((manual?.height??base.height)*z,Math.min(152*z,available),available);
       let left,top;
       if(manual)({left,top}=manual);
       else if(column){
@@ -344,9 +344,24 @@
         if(!prev||width!==prev.width||height!==prev.height||
           lim.left!==prev.lim.left||lim.top!==prev.lim.top||lim.right!==prev.lim.right||lim.bottom!==prev.lim.bottom||
           cue?.left!==prev.cue?.left||cue?.top!==prev.cue?.top||cue?.right!==prev.cue?.right||cue?.bottom!==prev.cue?.bottom){
-          automatic={lim,width,height,cue,...landing(lim,width,height,cue,obstacles(panel))};
+          const others=obstacles(panel);
+          automatic={lim,width,height,cue,...landing(lim,width,height,cue,others)};
+          // In a two-link article the normal cue penalty may bury the
+          // first header on a short screen. Keep that header operable;
+          // never move its window, shrink its type, or displace a drag.
+          const peer=config.portal&&(config.companion||config.onReader)&&others[0];
+          if(peer&&automatic.left<peer.right&&automatic.left+width>peer.left&&
+             automatic.top<peer.head&&automatic.top+height>peer.top){
+            const above=peer.top-lim.top-4,below=lim.bottom-peer.head-4;
+            const room=Math.max(above,below);
+            if(room>=152*z){
+              automatic.fitHeight=Math.min(height,room);
+              automatic.top=above>below?lim.top:lim.bottom-automatic.fitHeight;
+            }
+          }
         }
         ({left,top}=automatic);
+        height=automatic.fitHeight??height;
       }
       left=clamp(left,lim.left,lim.right-width);top=clamp(top,lim.top,lim.bottom-height);
       if(keyboard){
@@ -419,7 +434,8 @@
       panel.addEventListener(type,e=>{if(editor&&e.target===editor)scheduleKeyboard();},true);
     function fitRect(box,kind){
       const z=placed?.z||getZoom(),resize=kind==='size';
-      manual={left:box.left,top:box.top,width:resize?box.width/z:manual?.width,height:resize?box.height/z:manual?.height};
+      manual={left:box.left,top:box.top,width:resize?box.width/z:manual?.width,
+        height:resize||automatic?.fitHeight?box.height/z:manual?.height};
       reflow();
       manual.left=placed.left;manual.top=placed.top;
       if(resize){manual.width=placed.width/z;manual.height=placed.height/z;}
@@ -796,11 +812,24 @@
       resumePick=null;endAdjust();blockTap=!!tapButton;tapButton=null;
       releaseEditor();picking?.close();clearCopy();type?.hide();
     }
-    return {panel,scroll,bounds,pinState,forgetSelection,open,close,collapse,shelve,reflow,picking,copySource,is:(kind)=>config?.kind===kind,
+    // A lightweight host has no main book to transfer to. Release the
+    // citation's ownership once, without reparenting or rebuilding the stream.
+    function detachLocal(){
+      const release=config.onClose;
+      config.onClose=null;
+      release?.('local-pin',false);
+    }
+    function markLocal(fixed){
+      panel.toggleAttribute('data-local-pin',fixed);
+      pin.setAttribute('aria-pressed',String(fixed));
+      pin.title=fixed?'取消固定':'固定经文浮窗';
+      pin.setAttribute('aria-label',pin.title);
+    }
+    return {panel,scroll,bounds,pinState,forgetSelection,detachLocal,markLocal,open,close,collapse,shelve,reflow,picking,copySource,is:(kind)=>config?.kind===kind,
       limit:()=>config?.onLimit,ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
-  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,prepareQuestion,onHide}){
+  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,prepareQuestion,onHide,localPins=false,onLocalReader}){
     const doc=stage.ownerDocument,win=doc.defaultView,home=doc.createElement('div'),dock=doc.createElement('div');
     const limitNote=doc.createElement('div');
     win.V25DeskMotion=deskMotion(win);
@@ -840,7 +869,10 @@
       home.style.zIndex=pin?'49':'';
     }
     const opts={stage,scripture,dock,getZoom,nextSource:openingSource(doc,selectedBox),obstacles(panel){
-      if(panel.closest('dialog[open]'))return [];
+      // A modal hides the desk, but not another reference in the same article.
+      const dialog=panel.closest('dialog[open]');
+      if(dialog)return previews.filter(r=>r.panel!==panel&&!r.panel.hidden&&dialog.contains(r.panel))
+        .map(r=>r.bounds()).filter(Boolean);
       const boxes=[...expanded(),preview].filter(r=>r.panel!==panel&&!r.panel.hidden).map(r=>r.bounds()).filter(Boolean);
       if(dock.childElementCount){
         const r=dock.getBoundingClientRect();
@@ -850,35 +882,106 @@
     }};
     const pickingFor=(reader,onFloat)=>marks&&{marks,memory,onStudy,hasStudy,onWriteNote,onFloat,prepareQuestion,
       begin(){onBegin?.();clearSelection(reader());}};
-    // Only the active preview is attached to its caller. Shelved
-    // previews reuse this bounded pool and never consume fixed slots.
-    const previews=[];
-    let preview;
+    // An article can borrow one sibling from this same bounded pool. Neither
+    // the sibling nor a shelved preview consumes a fixed or search slot.
+    const previews=[],detached=new Set();
+    const visibleLocal=()=>previews.filter(r=>!r.panel.hidden).sort((a,b)=>b.used-a.used);
+    let preview,companion=null;
+    const attached=reader=>reader===preview||reader===companion;
     preview=makePreview();
+    function usePreview(reader){
+      if(localPins){
+        reader.used=++clock;
+        visibleLocal().forEach((r,i)=>r.panel.style.zIndex=String(50-i));
+        return;
+      }
+      if(!attached(reader)){used(reader);return;}
+      if(!companion)return;
+      reader.used=++clock;
+      // Keep pointer stacking in sync with Back, without moving a live
+      // reader in the DOM (which would blur controls or reset selection).
+      for(const p of [preview,companion])p.panel.style.zIndex=p===reader?'50':'49';
+    }
+    function releasePreview(reader){
+      if(detached.delete(reader))reader.markLocal(false);
+      reader.panel.style.removeProperty('z-index');
+      if(reader===companion){
+        companion=null;
+        reader.panel.dataset.role='kept';
+        reader.panel.id='v25-kept-'+(previews.indexOf(reader)+1);
+      }
+      if(raised===reader)raise(null);
+    }
     function makePreview(){
-      const reader=createWindow({...opts,id:'v25-scripture-preview',role:'preview',dock,
+      const id=previews.length?'v25-kept-'+(previews.length+1):'v25-scripture-preview';
+      const reader=createWindow({...opts,id,role:'preview',dock,
         onShelf:()=>shelvePreview(reader),onExpand:()=>activate(reader),
-        onUse:()=>{if(reader!==preview)used(reader);},
-        onHide:()=>{if(raised===reader)raise(null);},
-        select:pickingFor(()=>reader,(locs,notice)=>openSelection(locs,notice,reader===preview))});
+        onUse:()=>usePreview(reader),onHide:()=>releasePreview(reader),
+        select:pickingFor(()=>reader,(locs,notice)=>openSelection(locs,notice,attached(reader)&&reader))});
       previews.push(reader);
-      win.V25OverlayBack.register(reader.panel,{layer:()=>reader===preview||reader===raised?49:46,
-        order:()=>reader===preview?clock+1:reader.used,
+      if(localPins){reader.markLocal(false);onLocalReader?.(reader);}
+      win.V25OverlayBack.register(reader.panel,{layer:()=>localPins||attached(reader)||reader===raised?49:46,
+        order:()=>!localPins&&reader===preview&&!companion?clock+1:reader.used,
         active:()=>!reader.panel.hidden&&!reader.panel.hasAttribute('data-collapsed'),
         dismiss:()=>reader.close('dismiss',true)});
       return reader;
     }
+    function sparePreview(onLimit){
+      const free=previews.find(p=>!attached(p)&&p.panel.hidden);
+      if(free)return free;
+      if(previews.length>MAX_PINNED){showLimit(onLimit);return null;}
+      return makePreview();
+    }
+    // Reserve both citation slots even when several local windows stay open.
+    // Unpin in place: the next outside gesture dismisses that window.
+    function toggleLocal(reader){
+      if(detached.has(reader)){
+        reader.markLocal(!reader.panel.hasAttribute('data-local-pin'));
+        return;
+      }
+      if(detached.size>=MAX_EXPANDED){
+        (reader.limit()||feedback)(`已固定 ${MAX_EXPANDED} 个浮窗，请先关闭一个。`);
+        return;
+      }
+      const next=reader===preview?sparePreview(reader.limit()):preview;
+      if(!next)return;
+      reader.panel.id='v25-kept-'+(previews.indexOf(reader)+1);
+      reader.panel.dataset.role='kept';
+      if(reader===companion)companion=null;
+      else{
+        preview=next;
+        preview.panel.id='v25-scripture-preview';
+        preview.panel.dataset.role='preview';
+      }
+      detached.add(reader);
+      reader.markLocal(true);
+      reader.detachLocal();
+    }
+    function dismissLoose(event){
+      for(const r of detached)if(!r.panel.hasAttribute('data-local-pin')&&
+          !(event&&r.ownsTarget(event.target)))r.close('outside');
+    }
+    if(localPins)doc.addEventListener('pointerdown',dismissLoose,true);
+    function closeLocalPins(reason){for(const r of [...detached])r.close(reason);}
+    function localBack(){
+      const reader=localPins&&visibleLocal()[0];
+      if(!reader)return false;
+      if(reader.picking?.selection()?.length)reader.forgetSelection();
+      else reader.close('dismiss',true);
+      return true;
+    }
     function shelvePreview(reader){
-      if(reader!==preview||reader.panel.hidden)return;
-      let next=previews.find(p=>p.panel.hidden);
-      if(!next&&previews.length>MAX_PINNED){showLimit(reader.limit());return;}
+      if(!attached(reader)||reader.panel.hidden)return;
+      const next=reader===preview?sparePreview(reader.limit()):preview;
+      if(!next)return;
       const key=previews.indexOf(reader)+1;
       reader.panel.id='v25-kept-'+key;
       reader.panel.dataset.role='kept';
-      next??=makePreview();
-      preview=next;
-      next.panel.id='v25-scripture-preview';next.panel.dataset.role='preview';
-      next.panel.removeAttribute('data-collapsed');
+      if(reader===preview){
+        preview=next;
+        next.panel.id='v25-scripture-preview';next.panel.dataset.role='preview';
+        next.panel.removeAttribute('data-collapsed');
+      }
       reader.shelve(home,row=>{reader.close('jump');onJump?.(row);},
         (selected,seed)=>display(selected,{seed},{promote:reader}));
     }
@@ -904,7 +1007,7 @@
       pin.panel.style.setProperty('--slip-priority',pin.used);
     }
     function makeRoom(keepOpen){
-      const opened=expanded(),ordered=opened.filter(pin=>pin!==keepOpen).sort((a,b)=>a.used-b.used);
+      const opened=expanded(),ordered=opened.filter(pin=>pin!==keepOpen&&pin!==companion).sort((a,b)=>a.used-b.used);
       // A preview borrows screen space, never a fixed-window slot.
       if(opened.length+Number(!preview.panel.hidden)>=MAX_EXPANDED)ordered[0]?.collapse(true);
     }
@@ -951,7 +1054,7 @@
       return displaySlot(rows.map(row=>row.id).sort().join('|'),{kind:'compare',label:'经文对照',rows,onRead,onJump,...settings},options);
     }
     function openStudy({key,title,fullTitle,render,restore,material=false,mode,focus=true,onReopen,onDispose,guard}){
-      const fromPreview=!!restore&&preview.panel.contains(restore);
+      const fromPreview=restore&&previews.find(r=>attached(r)&&r.panel.contains(restore));
       const keepOpen=sourcePin(fromPreview?citationAnchor:restore);
       return displaySlot('study:'+key,{kind:'study',title,fullTitle,render,material,mode,focus,onReopen,onDispose,guard,ariaLabel:(material?'经文资料 ':'思考问答 ')+fullTitle,
         onClose(_,focus){if(focus&&restore?.isConnected&&restore.getClientRects().length)restore.focus({preventScroll:true});}},{keepOpen,promote:fromPreview});
@@ -961,7 +1064,7 @@
       const run=scripture.pinSelection(locs);
       if(!run.length){notice('未找到可固定的经文');return false;}
       const [a]=run,b=run.at(-1);
-      return display(run,{label:'对照 · '+scripture.label(a,b)},fromPreview?{promote:true,keepOpen:sourcePin(citationAnchor)}:undefined);
+      return display(run,{label:'对照 · '+scripture.label(a,b)},fromPreview?{promote:fromPreview,keepOpen:sourcePin(citationAnchor)}:undefined);
     }
     function clearSelection(except){
       for(const reader of [...pins,...searches,...previews])if(reader!==except)reader.picking?.reset();
@@ -1032,13 +1135,25 @@
     function openPreview(locs,settings){
       const rows=previewRows(locs);
       if(!rows.length||rows.some(row=>row.code!==rows[0].code))return false;
-      if(preview.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
+      if(settings.companion&&companion)return false;
+      const target=settings.companion?sparePreview(settings.onLimit):preview;
+      if(!target)return false;
+      if(!localPins&&target.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
+      if(settings.companion){
+        companion=target;
+        target.panel.id='v25-scripture-companion';target.panel.dataset.role='preview';
+      }
       const pin=(selected,seed)=>display(selected,settings.keywords?.length?
         {seed,keywords:settings.keywords,label:'对照 · 搜索命中'}:{seed,highlightRows:settings.highlightRows},
-        {promote:true,keepOpen:settings.keepOpen,onLimit:settings.onLimit});
-      return preview.open({...settings,rows,
-        onPin:settings.readOnly?null:pin,
-        onJump:settings.readOnly?null:settings.onJump||((row)=>{preview.close('jump');onJump?.(row);})});
+        {promote:target,keepOpen:settings.keepOpen,onLimit:settings.onLimit});
+      const ok=target.open({...settings,rows,
+        onPin:settings.readOnly?null:localPins?()=>toggleLocal(target):pin,
+        onJump:settings.readOnly||localPins?null:settings.onJump||((row)=>{target.close('jump');onJump?.(row);})});
+      if(ok){
+        if(localPins||companion)usePreview(target);
+        settings.onReader?.(target);
+      }else if(target===companion)releasePreview(target);
+      return ok;
     }
     function openNotePick(loc,{owner,picker,keywords,onClose}){
       const rows=Array.isArray(loc)?scripture.from(loc):scripture.resolve(loc);if(!rows.length||!owner?.isConnected)return false;
@@ -1092,6 +1207,7 @@
       for(const pin of pins)if(!pin.panel.hidden&&pin.panel.hasAttribute('data-material'))pin.close('account-changed');}
     return {open,openStudy,openSelection,openPreview,openSearch,closeSearches,arrangeSearches,
       hasSearch:()=>searches.some(r=>!r.panel.hidden&&!r.panel.hasAttribute('data-collapsed')),
+      hasLocalPins:()=>detached.size>0,closeLocalPins,localBack,dismissLoose,
       openNotePick,openCitation,closeCitation,choices,get preview(){return preview;},clearSelection,refreshHighlights,closeMaterials};
   }
   return {mount,windowRange,slipScale,LIMIT,MAX_PINNED,MAX_EXPANDED,revealNoteCaret};

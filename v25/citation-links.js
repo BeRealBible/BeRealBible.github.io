@@ -7,23 +7,6 @@
   'use strict';
   const trad=Object.fromEntries([...'創記歷曆詩傳約羅馬書啟啓猶亞彌鴻該瑪賽後門節兩爾紀'].map((c,i)=>[c,[...'创记历历诗传约罗马书启启犹亚弥鸿该玛赛后门节两尔纪'][i]]));
   const {english}=words.reference;
-  const {pattern:n,characters,decimal}=words.ordinal;
-  // A failed match may not restart inside a numeral in the source book.
-  const localStart='(?<!['+characters+':])';
-  const noDot=String.raw`(?![\d:]|\.\d)`,ord=String.raw`(?:第[ \t]*)?`+n,range='[-–—－～~〜至到]',sep='[、,，]|和|及';
-  const join=String.raw`[ \t]*`,chapterUnit='[章篇]',verseUnit='节',hr=join+range+join,chap=ord+join+chapterUnit;
-  const between=join+'(?:'+sep+')'+join,list=(ord,unit)=>ord+'(?:'+join+unit+'?'+between+ord+')+'+join+unit;
-  const verseList=ord+'(?:'+join+'节?'+join+'(?:'+range+'|'+sep+')'+join+ord+')*'+join+verseUnit;
-  const digits=String.raw`\d{1,3}`,cv=digits+join+':'+join+digits;
-  const verseNumbers=digits+'(?:'+hr+digits+noDot+')?';
-  // A comma may continue a verse list, but an ordinary prose numeral is not a verse.
-  const numberTail=between+verseNumbers+String.raw`(?=[ \t]*(?:[、，,;；)）\]】。！？]|$))`;
-  const colon=cv+'(?:'+hr+'(?:'+digits+join+':'+join+')?'+digits+')?(?:'+numberTail+')*';
-  const chapter=chap+join+'(?:的'+join+')?'+verseList+'|'+ord+join+chapterUnit+'?'+hr+chap+'|'+list(ord,chapterUnit)+'|'+chap;
-  const relative='(?:上一章|前一章|前章|下一章|后一章|后章)(?:'+join+'(?:的'+join+')?'+verseList+')?|本章'+join+'(?:的'+join+')?'+verseList;
-  const numeral=new RegExp(n,'gu');
-  const numbers=text=>[...text.matchAll(numeral)].map(m=>decimal(m[0]));
-  const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   // Normalize only the scanner's view; retain exact offsets into the original
   // text (including CJK punctuation, full-width digits, and surrogate pairs).
   function normalized(text){
@@ -133,102 +116,51 @@
       创世纪:'GEN',何西阿:'HOS',撒母耳上:'1SA',撒母耳下:'2SA',撒母耳纪上:'1SA',撒母耳纪下:'2SA',列王上:'1KI',列王下:'2KI',
       历上:'1CH',历下:'2CH',希:'HEB',雅各:'JAS',Psalm:'PSA',Jn:'JHN',Rom:'ROM',Matt:'MAT'
     }))if(books.has(code))alias(name,code);
-    const names=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(esc).join('|');
-    const oneChapter=[...aliases].filter(([,code])=>books.get(code).size===1).map(([key])=>key).sort((a,b)=>b.length-a.length).map(esc).join('|');
-    const wrap=String.raw`[《〈]?(?<name>`+names+String.raw`)[》〉]?`;
-    const token=new RegExp([
-      '(?<named>'+wrap+join+String.raw`(?:\.[ \t]*)?(?<address>`+colon+noDot+'|'+chapter+'))',
-      oneChapter&&'(?<single>[《〈]?(?<singleName>'+oneChapter+')[》〉]?'+join+'(?<singleAddress>'+verseList+'))',
-      '(?<bare>'+localStart+colon+noDot+')',
-      '(?<chapter>'+localStart+'(?:'+chapter+'))',
-      '(?<relative>'+relative+')',
-      '(?<verse>'+localStart+verseList+')'
-    ].filter(Boolean).join('|'),'giu');
-    const fullNames=[...aliases].filter(([name])=>name.length>=3).map(([name])=>name).sort((a,b)=>b.length-a.length).map(esc).join('|');
-    const detached=new RegExp('('+fullNames+String.raw`)[》〉]?[ \t]*(?:的(?:相关|平行|对应|相关的)?(?:记载|经文|叙事))?[ \t]*\([ \t]*(?:参见|如|参|见)?[ \t]*$`,'iu');
-    const contextJoin=/^[ \t]*(?:[、,;；/]|和|及|与|另见|参见|参|见)+[ \t]*$/u;
-    const listSplit=new RegExp('(?:'+sep+')','u');
-    const mixed=new RegExp('^('+ord+')'+join+chapterUnit+join+'(?:的'+join+')?('+verseList+')$','u');
-
+    // The scanner works in canonical book order; the paper edition owns
+    // verse numbering (including gaps), labels, and the reader's locations.
+    const index=new Map(words.reference.books.map(([name],i)=>[name,i]));
+    const byCode=new Map(source.books.map(b=>[b.code,index.get(b.name)]));
+    const codes=[],lengths=[];
+    for(const [code,i] of byCode){
+      if(i==null)continue;
+      codes[i]=code;
+      const sizes=lengths[i]=[];
+      for(const [ch,verses] of books.get(code))sizes[ch-1]=verses.at(-1);
+    }
+    const find=words.reference.createScanner(lengths,{
+      profile:'study',extraAliases:[...aliases].map(([name,code])=>[name,byCode.get(code)]),
+      validate({code,ch,lo,endCh,hi}){
+        // An omitted boundary verse does not discard the next chapter of
+        // a cross-chapter citation (e.g. 约 7:53–8:11). Emit only real rows.
+        const sizes=lengths[code];
+        return sizes[ch-1] && sizes[endCh-1] && (lo==null ||
+          lo<=sizes[ch-1]+(ch!==endCh?1:0) && hi<=sizes[endCh-1]);
+      }
+    });
     function scan(text,{code:home,chapter:homeChapter,ch=homeChapter}={}){
       if(typeof text!=='string'||!text)return [];
-      ch=Number(ch);
       const {value,start,end}=normalized(text),out=[];
-      const uris=[...value.matchAll(/(?:https?:\/\/|www\.)[^\s<>"'）)\u3000，。；]+/giu)].map(m=>[m.index,m.index+m[0].length]);
-      let previous=null;
-      for(const m of value.matchAll(token)){
-        const g=m.groups,offset=m.index,finish=offset+m[0].length,before=value.slice(Math.max(0,offset-40),offset),after=value.slice(finish);
-        if(uris.some(([a,z])=>offset>=a&&offset<z))continue;
-        const named=g.name||g.singleName;
-        if(named&&/[a-z\d]/iu.test(named[0])&&/[a-z\d]$/iu.test(before))continue;
-        let code=named?aliases.get(named.toLowerCase()):home,chapterNo=ch;
-        let v=g.address||g.singleAddress||g.bare||g.chapter||g.verse||g.relative;
-        const inherited=!named&&previous&&contextJoin.test(value.slice(previous.end,offset));
-        if(inherited){code=previous.code;chapterNo=previous.ch;}
-        if(!named&&!inherited&&(g.bare||g.chapter)){
-          const hint=detached.exec(before);
-          if(hint)code=aliases.get(hint[1].toLowerCase());
-        }
-        // “但第3章...” is normally a conjunction; “参但3:1” really is Daniel.
-        if(named==='但'&&!m[0].startsWith('《')&&!/[参见如按读照自于据例《][ \t]*$/u.test(before)&&
-             (/^第/u.test(v)||/^[ \t]*(?:但|却|又|则|也|仍|并|指出)/u.test(after))){
-          code=home;
-        }
-        if(g.relative)code=home;
-        if(!named&&g.bare&&(/(?:凌晨|上午|中午|下午|傍晚|晚上|比例|比分)(?:为|是)?[ \t]*$/u.test(before)||
-            /^[ \t]*(?:点(?:钟|左右)?|分(?:钟|左右)?|时(?:许|左右)?)/u.test(after)))continue;
-        const book=books.get(code);if(!book)continue;
-        const refs=[];
-        const add=(c,lo,hi=lo)=>{
-          const vs=book.get(c);if(!vs?.length)return;
-          const actual=lo==null?vs.slice(0,1):vs.filter(v=>v>=lo&&v<=hi);
-          if(!actual.length)return;
-          // Canonical editions occasionally omit a verse. Include only verses
-          // present here, splitting at genuine gaps instead of guessing text.
-          let a=actual[0],z=a;
-          function push(){refs.push({code,ref:c+':'+a+(z===a?'':'-'+z),whole:lo==null});}
-          for(const n of actual.slice(1)){if(n!==z+1){push();a=n;}z=n;}
-          push();
-        };
-        function span(c1,v1,c2,v2){
-          if(!book.has(c1)||!book.has(c2)||c2<c1||!sane(v1)||!sane(v2)||(c1===c2&&v2<v1))return;
-          for(let c=c1;c<=c2;c++)add(c,c===c1?v1:1,c===c2?v2:Infinity);
-          chapterNo=c2;
-        }
-        function verses(c,s){
-          if(!sane(c))return;
-          for(const part of s.split(listSplit)){
-            const ns=numbers(part);
-            if(ns.length&&sane(ns[0])&&ns[0]<=ns.at(-1))add(c,ns[0],ns.at(-1));
+      const context={home:byCode.get(home),chapter:Number(ch)};
+      for(const hit of find(value,context,{splitChapters:true})){
+        const code=codes[hit.book],book=books.get(code),refs=[];
+        for(const {a,b} of hit.parts){
+          for(let n=a.ch;n<=b.ch;n++){
+            const verses=book.get(n);
+            if(!verses?.length)continue;
+            const whole=a.v==null;
+            const lo=n===a.ch?a.v:1,hi=n===b.ch?b.v:Infinity;
+            const actual=whole?verses.slice(0,1):verses.filter(v=>v>=lo&&v<=hi);
+            for(let j=0;j<actual.length;j++){
+              const first=actual[j];
+              while(actual[j+1]===actual[j]+1)j++;
+              const last=actual[j];
+              refs.push({code,ref:n+':'+first+(first===last?'':'-'+last),whole});
+            }
           }
         }
-        if(g.relative){
-          const t=/^(本章|上一章|前一章|前章|下一章|后一章|后章)/u.exec(v)[0];
-          chapterNo=ch+(t==='本章'?0:/^[前上]/u.test(t)?-1:1);
-          const rest=v.slice(t.length);
-          if(rest.includes('节'))verses(chapterNo,rest);
-          else add(chapterNo);
-        }else if(g.verse||g.single){
-          if(g.single)chapterNo=1;
-          verses(chapterNo,v);
-        }else if(v.includes(':')){
-          const parts=v.split(listSplit),head=parts.shift(),ns=numbers(head);
-          span(ns[0],ns[1],ns.length===4?ns[2]:ns[0],ns.at(-1));
-          for(const p of parts)verses(chapterNo,p);
-        }else if(mixed.test(v)){
-          const [,c,vs]=mixed.exec(v);
-          chapterNo=numbers(c)[0];verses(chapterNo,vs);
-        }else{
-          const cs=numbers(v);
-          if(v.match(new RegExp(range,'u'))&&cs.length===2){
-            if(book.has(cs[0])&&book.has(cs[1]))for(let c=cs[0];c<=cs[1];c++)add(c);
-          }else for(const c of cs)add(c);
-          chapterNo=cs.at(-1);
-        }
         if(!refs.length)continue;
-        const a=start[offset],z=end[finish-1];
+        const a=start[hit.start],z=end[hit.end-1];
         out.push({start:a,end:z,text:text.slice(a,z),locations:refs});
-        previous={code,ch:chapterNo,end:finish};
       }
       return out;
     }

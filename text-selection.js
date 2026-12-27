@@ -466,16 +466,35 @@
         return v==='1'||v!=='0'&&baseline.has(id);
       }};
     }
+    // The renderer issues a new command array on every print or font change.
+    // Index those immutable words once across drag, landing and reversal.
+    // No record, preference or saved-state bit is cached here.
+    const printIndexes=new WeakMap();
+    function printIndex(page,index,books){
+      const words=commands(page,index,books),cached=printIndexes.get(words);
+      if(cached?.page===page)return cached;
+      const list=words.filter(c=>c.role!=='footer-rule');
+      const model={page,list,...indexFace(page,list)};
+      if(list.some(c=>c.physicalInk)){
+        model.rows=physicalRows(list);
+        printIndexes.set(words,model);
+      }
+      return model;
+    }
     // Ask the SAME edition, profile, legacy overrides and brush as refresh().
     // The two moving faces may not have a mounted text tree (including the
     // reverse of a leaf). Never read a different page from the live bed.
+    function warmPrint(page,index,books){
+      if(!page||doc.documentElement.hasAttribute('data-no-gold'))return;
+      if(pageMarks(recordKey(page,index,books[page.b])).possible)printIndex(page,index,books);
+    }
     function motionSaved(page,index,books){
       if(!page||doc.documentElement.hasAttribute('data-no-gold'))return null;
       const key=recordKey(page,index,books[page.b]),saved=pageMarks(key);
       if(!saved.possible)return null; // No glyph work on an unmarked face.
-      const list=commands(page,index,books).filter(c=>c.role!=='footer-rule');
-      const svg=doc.createDocumentFragment(),entry={index,svg,list,page,key,nodes:[null]};
-      for(const unit of indexFace(page,list).units){
+      const indexed=printIndex(page,index,books);
+      const svg=doc.createDocumentFragment(),entry={index,svg,...indexed,key,nodes:[null]};
+      for(const unit of indexed.units){
         if(saved.has(unit.id))draw({entry,unit},'saved');
       }
       return svg.firstChild?svg:null;
@@ -484,7 +503,7 @@
       const {page,index,books}=getPage(side),prior=cache.get(svg);
       if(prior?.index===index)return prior;
       const nodes=Array.from(svg.querySelectorAll('text[data-role]'));
-      const list=commands(page,index,books).filter(c=>c.role!=='footer-rule');
+      const indexed=printIndex(page,index,books),{list}=indexed;
       if(nodes.length!==list.length)return null; // Never select a stale curl face.
       const book=books[page.b],key=recordKey(page,index,book);
       const chapters=new Map(),chapterByInk=new Map();
@@ -495,7 +514,7 @@
         if(!chapters.has(id))chapters.set(id,{id,group:id,text:'',parts:[],object:{code:book.code,ch}});
         const unit=chapters.get(id);unit.parts.push({i,start:0,end:c.text.length});chapterByInk.set(i,unit);
       });
-      const entry={svg,index,side,nodes,list,mapping:new WeakMap(),bookName:book?.name,key,page,chapters,chapterByInk,...indexFace(page,list)};
+      const entry={svg,index,side,nodes,mapping:new WeakMap(),bookName:book?.name,key,chapters,chapterByInk,...indexed};
       nodes.forEach((el,i)=>entry.mapping.set(el,i));
       cache.set(svg,entry);return entry;
     }
@@ -1143,7 +1162,7 @@
     const changeScope=()=>{session.clear();reset();};
     win.addEventListener?.('paper-note-scope-changed',changeScope);
     win.addEventListener?.('v25-ink-change',refresh);
-    return {motionSaved,selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,attachFlow,reanchor:schedule,
+    return {motionSaved,warmPrint,selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,attachFlow,reanchor:schedule,
       repaintFlow(){if(flow){flow.paint(active,focus);schedule();}},
       isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){
         reset();flow?.host.removeEventListener('copy',keyboardCopy);flow=null;

@@ -62,7 +62,6 @@ async function run(browser,width){
     const ids=()=>dialog.locator('details').evaluateAll(nodes=>nodes.map(n=>n.dataset.qap));
     const open=async(bar=mainBar)=>{await bar.locator('[data-study]').click();await dialog.waitFor();await rendered();};
     const close=async()=>{await dialog.getByRole('button',{name:/^关闭(?:问答|资料)浮窗$/}).click();await dialog.waitFor({state:'hidden'});};
-    const settings=$('#study-settings');
     const citation=$('#v25-scripture-preview:not([hidden])'),owned=$('.compare-slip[data-role=fixed]:not([hidden])');
     const expanded=$('.compare-slip:not([hidden]):not([data-collapsed])'),dock=$('#v25-compare-tabs');
     const title=dialog.locator('.compare-slip__title'),qapScroll=dialog.locator('.compare-slip__scroll');
@@ -70,13 +69,14 @@ async function run(browser,width){
     const verseTag=(id)=>citation.locator('[data-verse-id="'+id+'"]');
     async function configure(enabled){
       await page.evaluate(()=>PaperImmersion.showChrome());
-      const gear=page.getByRole('button',{name:'设置',exact:true});
-      assert.equal(await gear.getAttribute('title'),'设置');
+      const split=await $('#rd-use').count()>0,name=split?'读经设置':'设置';
+      const gear=page.getByRole('button',{name,exact:true}),settings=$(split?'#rd-sheet':'#study-settings');
+      assert.equal(await gear.getAttribute('title'),name);
       await gear.click();
       await settings.waitFor();
-      const toggle=settings.getByRole('switch');
+      const toggle=settings.locator('#study-marks-enabled[role=switch]');
       if(await toggle.isChecked()!==enabled)await toggle.click();
-      await settings.getByRole('button',{name:'关闭设置',exact:true}).click();
+      await settings.getByRole('button',{name:split?'完成':'关闭设置',exact:true}).click();
       await page.evaluate(()=>PaperImmersion.hideChrome());
     }
     async function zoomBadgeSmoke(){

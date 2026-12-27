@@ -22,7 +22,7 @@ async function check(browser,width){
     await ctx.routeWebSocket('**/*',ws=>ws.close());
     const page=await ctx.newPage(),errors=[],cdp=touch?await ctx.newCDPSession(page):null;
     page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(6000);
-    const $=s=>page.locator(s),click=el=>touch?el.tap():el.click();
+    const $=s=>page.locator(s),click=(el,options)=>touch?el.tap(options):el.click(options);
     const preview=$('#v25-scripture-preview');
     await page.addInitScript(()=>{
       localStorage.setItem('paper:v25:first-guide:1','seen');
@@ -75,7 +75,7 @@ async function check(browser,width){
     await drag(preview,'背经列表',6,19);
     assert.ok(await $('#memory-deck').isVisible());
     // Tapping well beyond the hit area still dismisses a temporary reading.
-    await click($('.mc-top h2'));await preview.waitFor({state:'hidden'});
+    await click($('.mc-list'),{position:{x:3,y:4}});await preview.waitFor({state:'hidden'});
     await click($('.mw-nav [data-cards]'));
     await click($('.mw-nav [data-float]'));
     await drag(preview,'背经卡片',-5,19);

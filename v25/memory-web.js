@@ -296,6 +296,7 @@
   }
 
   function mount({stage,paper,scripture,openPreview,closePreview,read,current,openSettings,highlights,onWriteEntry,noteLibrary,
+      openHighlightSettings,
       addedMessage='已加入背经卡片 · 从「更多」查看'}){
     const print=strip(scripture),verified=new Set();
     window.V25MemorySync.connect(row=>{
@@ -311,18 +312,27 @@
     dialog.id='memory-deck';dialog.className='mw';dialog.setAttribute('aria-label','背经卡片');
     dialog.innerHTML=[
       '<div class="mc-shell">',
-        '<div class="mc-top"><h2>背经卡片</h2><div class="mw-scope"></div><button data-batch-add title="批量新增" aria-label="批量新增" aria-haspopup="dialog"><span aria-hidden="true">＋</span>批量</button><button data-total title="选择顺序和数量"></button></div>',
+        '<div class="mc-top"><h2>背经卡片</h2><div class="mw-scope"></div>',
+          '<button data-pick-current aria-pressed="false" hidden>选中本张</button>',
+          '<button data-total title="选择顺序和数量"></button>',
+          '<button data-mw-counter aria-live="polite" title="选择顺序和数量" hidden></button>',
+          '<button data-batch-add title="批量新增" aria-label="批量新增" aria-haspopup="dialog">'+icon('M12 5v14M5 12h14')+'批量</button>',
+          '<button data-deck-settings title="背经设置" aria-label="背经设置" aria-haspopup="dialog">'+
+            icon('M10 2h4l.6 2.6 2.3 1.3 2.6-.8 2 3.5-2 1.9v3l2 1.9-2 3.5-2.6-.8-2.3 1.3L14 22h-4l-.6-2.6-2.3-1.3-2.6.8-2-3.5 2-1.9v-3l-2-1.9 2-3.5 2.6.8 2.3-1.3zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0')+'</button>',
+          '<button data-deck-multi hidden>多选</button>',
+          '<button data-pick-all hidden>全选</button></div>',
         '<div class="mw-browse">',
           '<div class="mc-list" role="list" aria-label="背经卡片列表"></div>',
           '<div class="mw-choices" hidden></div>',
         '</div>',
         '<div class="mc-study" aria-label="背经卡片" role="group" hidden></div>',
-        '<button data-mw-counter aria-live="polite" title="选择顺序和数量" hidden></button>',
-        '<div class="mw-font" role="group" aria-label="背经字号" hidden>',
-          '<button type="button" data-memory-font="smaller" aria-label="减小字号" title="减小字号">A<span>−</span></button>',
-          '<span role="status" aria-live="polite" aria-atomic="true"></span>',
-          '<button type="button" data-memory-font="larger" aria-label="增大字号" title="增大字号">A<span>+</span></button>',
-        '</div>',
+        '<dialog data-deck-preferences aria-labelledby="mw-preferences-title">',
+          '<header><h3 id="mw-preferences-title">背经设置</h3><button data-deck-done>完成</button></header>',
+          ...[['list','列表'],['card','卡片']].map(([mode,label])=>
+            '<div data-font-mode="'+mode+'" role="group" aria-label="'+label+'字号">'+
+              '<span>'+label+'字号</span><button data-memory-font="smaller" aria-label="减小'+label+'字号">A−</button>'+
+              '<output role="status" aria-live="polite"></output><button data-memory-font="larger" aria-label="增大'+label+'字号">A+</button></div>'),
+        '</dialog>',
         '<nav class="mw-nav" aria-label="背经工具栏">',
           '<button data-cards>'+cardsIcon+'卡片</button>',
           '<button data-list hidden>'+icon('M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11')+'列表</button>',
@@ -340,7 +350,7 @@
             '<span>看已有笔记<span aria-live="polite"></span></span></button></div>',
         '<div class="mw-related-away" aria-hidden="true"></div>',
         '<div class="mw-more" id="mw-more" hidden role="menu" aria-label="背经更多选项">',
-          '<button role="menuitem" data-settings>设置</button>',
+          '<button role="menuitem" data-settings>全局设置</button>',
           '<button role="menuitem" data-close-deck>返回读经</button></div>',
         '<div class="mw-manage" hidden role="group" aria-label="管理背经卡片">',
           '<button data-cancel-manage>取消</button><span data-picked aria-live="polite"></span>',
@@ -371,6 +381,8 @@
     let marked=false;
     const unit=()=>marked?' 组':' 张';
     const source=()=>marked?'highlights':'deck';
+    // The reader can register this capability after the deck has mounted.
+    const markerSettings=()=>openHighlightSettings??window.V25ReadingMode?.openMarkerSettings;
     function useSource(name){
       listTop=0;
       if(name===source())return;
@@ -379,6 +391,9 @@
       dialog.toggleAttribute('data-highlights',marked);
       dialog.setAttribute('aria-label',title);
       $('.mc-top h2').textContent=title;
+      settings.title=label+'设置';
+      settings.setAttribute('aria-label',settings.title);
+      settings.hidden=marked&&!markerSettings();
       list.setAttribute('aria-label',marked?'高亮列表':'背经卡片列表');
       stageCards.setAttribute('aria-label',title);
       nav.setAttribute('aria-label',label+'工具栏');
@@ -393,19 +408,20 @@
     let deck=[],total=0,at=0,session=null,anchor=null,resume=null,listReturn=null,undo=null,timer,selected=null;
     // A fresh entry from More starts a new batch, unlike a quick return or
     // restoring an Android destination.
-    let batchStart=0,bookScope='all';
+    let batchStart=0,bookScope='all',editingList=false,multi=false;
     const bar=$('.mw-scope'),panel=$('.mw-choices');
     const books=window.V25BookFilter.mount({
       bar,panel,parent:dialog,
       onToggle(open){
         shell.toggleAttribute('data-choosing',open);
         list.inert=open;
-        if(open){hideExtra();notice();cancelHold();}
+        if(open){finishFlight();hideExtra();notice();cancelHold();}
+        if(studying())list.parentElement.hidden=!open;
         showTools();
       },
       onChange(next){
         bookScope=next;
-        deal(false,false,selected?.id);
+        deal(studying()||(!deck.length&&preferCards()),false,(active()?.card||selected)?.id);
       }
     });
     shell.addEventListener('click',e=>{
@@ -413,7 +429,8 @@
     },true);
     const studying=()=>dialog.open&&!stageCards.hidden&&!stageCards.inert;
     const managing=()=>!manage.hidden;
-    const textSize=$('.mw-font'),smaller=$('[data-memory-font=smaller]'),larger=$('[data-memory-font=larger]');
+    const settings=$('[data-deck-settings]'),textSize=$('[data-deck-preferences]');
+    const sizeGroups=textSize.querySelectorAll('[data-font-mode]');
     const sizeKey=()=> 'paper:v25:memory-font:1:'+scope();
     const sizes={list:16,card:18};
     function restoreSize(){
@@ -423,26 +440,26 @@
       sizes.list=valid(data?.list)?data.list:16;
       sizes.card=valid(data?.card)?data.card:18;
     }
-    function updateSize(cards){
-      textSize.hidden=marked||!deck.length;
+    function updateSize(){
       if(marked)return;
       dialog.style.setProperty('--mw-list-size',sizes.list+'px');
-      const size=cards?sizes.card:sizes.list;
-      smaller.disabled=size===12;larger.disabled=size===36;
-      textSize.setAttribute('aria-label',(cards?'卡片':'列表')+'字号');
-      textSize.querySelector('[role=status]').textContent=String(size);
+      for(const group of sizeGroups){
+        const size=sizes[group.dataset.fontMode];
+        group.querySelector('[data-memory-font=smaller]').disabled=size===12;
+        group.querySelector('[data-memory-font=larger]').disabled=size===36;
+        group.querySelector('output').value=String(size);
+      }
     }
-    function resizeText(delta){
-      if(!dialog.open||session!==scope()||marked||managing()||motion||drag||!deck.length)return;
-      finishFlight();showTools();
-      const cards=studying(),key=cards?'card':'list';
+    function resizeText(key,delta){
+      if(!textSize.open||session!==scope()||marked)return;
+      const cards=studying();
       const size=clamp(sizes[key]+delta,12,36);
       if(sizes[key]===size)return;
       const top=list.getBoundingClientRect().top;
-      const item=!cards&&Array.from(list.children).find(row=>row.getBoundingClientRect().bottom>top);
+      const item=!cards&&key==='list'&&Array.from(list.children).find(row=>row.getBoundingClientRect().bottom>top);
       const before=item?.getBoundingClientRect?.();
-      sizes[key]=size;updateSize(cards);
-      if(cards){
+      sizes[key]=size;updateSize();
+      if(cards&&key==='card'){
         for(const sheet of slides)if(sheet.height)align(sheet);
       }else if(before){
         const now=item.getBoundingClientRect();
@@ -452,7 +469,23 @@
       catch{notice('字号已调整，本机未能保存');}
       handoff?.changed();
     }
-    smaller.onclick=()=>resizeText(-2);larger.onclick=()=>resizeText(2);
+    for(const group of sizeGroups){
+      group.querySelector('[data-memory-font=smaller]').onclick=()=>resizeText(group.dataset.fontMode,-2);
+      group.querySelector('[data-memory-font=larger]').onclick=()=>resizeText(group.dataset.fontMode,2);
+    }
+    settings.onclick=()=>{
+      if(!dialog.open||session!==scope()||managing()||motion||drag)return;
+      finishFlight();filters.close();books.close();hideExtra();showTools();
+      if(marked)return markerSettings()?.();
+      textSize.showModal();
+    };
+    $('[data-deck-done]').onclick=()=>textSize.close();
+    textSize.onclose=showTools;
+    textSize.onclick=e=>{
+      if(e.target!==textSize)return;
+      const r=textSize.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)textSize.close();
+    };
     const position=loc=>[loc.bookCode,parseInt(loc.ref,10),loc.page].join('|');
     // A single, page-bound shortcut for both reading surfaces. Never persist
     // a note query or reopen a stale session after moving to another chapter.
@@ -496,9 +529,9 @@
       if(!dialog.open||!dialog.hasAttribute('data-tools')||studying()&&managing())return;
       hideTimer=setTimeout(()=>{
         if(!dialog.open)return;
-        const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement)||textSize.contains(document.activeElement));
+        const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement)||$('.mc-top').contains(document.activeElement));
         if(pressed!==null||focused||filters.open||books.open||!extra.hidden||!related.hidden||confirmBox.open||
-           dialog.querySelector('.compare-slip')||document.querySelector('dialog[open]:not(#memory-deck)')){
+           dialog.querySelector('.compare-slip:not([data-local-pin])')||document.querySelector('dialog[open]:not(#memory-deck)')){
           scheduleHide(1000);return;
         }
         dialog.removeAttribute('data-tools');
@@ -573,11 +606,11 @@
       try{return localStorage.getItem(modeKey())==='card';}catch{return false;}
     }
     function mode(cards,keepList=false,folding=false){
-      if(deck.length&&dialog.open&&session===scope()&&cards!==preferCards()){
+      if(!editingList&&deck.length&&dialog.open&&session===scope()&&cards!==preferCards()){
         try{localStorage.setItem(modeKey(),cards?'card':'list');}catch{}
       }
       books.close();filters.close();notice();cancelHold();leaveManage();
-      updateSize(cards);
+      updateSize();
       // Keep the real scrollers attached through the return trip. Moving
       // them into a duplicate rail would lay out three chapters all over again.
       if(folding){slides=[];stageCards.inert=true;}
@@ -591,7 +624,8 @@
       if(!keepList){listed=null;list.replaceChildren();}
       dialog.toggleAttribute('data-study-mode',cards);
       hideExtra();showTools();
-      bar.hidden=$('.mw-browse').hidden=list.hidden=$('.mc-top').hidden=cards&&!keepList;
+      $('.mw-browse').hidden=list.hidden=cards&&!keepList;
+      $('[data-total]').hidden=cards;
       $('[data-cards]').hidden=cards;
       stageCards.hidden=!cards&&!folding;
       $('[data-list]').hidden=$('[data-mw-counter]').hidden=!cards;
@@ -740,22 +774,52 @@
         batchStart=advance&&order.value==='recent'?batchStart+filters.limit:0;
         deck=project(all,true);total=all.length;
       }catch{deck=[];total=0;batchStart=0;showList();notice(marked?'无法读取高亮':'无法读取本机背经卡片');return;}
-      if(cards&&deck.length)return openCard(0);
       const kept=keepId?deck.findIndex(c=>c.id===keepId):-1;
+      if(cards&&deck.length)return openCard(Math.max(0,kept));
       if(kept>=0){at=kept;listTop=0;}
       showList(kept>=0);
     }
 
+    const multiButton=$('[data-deck-multi]'),pickCurrent=$('[data-pick-current]'),pickAll=$('[data-pick-all]');
     function manageInfo(){
       $('[data-picked]').textContent='已选 '+picked.size+unit();
-      $('[data-pin]').textContent=deck.every(c=>!picked.has(c.id)||c.pinned)?'取消置顶':'置顶';
+      $('[data-pin]').textContent=picked.size&&deck.every(c=>!picked.has(c.id)||c.pinned)?'取消置顶':'置顶';
+      if(multi){
+        const chosen=picked.has(deck[at].id);
+        pickCurrent.setAttribute('aria-pressed',String(chosen));
+        pickCurrent.textContent=chosen?'✓ 已选':marked?'选中本组':'选中本张';
+        pickAll.textContent=picked.size===deck.length?'取消全选':'全选';
+        $('[data-delete]').disabled=$('[data-pin]').disabled=!picked.size;
+      }
       markRows();
     }
+    function selectCards(){
+      if(!managing()||!studying()||editingList||motion||drag)return;
+      if(editor.dirty)return notice('请先保存或取消经文范围的修改');
+      editor.stop();saveRange.hidden=multiButton.hidden=true;
+      multi=true;dialog.setAttribute('data-card-multi','');
+      pickCurrent.hidden=pickAll.hidden=false;
+      manageInfo();focus(pickCurrent);
+    }
+    multiButton.onclick=selectCards;
+    pickCurrent.onclick=()=>{
+      if(!multi||motion||drag)return;
+      const id=deck[at].id;
+      if(picked.has(id))picked.delete(id);else picked.add(id);
+      manageInfo();
+    };
+    pickAll.onclick=()=>{
+      if(!multi||motion||drag)return;
+      if(picked.size===deck.length)picked.clear();else for(const card of deck)picked.add(card.id);
+      manageInfo();
+    };
     function savedRange(next){
       if(marked)return;
+      const fromList=editingList;
       leaveManage();
       if(order.value==='walk'){
         // Replace just the edited card in this draw; don't reshuffle the others.
+        listed=null;
         deck[at]={...next,count:0,pinned:false};
       }else{
         batchStart=0;
@@ -763,38 +827,49 @@
         deck=project(all);total=all.length;
         at=Math.max(0,deck.findIndex(c=>c.id===next.id));
       }
-      openCard(at);notice('已保存 · '+next.label);
+      if(fromList)showList(true);else openCard(at);
+      notice('已保存 · '+next.label);
     }
     function leaveManage(){
       if(confirmBox.open)confirmBox.close();
       if(!managing())return;
       if(discard.open)discard.close();
       editor.stop();
-      saveRange.hidden=true;
+      editingList=multi=false;dialog.removeAttribute('data-card-multi');
+      saveRange.hidden=multiButton.hidden=pickCurrent.hidden=pickAll.hidden=true;
+      $('[data-delete]').disabled=$('[data-pin]').disabled=false;
       $('[data-total]').disabled=$('[data-mw-counter]').disabled=false;
       bar.inert=false;picked.clear();manage.hidden=true;nav.hidden=false;
       dialog.removeAttribute('data-managing');
       showTools();markRows();primeTurns();
     }
-    function startManage(card){
+    function startManage(card,choose=false){
       if(!card||managing()||motion||!dialog.open)return;
       books.close();bar.inert=true;filters.close();hideExtra();notice();selected=null;
       picked.add(card.id);dialog.setAttribute('data-managing','');
       manage.hidden=false;nav.hidden=true;showTools();manageInfo();
       $('[data-total]').disabled=$('[data-mw-counter]').disabled=true;
-      if(studying()&&!marked){
+      if(studying()){
+        if(marked||choose)return selectCards();
+        multiButton.hidden=editingList||deck.length<2;
         saveRange.hidden=false;
         editor.start(active());
       }
     }
+    function finishEdit(){
+      const fromList=editingList;
+      leaveManage();
+      if(fromList)showList(true);
+      else if(studying())focus(active().scroll);
+    }
     function cancelManage(){
-      if(!editor.dirty)return leaveManage();
+      if(!editor.dirty)return finishEdit();
       discard.showModal();focus($('[data-keep-editing]'));
     }
     window.V25OverlayBack.register(manage,{layer:2,active:()=>dialog.open&&managing(),dismiss:cancelManage});
     $('[data-cancel-manage]').onclick=cancelManage;
     $('[data-keep-editing]').onclick=()=>discard.close();
-    $('[data-discard]').onclick=leaveManage;
+    $('[data-discard]').onclick=finishEdit;
     // The real list and the visible sheets remain in place during the
     // handoff. Only a row caption, a text run and one shared line travel.
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -815,7 +890,7 @@
       const layer=document.createElement('div'),entry=item.parentElement;
       const edge=document.createElement('div'),desk=document.createElement('div');
       edge.className='mw-flight-edge';desk.className='mw-flight-desk';
-      const browse=list.parentElement,head=$('.mc-top'),count=$('[data-mw-counter]');
+      const browse=list.parentElement,head=$('.mc-top');
       const animations=[],covered=[],duration=closing?285:340;
       layer.dataset.mwFlight=closing?'close':'open';layer.inert=true;
       layer.setAttribute('aria-hidden','true');
@@ -835,7 +910,7 @@
         }else{
           rail.style.removeProperty('visibility');
           head.inert=browse.inert=false;
-          head.hidden=browse.hidden=bar.hidden=list.hidden=true;
+          browse.hidden=list.hidden=true;
           sheet.unfolded();
         }
       }};
@@ -1002,8 +1077,8 @@
           reveal(labels,.81,.935);
         }
         const dim=frames.map(({offset})=>({offset,opacity:1-curve(offset,.08,.79)}));
-        play(head,dim);play(browse,dim);
-        if(!closing){fade(count,.7,1);play(desk,dim);}
+        play(browse,dim);
+        if(!closing)play(desk,dim);
         else fade(desk,.08,.79);
         play(edge,frames.map(({offset,transform,t})=>({offset,transform,opacity:1-.65*t})));
         for(const side of rail.children)if(side!==sheet.node)fade(side,.7,1,+side.style.opacity);
@@ -1040,7 +1115,7 @@
       if(from.bottom<=bounds.top||from.top>=Math.min(bounds.bottom,nav.getBoundingClientRect().top))
         item.scrollIntoView({block:'nearest',behavior:'instant'});
       listTop=list.scrollTop;
-      const animate=!reduced.matches;
+      const animate=!editingList&&!reduced.matches;
       openCard(index,false,animate);
       if(animate)morph(active(),item,stageCards,false,progress);
     }
@@ -1060,6 +1135,8 @@
       if(marked)return startManage(studying()?active()?.card:selected);
       if(!studying()){
         if(!selected||deck[at]!==selected)return;
+        // Expand the existing editor temporarily. It is not a mode change.
+        editingList=true;
         expand(at);
       }
       startManage(active().card);
@@ -1067,7 +1144,7 @@
     // Mutate only picked IDs in a fresh copy of all records, never save a
     // filtered round as the user's library. Commit before changing the UI.
     function updatePicked(remove){
-      if(!managing()||!picked.size||session!==scope())return;
+      if(!managing()||!picked.size||session!==scope()||motion||drag)return;
       if(marked){
         if(!remove)return;
         const groups=deck.filter(c=>picked.has(c.id));
@@ -1078,7 +1155,7 @@
         notice(ok?'已取消 '+groups.length+' 组高亮':'未能完全取消高亮，请重新检查');
         return;
       }
-      const oldStart=batchStart;
+      const oldStart=batchStart,fromList=editingList;
       const cards=studying(),current=deck[at],pin=deck.some(c=>picked.has(c.id)&&!c.pinned);
       let updated,remaining;
       try{
@@ -1104,6 +1181,8 @@
       if(!deck.length){
         at=0;
         if(cards&&remaining)deal(true);else showList();
+      }else if(fromList){
+        showList(true);
       }else if(cards){
         if(!remove&&i>=0){
           active().card=deck[at];refreshSides();counter();focus(active().scroll);
@@ -1115,7 +1194,7 @@
     }
     $('[data-pin]').onclick=()=>updatePicked(false);
     $('[data-delete]').onclick=()=>{
-      if(!picked.size||!managing())return;
+      if(!picked.size||!managing()||motion||drag)return;
       const one=picked.size===1?deck.find(c=>picked.has(c.id)):null;
       $('#mw-question').textContent=marked?'取消选中的 '+picked.size+' 组高亮？':
         one?'删除这张背经卡片？':'删除选中的 '+picked.size+' 张卡片？';
@@ -1318,7 +1397,7 @@
           if(Math.abs(s.place)>1)await new Promise(afterPaint);
           if(!node.isConnected)return;
           align(s);
-          if(!marked&&managing()&&s===active())editor.start(s);
+          if(!marked&&!multi&&managing()&&s===active())editor.start(s);
         }catch{
           if(!node.isConnected)return;
           const retry=document.createElement('button');retry.textContent=marked?'原纸载入失败，点此重试':'经文载入失败，点此重试';retry.onclick=fill;
@@ -1465,7 +1544,7 @@
           // A turn before idle preparation (or with reduced motion) can
           // leave an empty outer slot. Replenish only after the handoff.
           if(deck.length>1&&!slides.some(s=>s.place===dir))sheet(dir);
-          counter();
+          counter();if(multi)manageInfo();
           const front=active();
           // Arrow navigation (including reduced motion) must keep the next
           // key inside this dialog, even before another frame is painted.
@@ -1503,11 +1582,12 @@
       }else if(!cancel&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<8){
         showTools();
         if(p.side)settle(p.side);
+        else if(multi)pickCurrent.click();
       }
     }
     stageCards.addEventListener('pointerdown',e=>{
       if(!e.isPrimary){if(drag)finish({pointerId:drag.id},true);return;}
-      if(managing()||e.button!==0||e.target.closest('button'))return;
+      if((managing()&&!multi)||e.button!==0||e.target.closest('button'))return;
       // A fresh finger takes over from an already committed horizontal
       // turn, even before its final animation event reaches the main thread.
       motion.finish?.();
@@ -1530,7 +1610,7 @@
         // Lock the starting region for the whole gesture. Reaching the bottom
         // of a chapter never hands the drag to the mastery gesture.
         p.axis=peers.horizontal(x,y)?'turn':
-          !marked&&p.footer&&Math.abs(y)>Math.abs(x)*1.35?'lift':'read';
+          !marked&&!multi&&p.footer&&Math.abs(y)>Math.abs(x)*1.35?'lift':'read';
         notice();
       }
       if(p.axis==='read'){
@@ -1560,7 +1640,7 @@
     for(const type of ['pointercancel','lostpointercapture'])stageCards.addEventListener(type,e=>finish(e,true));
     let wheelTime=0,wheelX=0,wheelUsed=false;
     stageCards.addEventListener('wheel',e=>{
-      if(managing()||e.ctrlKey||e.metaKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY)*1.4)return;
+      if((managing()&&!multi)||e.ctrlKey||e.metaKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY)*1.4)return;
       e.preventDefault();
       if(e.timeStamp-wheelTime>190){wheelX=0;wheelUsed=false;}
       wheelTime=e.timeStamp;wheelX+=e.deltaX;
@@ -1569,12 +1649,13 @@
       }
     },{passive:false});
     shell.addEventListener('keydown',e=>{
-      if(!studying()||managing()||filters.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
+      if(!studying()||(managing()&&!multi)||filters.open||books.open||textSize.open||confirmBox.open||
+        e.isComposing||e.ctrlKey||e.metaKey||e.altKey||motion||drag)return;
       if(!extra.hidden||!related.hidden)return;
       if(e.key==='Enter'&&stageCards.contains(e.target)&&!e.target.closest('button')){e.preventDefault();showTools();return;}
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
         e.preventDefault();notice();settle(e.key==='ArrowLeft'?-1:1);
-      }else if(!marked&&e.shiftKey&&e.key==='ArrowUp'&&e.target.matches('.mw-foot')){
+      }else if(!marked&&!multi&&e.shiftKey&&e.key==='ArrowUp'&&e.target.matches('.mw-foot')){
         e.preventDefault();if(!e.repeat)settle(1,0,0,true);
       }
     });
@@ -1732,6 +1813,7 @@
     }
     dialog.addEventListener('close',()=>{
       if(dialog.open)return;
+      if(textSize.open)textSize.close();
       cancelRefresh();
       clearTimeout(hideTimer);pressed=null;keyboard=false;lastTap=null;
       cancelHold();leaveManage();hideExtra();dismissPreview();clearSlides();listed=null;list.replaceChildren();filters.close();notice();
@@ -1798,15 +1880,29 @@
           return;
         }
         if(!valid())return;
+        // A failed or cancelled preparation must leave the previous page intact.
+        if(switcher)leaveSwitchSource(entry);
         cancelOpen();more.close();useSource('highlights');enter(true);
       };
+    }
+    function leaveSwitchSource(item){
+      const target=item.getAttribute('aria-controls');
+      const reading=item.hasAttribute('data-close-deck')||item.id==='rd-switch';
+      const article=document.getElementById('seeverse-reader');
+      if(article?.open&&target!=='seeverse-reader')article.leaveForModule(reading);
+      const notes=document.getElementById('note-library');
+      if(notes?.open&&target!=='note-library')notes.close();
+      // Deck and ink reuse the same shell: deal() resets the source in place.
+      if(dialog.open&&(reading||target==='note-library'||target==='seeverse-reader'))dialog.close();
     }
     if(switcher){
       // Keep the original dialog and every library's own entry handler.
       // Settings and the reading shortcut now share it on Android too.
       const settings=$('[data-settings]'),reading=$('[data-close-deck]');
       for(const item of [settings,reading])item.removeAttribute('role');
-      settings.innerHTML=icon('M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6h4V4zM14 14v6h4v-6z')+'设置';
+      settings.innerHTML=icon('M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6h4V4zM14 14v6h4v-6z')+'全局设置';
+      settings.setAttribute('aria-haspopup','dialog');
+      settings.setAttribute('aria-controls','study-settings');
       reading.innerHTML=icon('M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14')+'读经<span aria-hidden="true">›</span>';
       settings.onclick=()=>{more.close();openSettings();};
       reading.onclick=()=>{more.close();forget();};
@@ -1814,7 +1910,7 @@
       moreButton.setAttribute('aria-haspopup','dialog');
       moreButton.setAttribute('aria-controls',more.id);
       moreButton.onclick=()=>{
-        if(managing()||motion||drag||dialog.querySelector('.compare-slip'))return;
+        if(managing()||motion||drag||dialog.querySelector('.compare-slip:not([data-local-pin])'))return;
         filters.close();books.close();moreMenu(moreButton);
       };
       more.showFor=moreMenu;
@@ -1825,11 +1921,7 @@
         const item=event.target.closest('button');
         if(!item||item===settings)return;
         if(item.disabled){event.stopImmediatePropagation();return;}
-        const notes=document.getElementById('note-library');
-        if(notes?.open)notes.close();
-        // Deck and ink reuse the same shell: deal() resets its content
-        // and records the new source without a close/open race.
-        if(dialog.open&&(item===reading||item.getAttribute('aria-controls')==='note-library'))dialog.close();
+        if(!item.hasAttribute('data-highlights'))leaveSwitchSource(item);
       },true);
       more.prepend(reading);more.append(settings);
     }
@@ -1841,7 +1933,8 @@
         owner=button;owner.setAttribute('aria-expanded','true');
         // Use the visible surface, not the last deck source or a saved
         // resume target. The active row is a label, never a navigation.
-        const selector=dialog.open?(marked?'[data-highlights]':'[aria-controls=memory-deck]'):
+        const selector=document.getElementById('seeverse-reader')?.open?'[aria-controls=seeverse-reader]':
+          dialog.open?(marked?'[data-highlights]':'[aria-controls=memory-deck]'):
           document.getElementById('note-library')?.open?'[aria-controls=note-library]':'[data-close-deck]';
         for(const row of more.querySelectorAll('button:not([data-settings])')){
           const here=row.matches(selector);
@@ -1851,10 +1944,13 @@
         }
       }
       const rect=button.getBoundingClientRect(),below=rect.top<innerHeight/2;
+      // A seven-row menu must still scroll above the rail in landscape.
+      if(switcher)more.style.maxHeight=Math.max(44,Math.floor((below?innerHeight-rect.bottom:rect.top)-14))+'px';
       more.style.right=Math.max(8,Math.min(innerWidth-(switcher?210:178),innerWidth-rect.right))+'px';
       more.style.bottom=below?'auto':Math.max(8,innerHeight-rect.top+6)+'px';
       more.style.top=below?rect.bottom+6+'px':'auto';
       more.showModal();
+      more.scrollTop=0;
     }
     // Keep a live list current, but never interrupt a swipe, a selection
     // or a preview. An active random round must not be dealt again.
@@ -1862,7 +1958,7 @@
     function reconcileDeck(){
       clearTimeout(refreshTimer);
       if(!dialog.open||session!==scope())return;
-      if(managing()||pressed!==null||motion||drag||hold||flight||dialog.querySelector('.compare-slip')){
+      if(managing()||textSize.open||books.open||pressed!==null||motion||drag||hold||flight||dialog.querySelector('.compare-slip:not([data-local-pin])')){
         refreshTimer=setTimeout(reconcileDeck,350);return;
       }
       const top=list.scrollTop,cards=studying();
@@ -1883,7 +1979,7 @@
       }
       // A sync/import can turn an empty list into a populated one or
       // remove the last item without a layout switch.
-      updateSize(cards);counter();
+      updateSize();counter();
       if(cards){active().card=deck[at];refreshSides();}
       else{
         if(parked){clearSlides();stageCards.hidden=true;}
@@ -1937,10 +2033,12 @@
       if(!dialog.open||session!==scope())return null;
       const page=active(),state={order:order.value,limit:filters.limit,batchStart,bookScope,
         draw:order.value==='walk'?deck.map(c=>c.id):null,
-        card:page?.card.id,selected:selected?.id,listTop:page?listTop:list.scrollTop};
+        card:editingList?undefined:page?.card.id,selected:editingList?page.card.id:selected?.id,listTop:page?listTop:list.scrollTop};
       if(page){
         state.scroll=page.height?page.scroll.scrollTop/page.height:page.saved;
-        if(!marked&&managing())state.draft=editor.refs??page.draft??page.card.rows.map(r=>r.ref);
+        if(editingList)state.editingList=true;
+        if(multi)state.picked=[...picked];
+        else if(!marked&&managing())state.draft=editor.refs??page.draft??page.card.rows.map(r=>r.ref);
       }else{
         if(managing())state.picked=[...picked];
         const y=list.getBoundingClientRect().top;
@@ -1979,10 +2077,17 @@
       window.PaperImmersion?.hideChrome();dialog.showModal();
       const index=deck.indexOf(current);
       at=Math.max(0,index);
-      if(state.card&&index>=0){
+      if((state.card||state.editingList)&&index>=0){
+        editingList=!!state.editingList&&!marked&&Array.isArray(state.draft);
         resume=Number.isFinite(state.scroll)?clamp(state.scroll,0,1):null;
         openCard(index,true);
-        if(!marked&&Array.isArray(state.draft)){
+        if(Array.isArray(state.picked)){
+          startManage(deck[index],true);
+          picked.clear();
+          const ids=new Set(state.picked.map(find));
+          for(const card of deck)if(ids.has(card))picked.add(card.id);
+          manageInfo();
+        }else if(!marked&&Array.isArray(state.draft)){
           active().draft=state.draft;
           startManage(deck[index]);
         }

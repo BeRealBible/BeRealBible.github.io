@@ -242,7 +242,13 @@ test('physical verse bands use one span despite OCR height and punctuation diffe
     glyph(18,20,11,14,'\u8d77'),glyph(34,22,11,11,'\u521d'),glyph(64,19,12,14,'\u795e'),
     glyph(78,31,2,2,'\u3002'),glyph(18,40,11,14,'\u5730'),glyph(256,20,11,14,'\u7684')
   ];
+  // This edition supplies explicit print coordinates instead of guessing
+  // the row of a superscript or punctuation mark from its bounding box.
+  commands.forEach((word,index)=>Object.assign(word,{
+    index,printColumn:index===5?1:0,row:index===4?1:0
+  }));
   const rows=S.physicalRows(commands);
+  assert.equal(rows.size,commands.length);
   const boxes=commands.map((c,i)=>({...c,width:c.w,height:c.h,row:rows.get(i)?.key,
     rowCenter:rows.get(i)?.center,rowHeight:rows.get(i)?.height}));
   const bands=S.verseBands(boxes);
