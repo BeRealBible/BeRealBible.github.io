@@ -72,7 +72,7 @@
       '.paper-ink-mark,.vf-word-layer';
     for(const group of svg.querySelectorAll(selector)){
       if(group.matches('.paper-ink-mark--saved')&&goldOff())continue;
-      if(group.matches('[data-qap-paper-cues]')&&!doc.documentElement.hasAttribute('data-study-marks'))continue;
+      if(group.matches('[data-qap-paper-cues],[data-reader-note-layer]')&&!doc.documentElement.hasAttribute('data-study-marks'))continue;
       if(win.getComputedStyle(group).display==='none')continue;
       draw(c,group,true);
     }
