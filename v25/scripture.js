@@ -72,14 +72,20 @@
       for(const [n,t] of chapter.titles||[]){
         const ref=aliases.get(n)?.lo??n;
         if(!titles.has(ref))titles.set(ref,[]);
-        if(t?.trim())titles.get(ref).push(t.trim());
+        if(t?.trim())titles.get(ref).push(chapter.annotations?t:t.trim());
       }
-      let chunk=null;
+      let chunk=null,pendingBreak=false;
       for(const [lo,value] of chapter.verses){
-        if(!hasVerse(value))continue;
+        // A marked empty milestone has no visible row. Do not move its
+        // address, but let the next live verse open the paragraph.
+        if(!hasVerse(value)){
+          if(chapter.empty?.includes(lo)&&paras.has(lo))pendingBreak=true;
+          continue;
+        }
         const ref=ch+':'+lo,hi=aliases.get(lo)?.hi??lo;
         const row={code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page:null,
-          display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:paras.has(lo)};
+          display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:pendingBreak||paras.has(lo)};
+        pendingBreak=false;
         // Keep the literal shape fast on the very first (cold) book build.
         row[sourceKey]=edition;
         if(!chunk){chunk={chapter:ch,index:chunks.length,rows:[]};chunks.push(chunk);}
@@ -90,22 +96,33 @@
     return {book,rows,byRef,chunks};
   }
 
+  // Chunks omit chapters with only explicit empty milestones. A partial
+  // volume can also begin at any chapter and skip non-consecutive numbers.
+  function chapterFor(book,row){
+    const ch=book.chapters[row.chunk];
+    return Number(ch?.chapter)===row.ch?ch:book.chapters.find(c=>Number(c.chapter)===row.ch);
+  }
+
   // Heading identity is independent of printing. A positive 'at' anchors
   // a heading within the verse body (Unicode code points, excluding rubric).
   function headingsFor(row,book,extras){
     const before=row.id,code=row.code,contentEdition=row[sourceKey];
-    const chapter=book.chapters[row.chunk];
+    const chapter=chapterFor(book,row);
     const list=row.titles.map((text,i)=>({kind:'heading',code,before,text,contentEdition,id:'heading:'+before+':'+(i+1)}));
-    if(row.lo===1&&chapter.superscription)list.push({kind:'superscription',code,before,
-      text:chapter.superscription,contentEdition,id:'superscription:'+before});
-    if(!chapter.annotations&&contentEdition!=='paper-b')return list;
+    const rubric=row.lo===1&&chapter.superscription?{kind:'superscription',code,before,
+      text:chapter.superscription,contentEdition,id:'superscription:'+before}:null;
+    if(!chapter.annotations&&contentEdition!=='paper-b')return rubric?[...list,rubric]:list;
+    // Keep the title-only legacy IDs. USJ can place d before another title
+    // or before a heading inserted later inside verse one's pure body.
+    const ordered=[];
+    let titleIndex=0,rubricSeen=false;
     // An ordinal in publication order is NOT the serial in a USJ sidecar
     // ID (one per marker) or an old heading ID (all non-rubric titles).
     let ordinal=0,previous=0;
     const serials=new Map();
     for(const [marker,id,v,at] of chapter.annotations||[]){
       if(v!==row.lo||marker==='f'||marker==='x')continue;
-      const h=list[ordinal],key=marker==='s1'?'s':marker;
+      const h=marker==='d'?(rubricSeen?null:rubric):list[titleIndex++],key=marker==='s1'?'s':marker;
       const n=(serials.get(key)||0)+1;
       serials.set(key,n);
       if(!h||typeof id!=='string'||!id||(marker==='d')!==(h.kind==='superscription')||
@@ -113,11 +130,12 @@
          at>Array.from(row.lo===1?chapter.firstBody??row.text:row.text).length||
          contentEdition==='paper-b'&&(id!==key+':'+before+':'+n||extras?.[id]!==h.text))
         throw Error('Invalid publication: '+id);
-      Object.assign(h,{marker,legacyId:h.id,id,at,ordinal:++ordinal});
+      if(marker==='d')rubricSeen=true;
+      ordered.push(Object.assign(h,{marker,legacyId:h.id,id,at,ordinal:++ordinal}));
       previous=at;
     }
-    if(ordinal!==list.length)throw Error('Heading count mismatch: '+before);
-    return list;
+    if(titleIndex!==list.length||rubricSeen!==!!rubric)throw Error('Heading count mismatch: '+before);
+    return ordered;
   }
 
   // Optional per-volume manifest, in the edition's reading order. Explicit
@@ -247,7 +265,7 @@
       if(!loc||isForeign(loc))return [];
       if(loc.fragment!=null)return unitsAt(loc).filter(unit=>!unit.kind);
       if(loc.kind==='heading'||loc.kind==='superscription'||
-         /^(?:heading|superscription|s\d*|r|sp|ms\d*|d):/.test(loc.id))return [];
+         /^(?:heading|superscription|s\d*|r|sp|ms\d*|d|mr|sr|cl|cd|mt\d*|x|f):/.test(loc.id))return [];
       if(loc.page!=null&&(loc.edition!=null&&loc.edition!==paper?.edition||
          loc.layoutHash!=null&&loc.layoutHash!==paper?.layoutHash))return [];
       const code=loc?.code||loc?.bookCode||paper?.books?.[paper?.pages?.[loc?.page]?.b]?.code;
@@ -287,7 +305,7 @@
     // several milestones. The presence of a new verse is not itself a break.
     const previousStarts=new WeakMap();
     function startsFor(row){
-      const chapter=books.get(row.code).chapters[row.chunk];
+      const chapter=chapterFor(books.get(row.code),row);
       if(chapter.blockStarts)return chapter.blockStarts;
       if(previousStarts.has(chapter))return previousStarts.get(chapter);
       // Historical projections did not preserve a line ID. Only explicit
@@ -326,10 +344,14 @@
       const row=resolve(loc)[0];
       if(!row)return [];
       const starts=startsFor(row),parts=[];
+      const previous=index(row.code).rows[row.order-1];
+      const lastVisible=previous?.chunk===row.chunk?previous.hi:0;
       for(let i=predecessor(starts,row.lo,0);i<starts.length;i++){
         const [v,at,marker,gap]=starts[i];
         if(v>row.lo)break;
-        const start=v===row.lo,offset=start?at:0;
+        // A stanza starting on an explicit empty address is still pending
+        // if there has not been a single visible row in this block.
+        const start=v>lastVisible,offset=v===row.lo?at:0;
         if(!['p','m','q1','q2'].includes(marker)||![0,1].includes(gap)||
           !Number.isSafeInteger(offset)||offset<0||offset<=(parts.at(-1)?.offset??-1))
           throw Error('Invalid semantic boundary: '+row.id);
@@ -341,7 +363,7 @@
       const out=[];
       function verseText(row){
         if(row.lo!==1)return row.text;
-        const chapter=books.get(row.code).chapters[row.ch-1];
+        const chapter=chapterFor(books.get(row.code),row);
         if(chapter?.firstBody!=null){
           // In the paper edition the descriptive title and the verse are
           // different publication units. No matching against displayed ink.
@@ -351,7 +373,7 @@
         if(!bodyOnly)return row.text;
         // Psalm superscriptions are also embedded in verse one. Only remove
         // the edition's exact prefix; parentheses can be scripture elsewhere.
-        const rubric=books.get(row.code).chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;
+        const rubric=chapter?.superscription;
         return rubric&&row.text.startsWith(rubric)?row.text.slice(rubric.length):row.text;
       }
       for(const row of from(locs,true)){

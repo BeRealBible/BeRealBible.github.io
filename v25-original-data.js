@@ -18,13 +18,14 @@ async function load(n){
  throw Error('纸页加载器未安装');
 }
 function finalize(){if(loaded.size!==Object.keys(M.packs).length||Object.keys(M.pg).some(n=>!store.get(+n)))throw Error('原纸经文数据未加载完整');return meta}
-function lookup(book,ref){const b=M.books.find(b=>b.code===book||b.name===book),a=/^(\d+):(\d+)(?:[-–]\d+)?$/.exec(String(ref));if(!a||!b)return null;
+function lookup(book,ref){if(!api.current())return null;
+ const b=M.books.find(b=>b.code===book||b.name===book),a=/^(\d+):(\d+)(?:[-–]\d+)?$/.exec(String(ref));if(!a||!b)return null;
  return b.versePages[+a[1]-1]?.[+a[2]-1]||null}
 const api={edition:M.edition,sha:M.sha,count:M.count,packs:LINE11_PACKS,books:M.books,pages,meta,lookup,get:n=>M.pg[n]?store.get(+n):null,tags:readTags,metaFor:(n,i)=>readTags(n)[i]||null,load,installPack,finalize};
 window.V25OriginalData=window.OriginalPaperData=api;
 api.contentEdition=M.contentEdition;
 api.contentHash=M.contentHash;
-api.refs=n=>M.pg[n]?.[3]||[];
+api.refs=n=>api.current()?M.pg[n]?.[3]||[]:[];
 // Every mount, including A -> B -> A, owns a new generation. The original
 // object is permanently retired; assigning an old pointer cannot revive it.
 const epochKey=Symbol.for('v25.paper.mountEpoch');

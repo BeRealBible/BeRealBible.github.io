@@ -65,29 +65,23 @@
       label.setAttribute('aria-label',name+'，整章操作');
       rows.set(label,{...first,chapter:true,id:'chapter:'+key});
       section.append(label);
-      const chapter=volume.chapters[seed.chunk],rubric=chapter.superscription;
-      const annotations=new Map();
-      let titleIndex=0;
-      for(const [marker,unit,v,at] of chapter.annotations||[]){
-        if(marker==='x'||marker==='f'||marker==='d')continue;
-        // The parallel arrays are compiled from the same ordered USJ nodes;
-        // never match by wording, nor consult another loaded Bible.
-        const title=chapter.titles[titleIndex++];
-        if(title?.[0]!==v)throw Error('Invalid heading concordance: '+unit);
-        if(!annotations.has(v))annotations.set(v,[]);
-        annotations.get(v).push({marker,unit,at,text:title[1]});
-      }
+      const chapter=volume.chapters.find(c=>Number(c.chapter)===ch),rubric=chapter.superscription;
       let paragraph;
       for(const row of list){
-        const entries=annotations.get(row.lo);
+        // Use the same ordered publication units as the deck. A d is not
+        // necessarily the last heading on verse 1, and consumes no body cp.
+        const entries=chapter.annotations?scripture.headings(row):null;
         if(entries){
-          for(const e of entries)if(!e.at)heading(section,row,e.text,e.marker,e.unit);
+          for(const e of entries)if(!e.at){
+            if(e.marker==='d')section.append(el('div','ft-rubric',e.text));
+            else heading(section,row,e.text,e.marker,e.id);
+          }
         }else{
           for(const title of row.titles)for(const line of title.split(/\r?\n/))if(line)heading(section,row,line);
         }
         let text=row.text;
         if(row.lo===1&&rubric&&(chapter.firstBody!=null||text.slice(0,rubric.length)===rubric)){
-          section.append(el('div','ft-rubric',rubric));
+          if(!entries)section.append(el('div','ft-rubric',rubric));
           text=chapter.firstBody??text.slice(rubric.length);
         }
         if(row.titles.length&&(!entries||entries.some(e=>!e.at)))paragraph=null;
@@ -123,7 +117,7 @@
         for(const [i,at] of positions.entries()){
           if(!Number.isInteger(at)||at<0||at>glyphs.length)throw Error('Invalid semantic offset: '+row.id);
           if(at)for(const e of entries||[])if(e.at===at){
-            heading(section,row,e.text,e.marker,e.unit);paragraph=null;
+            heading(section,row,e.text,e.marker,e.id);paragraph=null;
           }
           if(at<glyphs.length)appendBody(glyphs.slice(at,positions[i+1]).join(''),starts.get(at));
         }

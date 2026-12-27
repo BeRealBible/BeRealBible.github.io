@@ -198,7 +198,7 @@ const data=examples.map(([text,...refs],i)=>{
       console.log('PASS',name,'editor height',normal.height,shown.height,'visible',shown.limit-shown.top);
     }
     await tap('.nl-exit');await lib().waitFor({state:'hidden'});
-    await page.evaluate(()=>{V25MemorySync.save([{code:'JHN',ref:'3:16',count:0}]);PaperImmersion.showChrome();});
+    await page.evaluate(()=>{V25MemorySync.save([{code:'JHN',ref:'3:16',count:0}],V25MemorySync.records());PaperImmersion.showChrome();});
     await tap('.rh-more');await tap('#memory-more [aria-controls="memory-deck"]');
     await tap('.mc-list [data-expand]');await $('.mw-leaf[data-place="0"] .mc-red text').first().waitFor();
     await tap('#memory-deck .mw-nav [data-related]');

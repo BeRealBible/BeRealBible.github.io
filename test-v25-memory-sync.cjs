@@ -115,9 +115,9 @@ test('empty account and empty new device do not erase another device',async()=>{
 });
 test('guest is local only; login, account switch and logout keep three libraries distinct',async()=>{
   const s=cloud(), d=device(s,null,[x]);
-  d.api.save([z,x]);assert.equal(await d.api.sync(),false);
+  d.api.save([z,x],d.api.records());assert.equal(await d.api.sync(),false);
   assert.equal(s.calls.length,0);assert.equal(d.timers.size,0);
-  d.login(A);listed(d);d.api.save([y]);await synced(d);
+  d.login(A);listed(d);d.api.save([y],d.api.records());await synced(d);
   assert.equal(s.read(A)[key(x)],undefined);assert.equal(s.read(A)[key(z)],undefined);
   d.login(B);listed(d);await synced(d);assert.deepEqual(s.read(B),{});
   d.login(null);listed(d,z,x);d.login(A);listed(d,y);
@@ -125,7 +125,7 @@ test('guest is local only; login, account switch and logout keep three libraries
 test('offline queue survives reload; replay adds, pins and deletes without losing remote additions',async()=>{
   const s=cloud(), old=device(s,A,[x,y]);await synced(old);
   old.win.navigator.onLine=false;
-  old.api.save([z,marked(y)]);
+  old.api.save([z,marked(y)],old.api.records());
   await assert.rejects(old.api.sync(),/Offline/);listed(old,z,y);
   const remote=card('ROM','8:28'), app=device(s,A,[remote]);await synced(app);
   const reopened=device(s,A,undefined,old.disk);listed(reopened,z,y);await synced(reopened);
@@ -136,10 +136,10 @@ test('offline queue survives reload; replay adds, pins and deletes without losin
 });
 test('edits made during a request are not acknowledged by its stale response',async()=>{
   const s=cloud(), d=device(s,A,[x,y]);await synced(d);
-  d.api.save([marked(x),y]);
+  d.api.save([marked(x),y],d.api.records());
   const flight=holdNext(d);await flight.ready;
   assert.equal(s.read(A)[pin(x)],'1');
-  d.api.save([z,x]); // cancel the very pin in flight, add a new card, delete another
+  d.api.save([z,x],d.api.records()); // cancel the very pin in flight, add a new card, delete another
   const parallel=d.api.sync();
   assert.equal(s.calls.length,4,'concurrent callers share a preflight and one mutation');
   flight.release();assert.deepEqual(await Promise.all([flight.done,parallel]),[true,true]);
@@ -150,21 +150,21 @@ test('edits made during a request are not acknowledged by its stale response',as
 });
 test('unpin and deletion beat stale first imports; pin edits never rewrite membership',async()=>{
   const s=cloud(), owner=device(s,A,[marked(x),y]);await synced(owner);
-  owner.api.save([x,y]);await synced(owner);
+  owner.api.save([x,y],owner.api.records());await synced(owner);
   assert.deepEqual(s.calls.at(-1).changes,{[pin(x)]:'0'});
   const late=device(s,A,[marked(x)]);await synced(late);
   assert.ok(!late.api.records().find(r=>id(r)===id(x)).pinned);
-  owner.api.save([y]);await synced(owner);
+  owner.api.save([y],owner.api.records());await synced(owner);
   const older=device(s,A,[marked(x),z]);await synced(older);listed(older,y,z);
-  late.api.save([marked(x),y]);await synced(late);listed(late,y,z);
+  late.api.save([marked(x),y],late.api.records());await synced(late);listed(late,y,z);
   assert.equal(s.read(A)[key(x)],'0','a late pin cannot resurrect a deleted card');
-  await synced(owner);owner.api.save([x,...owner.api.records()]);await synced(owner);
+  await synced(owner);owner.api.save([x,...owner.api.records()],owner.api.records());await synced(owner);
   assert.ok(!owner.api.records().find(r=>id(r)===id(x)).pinned,'re-add must not inherit an orphaned pin');
 });
 test('old replies after switching accounts cannot populate the other library or clear old pending edits',async()=>{
   const s=cloud(), d=device(s,A,[x]);await synced(d);
-  d.api.save([z,x]);const flight=holdNext(d);await flight.ready;
-  d.login(B);listed(d);d.api.save([y]);await synced(d);
+  d.api.save([z,x],d.api.records());const flight=holdNext(d);await flight.ready;
+  d.login(B);listed(d);d.api.save([y],d.api.records());await synced(d);
   const before=s.read(B), changes=d.changed;
   flight.release();assert.equal(await flight.done,false);
   assert.equal(d.changed,changes);listed(d,y);assert.deepEqual(s.read(B),before);
@@ -191,7 +191,7 @@ test('failed, truncated, malformed and inconsistent acknowledgments preserve the
     result=>{const partial=result();delete partial[key(y)];return partial;}
   ]){
     const s=cloud(), d=device(s,A,[x,y]);await synced(d);
-    d.api.save([z,y]);const saved=d.api.records();
+    d.api.save([z,y],d.api.records());const saved=d.api.records();
     d.reply=(send,{changes})=>Object.keys(changes).length?reply(send):send();
     await assert.rejects(d.api.sync());
     assert.deepEqual(d.api.records(),saved);
@@ -206,7 +206,7 @@ test('failed, truncated, malformed and inconsistent acknowledgments preserve the
 test('broken local data or quota failure must not erase a known-good library',async()=>{
   const s=cloud(), d=device(s,A,[x]);await synced(d);
   d.disk.failWrites=true;
-  assert.throws(()=>d.api.save([]),/Quota/);listed(d,x);
+  assert.throws(()=>d.api.save([],d.api.records()),/Quota/);listed(d,x);
   const bad=device(s,A,[y]);bad.disk.setItem(legacy(A),'[');
   await assert.rejects(bad.api.sync());assert.equal(bad.disk.getItem(legacy(A)),'[');
   assert.equal(s.calls.length,2);assert.ok(s.read(A)[key(x)]);
@@ -215,9 +215,9 @@ test('connecting, editing, returning online and resuming a visible page queue au
   const s=cloud(),d=device(s);
   const scheduled=()=>[...d.timers.values()].some(t=>t.ms===0);
   assert.ok(scheduled());await synced(d);
-  d.api.save([x]);assert.ok(scheduled());
+  d.api.save([x],d.api.records());assert.ok(scheduled());
   d.win.navigator.onLine=false;
-  d.api.save([x,y]);assert.equal(d.timers.size,0);
+  d.api.save([x,y],d.api.records());assert.equal(d.timers.size,0);
   d.win.navigator.onLine=true;d.win.dispatchEvent(new Event('online'));
   assert.ok(scheduled());await synced(d);
   d.win.document.hidden=true;d.win.document.dispatchEvent(new Event('visibilitychange'));
@@ -228,7 +228,7 @@ test('connecting, editing, returning online and resuming a visible page queue au
 });
 test('cloud committed before network loss: reload probes the exact mutations, no second write',async()=>{
   const s=cloud(), d=device(s,A,[x]);await synced(d);
-  d.api.save([marked(z)]);
+  d.api.save([marked(z)],d.api.records());
   d.reply=(send,{changes})=>{const r=send();if(Object.keys(changes).length)throw Error('Response lost');return r;};
   await assert.rejects(d.api.sync(),/Response lost/);
   const sent=s.calls.at(-1).changes;

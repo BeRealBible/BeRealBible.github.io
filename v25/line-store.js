@@ -53,7 +53,9 @@
          if(!chars){
            let value;
            if(role==='body'){
-             const [c,v]=ref.split(':'),lo=parseInt(v,10),ch=book.chapters[+c-1];
+             const [c,v]=ref.split(':'),lo=parseInt(v,10),slot=book.chapters[+c-1];
+             // A sparse chapter list is keyed by USJ chapter number, not position.
+             const ch=slot?.chapter===+c?slot:book.chapters.find(x=>x.chapter===+c);
              if(id!==book.code+'.'+c+':'+lo)throw Error('印页经节标识不符 '+id);
              const entry=ch?.verses[lo-1];
              if(entry?.[0]!==lo||entry[1]==='-')throw Error('未收录经节 '+id);

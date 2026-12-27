@@ -137,7 +137,9 @@
   function checkRead(scope,s,rows,basis){
     const current=s?observed.get(s):{text:null,legacyText:mirror(null)};
     const seen=new Set();
-    if(basis!==undefined&&!readTickets.has(basis))retry();
+    // Even an empty replacement (or all-new cloned rows) is a write based
+    // on a snapshot. Never infer that snapshot at save time.
+    if(!Array.isArray(basis)||!readTickets.has(basis))retry();
     for(const object of [basis,rows,...rows]){
       const ticket=readTickets.get(object);
       if(!ticket||seen.has(ticket))continue;
@@ -194,7 +196,7 @@
     }
     if(!any(patch))return;
     const addresses=new Set(keysOf(patch));
-    if(s.conflicts.some(c=>keysOf(folded(c.operations)).some(k=>addresses.has(k))))unresolved();
+    if(s.conflicts.some(c=>keysOf(decisionGoal(c).changes).some(k=>addresses.has(k))))unresolved();
     s.queue.push(operation(s,patch,projected(s)));
     persist(scope,s);pending();schedule(0);
   }
@@ -224,8 +226,25 @@
     return {before,affectedKeys,changes,target:{...before,...changes}};
   }
   const matches=(intent,remote)=>equal(intent.target,entries(remote,keysOf(intent.changes)));
-  function suspend(s,operations,reason){
-    s.conflicts.push({id:uid(),reason,operations});
+  // X -> Y -> Z while offline: Y was never created on the server.
+  // Keep raw operations for diagnosis, but neither show a fictitious
+  // deletion nor let "use local" delete someone else's independently added Y.
+  function cancelled(goal,ops,card,attempted=[]){
+    const old=goal.before[card];
+    return goal.changes[card]==='0'&&(!old||old==='0')&&
+      ops.some(o=>o.changes[card]&&o.changes[card]!=='0')&&
+      !ops.some(o=>Object.hasOwn(o.changes,card)&&(o.kind==='legacy'||attempted.includes(o.opId)));
+  }
+  function decisionGoal(group){
+    const goal=intent(group.operations);
+    for(const {card,pin} of goal.affectedKeys)
+      if(cancelled(goal,group.operations,card,group.attempted))
+        for(const map of [goal.before,goal.changes,goal.target]){delete map[card];delete map[pin];}
+    goal.affectedKeys=pairs(goal.changes);
+    return goal;
+  }
+  function suspend(s,operations,reason,sent=[]){
+    s.conflicts.push({id:uid(),reason,operations,attempted:sent.map(o=>o.opId)});
   }
   function recover(s,remote){
     const uncertain=new Set(s.inflight.operations.map(op=>op.opId)),queue=[];
@@ -235,7 +254,7 @@
       // convergence only; v1 cannot prove that an attempt committed.
       if(!sent.length||matches(intent(sent),remote))
         queue.push(...group.filter(op=>!uncertain.has(op.opId)));
-      else suspend(s,group,'回执不明，云端与本机目标不同');
+      else suspend(s,group,'回执不明，云端与本机目标不同',sent);
     }
     s.inflight=null;s.queue=queue.sort((a,b)=>a.localSequence-b.localSequence);
   }
@@ -244,7 +263,14 @@
     // Initial account-local v1 rows are missing-key imports, never an
     // overwrite. A tombstone also excludes an obsolete imported pin.
     for(const {card,pin} of pairs(s.seed)){
-      if(remote[card]==='0')continue;
+      if(Object.hasOwn(remote,card)){
+        // Only two legacy (negative ordinal) imports can supply each
+        // other's missing pin. Never attach a seed pin to a newer member.
+        if(Number(remote[card])<0&&s.seed[pin]==='1'&&!Object.hasOwn(remote,pin)){
+          seeds[card]=remote[card];seeds[pin]='1';
+        }
+        continue;
+      }
       for(const k of [card,pin])if(!Object.hasOwn(remote,k)&&Object.hasOwn(s.seed,k))seeds[k]=s.seed[k];
     }
     s.seed={};
@@ -260,8 +286,7 @@
           // Only cancel a *never dispatched* creation. A previously
           // live card, an uncertain attempt or a pure deletion is
           // not a cancellation. Never tombstone another device's new card.
-          if(patch[card]==='0'&&(!previous||previous==='0')&&
-             group.some(op=>op.changes[card]&&op.changes[card]!=='0')){
+          if(cancelled(goal,group,card)){
             delete patch[card];delete patch[pin];continue;
           }
           if(patch[card]==='0'&&actual==='0'){
@@ -270,7 +295,8 @@
             if(adding&&previous!==actual)conflict=true;
             delete patch[card];delete patch[pin];continue;
           }
-          if(previous!==actual||(!group.every(op=>op.baselineKnown)&&remote[card]!==undefined))conflict=true;
+          if(previous!==actual||(goal.before[pin]||'0')!==(snapshot[pin]||'0')||
+             (!group.every(op=>op.baselineKnown)&&remote[card]!==undefined))conflict=true;
         }else{
           // Never send a member key on behalf of a pin. A removed card or
           // different incarnation cannot inherit an old pin.
@@ -362,7 +388,7 @@
     const scope=owner();if(!scope)return [];
     const s=state(scope);
     return s.conflicts.map(c=>{
-      const goal=intent(c.operations),cloud=entries(s.remote,keysOf(goal.changes));
+      const goal=decisionGoal(c),cloud=entries(s.remote,keysOf(goal.changes));
       const info={...c,...goal,cloud};
       reviews.set(info,{scope,generation,id:c.id,cloud:JSON.stringify(cloud),ops:JSON.stringify(c.operations)});
       return info;
@@ -374,7 +400,7 @@
     requireValid(decision==='remote'||decision==='local');
     const s=state(scope),index=s.conflicts.findIndex(c=>c.id===ticket.id);
     if(index<0)stale();
-    const before=visible(s),ops=s.conflicts[index].operations,goal=intent(ops);
+    const before=visible(s),ops=s.conflicts[index].operations,goal=decisionGoal(s.conflicts[index]);
     if(JSON.stringify(ops)!==ticket.ops||JSON.stringify(entries(s.remote,keysOf(goal.changes)))!==ticket.cloud)stale();
     if(decision==='local'){
       const patch={...goal.changes};let stamp=Date.now();
