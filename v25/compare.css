@@ -34,6 +34,10 @@
 .compare-slip::before,#verse-finder::before{inset:4px;border:1px solid var(--slip-hairline)}
 .compare-slip::after{left:8px;top:10px;bottom:9px;width:1px;background:linear-gradient(transparent,#a67d4748 12%,#88483e70 48%,#a67d4748 87%,transparent)}
 .compare-slip[hidden]{display:none}
+.compare-slip[data-local-pin] [data-action=pin][aria-pressed=true]{
+  color:var(--slip-red);background:color-mix(in srgb,var(--slip-red) 16%,transparent);border-radius:50%;
+  box-shadow:inset 0 0 0 1px currentColor;
+}
 .compare-slip [hidden]{display:none!important}
 #book-volume .paper > .v25-footnote-target{cursor:pointer}
 #v25-compare-layer{position:fixed;inset:0;z-index:46;pointer-events:none}

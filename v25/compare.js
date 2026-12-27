@@ -812,11 +812,24 @@
       resumePick=null;endAdjust();blockTap=!!tapButton;tapButton=null;
       releaseEditor();picking?.close();clearCopy();type?.hide();
     }
-    return {panel,scroll,bounds,pinState,forgetSelection,open,close,collapse,shelve,reflow,picking,copySource,is:(kind)=>config?.kind===kind,
+    // A lightweight host has no main book to transfer to. Release the
+    // citation's ownership once, without reparenting or rebuilding the stream.
+    function detachLocal(){
+      const release=config.onClose;
+      config.onClose=null;
+      release?.('local-pin',false);
+    }
+    function markLocal(fixed){
+      panel.toggleAttribute('data-local-pin',fixed);
+      pin.setAttribute('aria-pressed',String(fixed));
+      pin.title=fixed?'取消固定':'固定经文浮窗';
+      pin.setAttribute('aria-label',pin.title);
+    }
+    return {panel,scroll,bounds,pinState,forgetSelection,detachLocal,markLocal,open,close,collapse,shelve,reflow,picking,copySource,is:(kind)=>config?.kind===kind,
       limit:()=>config?.onLimit,ownsTarget:target=>panel.contains(target)||!!picking?.ownsQuestion(target),
       reopen:mode=>config?.onReopen?.(mode),focus:()=>scroll.focus({preventScroll:true})};
   }
-  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,prepareQuestion,onHide}){
+  function mount({stage,scripture,onRead,feedback=()=>{},onJump,marks,selectedBox,onBegin,memory,onStudy,hasStudy,onWriteNote,prepareQuestion,onHide,localPins=false,onLocalReader}){
     const doc=stage.ownerDocument,win=doc.defaultView,home=doc.createElement('div'),dock=doc.createElement('div');
     const limitNote=doc.createElement('div');
     win.V25DeskMotion=deskMotion(win);
@@ -871,11 +884,17 @@
       begin(){onBegin?.();clearSelection(reader());}};
     // An article can borrow one sibling from this same bounded pool. Neither
     // the sibling nor a shelved preview consumes a fixed or search slot.
-    const previews=[];
+    const previews=[],detached=new Set();
+    const visibleLocal=()=>previews.filter(r=>!r.panel.hidden).sort((a,b)=>b.used-a.used);
     let preview,companion=null;
     const attached=reader=>reader===preview||reader===companion;
     preview=makePreview();
     function usePreview(reader){
+      if(localPins){
+        reader.used=++clock;
+        visibleLocal().forEach((r,i)=>r.panel.style.zIndex=String(50-i));
+        return;
+      }
       if(!attached(reader)){used(reader);return;}
       if(!companion)return;
       reader.used=++clock;
@@ -884,6 +903,7 @@
       for(const p of [preview,companion])p.panel.style.zIndex=p===reader?'50':'49';
     }
     function releasePreview(reader){
+      if(detached.delete(reader))reader.markLocal(false);
       reader.panel.style.removeProperty('z-index');
       if(reader===companion){
         companion=null;
@@ -899,8 +919,9 @@
         onUse:()=>usePreview(reader),onHide:()=>releasePreview(reader),
         select:pickingFor(()=>reader,(locs,notice)=>openSelection(locs,notice,attached(reader)&&reader))});
       previews.push(reader);
-      win.V25OverlayBack.register(reader.panel,{layer:()=>attached(reader)||reader===raised?49:46,
-        order:()=>reader===preview&&!companion?clock+1:reader.used,
+      if(localPins){reader.markLocal(false);onLocalReader?.(reader);}
+      win.V25OverlayBack.register(reader.panel,{layer:()=>localPins||attached(reader)||reader===raised?49:46,
+        order:()=>!localPins&&reader===preview&&!companion?clock+1:reader.used,
         active:()=>!reader.panel.hidden&&!reader.panel.hasAttribute('data-collapsed'),
         dismiss:()=>reader.close('dismiss',true)});
       return reader;
@@ -910,6 +931,44 @@
       if(free)return free;
       if(previews.length>MAX_PINNED){showLimit(onLimit);return null;}
       return makePreview();
+    }
+    // Reserve both citation slots even when several local windows stay open.
+    // Unpin in place: the next outside gesture dismisses that window.
+    function toggleLocal(reader){
+      if(detached.has(reader)){
+        reader.markLocal(!reader.panel.hasAttribute('data-local-pin'));
+        return;
+      }
+      if(detached.size>=MAX_EXPANDED){
+        (reader.limit()||feedback)(`已固定 ${MAX_EXPANDED} 个浮窗，请先关闭一个。`);
+        return;
+      }
+      const next=reader===preview?sparePreview(reader.limit()):preview;
+      if(!next)return;
+      reader.panel.id='v25-kept-'+(previews.indexOf(reader)+1);
+      reader.panel.dataset.role='kept';
+      if(reader===companion)companion=null;
+      else{
+        preview=next;
+        preview.panel.id='v25-scripture-preview';
+        preview.panel.dataset.role='preview';
+      }
+      detached.add(reader);
+      reader.markLocal(true);
+      reader.detachLocal();
+    }
+    function dismissLoose(event){
+      for(const r of detached)if(!r.panel.hasAttribute('data-local-pin')&&
+          !(event&&r.ownsTarget(event.target)))r.close('outside');
+    }
+    if(localPins)doc.addEventListener('pointerdown',dismissLoose,true);
+    function closeLocalPins(reason){for(const r of [...detached])r.close(reason);}
+    function localBack(){
+      const reader=localPins&&visibleLocal()[0];
+      if(!reader)return false;
+      if(reader.picking?.selection()?.length)reader.forgetSelection();
+      else reader.close('dismiss',true);
+      return true;
     }
     function shelvePreview(reader){
       if(!attached(reader)||reader.panel.hidden)return;
@@ -1079,7 +1138,7 @@
       if(settings.companion&&companion)return false;
       const target=settings.companion?sparePreview(settings.onLimit):preview;
       if(!target)return false;
-      if(target.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
+      if(!localPins&&target.panel.hidden&&!settings.readOnly)makeRoom(settings.keepOpen);
       if(settings.companion){
         companion=target;
         target.panel.id='v25-scripture-companion';target.panel.dataset.role='preview';
@@ -1088,10 +1147,10 @@
         {seed,keywords:settings.keywords,label:'对照 · 搜索命中'}:{seed,highlightRows:settings.highlightRows},
         {promote:target,keepOpen:settings.keepOpen,onLimit:settings.onLimit});
       const ok=target.open({...settings,rows,
-        onPin:settings.readOnly?null:pin,
-        onJump:settings.readOnly?null:settings.onJump||((row)=>{target.close('jump');onJump?.(row);})});
+        onPin:settings.readOnly?null:localPins?()=>toggleLocal(target):pin,
+        onJump:settings.readOnly||localPins?null:settings.onJump||((row)=>{target.close('jump');onJump?.(row);})});
       if(ok){
-        if(companion)usePreview(target);
+        if(localPins||companion)usePreview(target);
         settings.onReader?.(target);
       }else if(target===companion)releasePreview(target);
       return ok;
@@ -1148,6 +1207,7 @@
       for(const pin of pins)if(!pin.panel.hidden&&pin.panel.hasAttribute('data-material'))pin.close('account-changed');}
     return {open,openStudy,openSelection,openPreview,openSearch,closeSearches,arrangeSearches,
       hasSearch:()=>searches.some(r=>!r.panel.hidden&&!r.panel.hasAttribute('data-collapsed')),
+      hasLocalPins:()=>detached.size>0,closeLocalPins,localBack,dismissLoose,
       openNotePick,openCitation,closeCitation,choices,get preview(){return preview;},clearSelection,refreshHighlights,closeMaterials};
   }
   return {mount,windowRange,slipScale,LIMIT,MAX_PINNED,MAX_EXPANDED,revealNoteCaret};

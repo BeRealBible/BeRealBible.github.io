@@ -534,7 +534,7 @@
         if(!dialog.open)return;
         const focused=keyboard&&(nav.contains(document.activeElement)||manage.contains(document.activeElement)||$('.mc-top').contains(document.activeElement));
         if(pressed!==null||focused||filters.open||books.open||!extra.hidden||!related.hidden||confirmBox.open||
-           dialog.querySelector('.compare-slip')||document.querySelector('dialog[open]:not(#memory-deck)')){
+           dialog.querySelector('.compare-slip:not([data-local-pin])')||document.querySelector('dialog[open]:not(#memory-deck)')){
           scheduleHide(1000);return;
         }
         dialog.removeAttribute('data-tools');
@@ -1913,7 +1913,7 @@
       moreButton.setAttribute('aria-haspopup','dialog');
       moreButton.setAttribute('aria-controls',more.id);
       moreButton.onclick=()=>{
-        if(managing()||motion||drag||dialog.querySelector('.compare-slip'))return;
+        if(managing()||motion||drag||dialog.querySelector('.compare-slip:not([data-local-pin])'))return;
         filters.close();books.close();moreMenu(moreButton);
       };
       more.showFor=moreMenu;
@@ -1961,7 +1961,7 @@
     function reconcileDeck(){
       clearTimeout(refreshTimer);
       if(!dialog.open||session!==scope())return;
-      if(managing()||textSize.open||books.open||pressed!==null||motion||drag||hold||flight||dialog.querySelector('.compare-slip')){
+      if(managing()||textSize.open||books.open||pressed!==null||motion||drag||hold||flight||dialog.querySelector('.compare-slip:not([data-local-pin])')){
         refreshTimer=setTimeout(reconcileDeck,350);return;
       }
       const top=list.scrollTop,cards=studying();
