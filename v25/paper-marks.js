@@ -106,8 +106,11 @@
         body.append(...note.children);top.append(body);
       }
       if(!base.childElementCount&&!top.childElementCount)return null;
-      const style=win.getComputedStyle(root);
-      const css=(k,f)=>style.getPropertyValue(k).trim()||f;
+      // Touch strips inherit variables from the live book. Reading styles
+      // after attaching the sheet forces the browser to lay out both beds.
+      // Only raster impressions require resolved colours ahead of painting.
+      const style=retained?null:win.getComputedStyle(root);
+      const css=(k,f)=>retained?'var('+k+','+f+')':style.getPropertyValue(k).trim()||f;
       const themed=!!root.dataset.readingTheme;
       const dark=['dim','black'].includes(root.dataset.readingTheme);
       const gold=css('--book-mark',css('--read-highlight','#f5d99a'));
