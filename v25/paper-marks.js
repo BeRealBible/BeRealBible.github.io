@@ -156,11 +156,14 @@
         const store=node('svg',{width:0,height:0,'aria-hidden':'true','data-motion-ink':n});
         store.style.cssText='position:absolute;width:0;height:0;pointer-events:none';
         const defs=node('defs'),group=node('g',{id});
-        if(base.childElementCount)base.style.mixBlendMode=dark?'screen':'multiply';
+        // Blend the strip with the actual printed canvas below it, not a
+        // transparent SVG resource. Inner SVG groups are isolated by <use>.
+        const blend=base.childElementCount?(dark?'screen':'multiply'):null;
         group.append(base,top);defs.append(group);store.append(defs);container.append(store);
         return (x,y,w,h)=>{
           const part=node('svg',{viewBox:[x,y,w,h].join(' '),preserveAspectRatio:'none',overflow:'hidden',
             'aria-hidden':'true','pointer-events':'none','data-motion-ink':n});
+          if(blend)part.style.mixBlendMode=blend;
           part.append(node('use',{href:'#'+id}));return part;
         };
       }
