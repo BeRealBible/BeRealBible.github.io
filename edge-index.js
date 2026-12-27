@@ -114,7 +114,7 @@
     }
     return {bands,groups,bounds:{leftExtent:normalLeft,rightExtent:normalRight,normalLeftExtent:normalLeft,normalRightExtent:normalRight}};
   }
-  function create(host,{books,pageCount,onSelect,depthScale=1,splitLeaves=false,firstSpread=0,bedSide=null}={}){
+  function create(host,{books,pageCount,onSelect,depthScale=1,splitLeaves=false,firstSpread=0,bedSide=null,bedLayouts=null}={}){
     if(!host?.ownerDocument||!Array.isArray(books))throw new TypeError('A DOM host and canonical books are required');
     const doc=host.ownerDocument,root=doc.createElement('nav'),listeners=[];
     root.className='edge-index';root.setAttribute('aria-label','书口书卷目录');
@@ -140,41 +140,51 @@
     // A directory shot owns exactly one inert half per pile. The live
     // reader still mounts both leaves, event handlers and accessible titles.
     const groupButtons=new Map();
-    for(const group of GROUPS)for(const side of ['left','right']){
-      if(bedSide&&side!==bedSide)continue;
+    function makeButton(group,side,item){
       const button=configureButton(add('button','edge-index__group '+(group.nt?'edge-index__nt':'edge-index__ot'),leaves[side]));
       button.dataset.group=String(group.index);button.dataset.side=side;
       button.dataset.track=group.track;button.dataset.row=String(group.row);
       const label=doc.createElement('span');label.className='edge-index__face';label.setAttribute('aria-hidden','true');button.appendChild(label);
-      if(bedSide){button.hidden=true;button.disabled=true;}
+      if(bedSide){button.style.display='none';button.disabled=true;paintFace(button,item);}
       else listen(button,'click',event=>{
         stop(event);const item=button._edgeItem;
         if(destroyed||state.turning||button.hidden||!item)return;
         const index=item.bookIndices[0];if(typeof onSelect==='function')onSelect(index,books[index],{bookIndices:item.bookIndices.slice(),anchor:anchorRect(button)});
       });
-      groupButtons.set(group.index+':'+side,button);
+      return button;
+    }
+    if(bedSide){
+      // A shared tab can split in two. Prepare just the member sets the
+      // flight will expose, before the subtree is connected. Neither adding
+      // elements nor toggling [hidden] should invalidate body:has() in flight.
+      for(const snapshot of bedLayouts.values())for(const item of snapshot.groups){
+        if(item.side!==bedSide)continue;
+        const key=item.bookIndices.join(',');
+        if(!groupButtons.has(key))groupButtons.set(key,makeButton(GROUPS[item.groupIndex],bedSide,item));
+      }
+    }else for(const group of GROUPS)for(const side of ['left','right']){
+      groupButtons.set(group.index+':'+side,makeButton(group,side));
     }
     host.appendChild(root);
     function current(index){const value=state.currentBook,book=books[index];return value===index||value===book||Boolean(book.code&&(value===book.code||value?.code===book.code));}
     function position(el,item){el.style.left=item.x+'px';el.style.top=item.y+'px';el.style.width=item.width+'px';el.style.height=item.height+'px';}
     function markCurrent(el,yes){if(yes)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');}
     function paint(){
-      geometry=layout(books,pageCount,state.spread,depthScale,firstSpread);
-      root.dataset.turning=String(Boolean(state.turning));
+      geometry=bedLayouts?.get(state.spread)||layout(books,pageCount,state.spread,depthScale,firstSpread);
+      if(root.dataset.turning!==String(!!state.turning))root.dataset.turning=String(!!state.turning);
       for(const side of ['left','right'])position(bands[side],geometry.bands[side]);
       if(bedSide){
         // Sheet count changes only at departure/arrival. Retain the stamp
         // across those boundaries, updating only its calibrated displacement.
         for(const item of geometry.groups){
           if(item.side!==bedSide)continue;
-          const b=groupButtons.get(item.groupIndex+':'+bedSide),old=b._edgeItem;
+          const b=groupButtons.get(item.bookIndices.join(',')),old=b._edgeItem;
           b._edgeItem=item;b._onBed=true;
           if(!old||old.x!==item.x||old.y!==item.y)position(b,item);
-          if(b.hidden)b.hidden=false;
-          paintFace(b,item);
+          if(!old)b.style.display='';
         }
         for(const b of groupButtons.values()){
-          if(!b._onBed&&b._edgeItem){b.hidden=true;b._edgeItem=null;}
+          if(!b._onBed&&b._edgeItem){b.style.display='none';b._edgeItem=null;}
           b._onBed=false;
         }
         return {...geometry.bounds};
@@ -207,7 +217,7 @@
       return {...geometry.bounds};
     }
     function cutForBook(index){
-      if(destroyed)return null;
+      if(destroyed||bedSide)return null;
       const item=geometry.groups.find(item=>item.bookIndices.includes(index));
       if(!item)return null;
       const button=groupButtons.get(item.groupIndex+':'+item.side);

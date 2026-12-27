@@ -450,14 +450,23 @@
         }
         c.restore();
       }
+      // Both piles visit the same discrete layer boundaries in order, just
+      // at different times. Share their layouts; don't rebuild the book in draw().
+      const bedLayouts=new Map([[from,initial],[to,final]]);
+      let boundary=from;
+      for(const l of layers){
+        boundary+=2*dir*l.sheets;
+        if(!bedLayouts.has(boundary))bedLayouts.set(boundary,registered(boundary));
+      }
       for(const side of ['left','right']){
         const shoulder=shoulders[side]=doc.createElement('div');shoulder.className='v25-bed-shoulder';
         shoulder.style.cssText='position:absolute;top:0;height:704px;pointer-events:none;background:repeating-linear-gradient(90deg,#ad947621 0 .7px,transparent .8px 3px),linear-gradient(90deg,#e4d8c1,#f2e9d7);';
         world.append(shoulder);
         const foot=feet[side]=doc.createElement('div');
         foot.className='paper-edge-host d-foot';foot.style.left=(side==='left'?0:480)+'px';world.append(foot);
+        foot.innerHTML=win.PaperEdges.boundFoot(side,win.PaperEdges.MAX_DEPTH);
         const holder=holders[side]=doc.createElement('div');holder.className='v25-cut-bed';holder.dataset.side=side;world.append(holder);
-        const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread,bedSide:side});
+        const model=models[side]=E.create(holder,{books:D.books,pageCount:D.pages.length,depthScale:depth,splitLeaves:true,firstSpread,bedSide:side,bedLayouts});
         compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
       }
@@ -475,8 +484,8 @@
         for(const side of ['left','right']){
           const sheets=state[side+'Sheets'];
           if(lastSheets[side]!==sheets){
-            lastSheets[side]=sheets;holders[side].hidden=!sheets;
-            feet[side].innerHTML=win.PaperEdges.boundFoot(side,sheets*block.sheetDepth);
+            lastSheets[side]=sheets;holders[side].style.display=sheets?'':'none';
+            win.PaperEdges.boundFoot(side,sheets*block.sheetDepth,feet[side].firstElementChild);
             bedBounds[side]=models[side].update({spread:firstSpread+2*(side==='left'?sheets:block.totalSheets-sheets),turning:true});
           }
           // A stationary leaf is fixed to its own pile, NOT to the approximate
@@ -495,7 +504,7 @@
           // this unprinted material naturally. No extra ink or paper carriers.
           const span=side==='left'?Math.max(0,-dx):Math.max(0,dx);
           shoulders[side].style.left=(side==='left'?-span:960)+'px';
-          shoulders[side].style.width=span+'px';shoulders[side].hidden=!sheets||span<.01;
+          shoulders[side].style.width=span+'px';shoulders[side].style.display=!sheets||span<.01?'none':'';
         }
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];

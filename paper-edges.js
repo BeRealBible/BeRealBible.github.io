@@ -58,19 +58,32 @@
   // In the indexed book the two side cuts and the leather case are already
   // present. Only the exposed foot of the stock belongs under this face.
   // Keep both beds tangent at the same sewn edge, regardless of the split.
-  function boundFoot(side,depth){
+  function boundFoot(side,depth,mounted=null){
     const g=geometry(side,depth),h=.7+3.8*g.depth/MAX_DEPTH;
+    if(mounted)mounted.style.display=g.depth?'':'none';
     if(!g.depth)return '';
     const mirror=side==='right'?' transform="translate(480 0) scale(-1 1)"':'';
     const contour=t=>{
       const outer=f(1+h*t),spine=f(1+.7*t);
       return `M0 0 Q0 ${outer} 5 ${outer} H305 C398 ${outer} 447 ${spine} 480 ${spine}`;
     };
+    const count=Math.ceil(h*1.5),grain=i=>contour((i+noise(i)*.16)/count);
+    if(mounted){
+      // Max-depth SVG is installed once on a moving pile. All materials
+      // keep the exact stationary contours; only path coordinates change.
+      mounted.dataset.paperDepth=f(g.depth);mounted.dataset.bottomExtent=f(h);
+      const paths=mounted.firstElementChild.children;
+      for(let j=0;j<paths.length;j++){
+        const path=paths[j],active=j<count+2;
+        path.style.display=active?'':'none';
+        if(active)path.setAttribute('d',j<3?contour([1,.9,.54][j])+' V0 Z':grain(j-2));
+      }
+      return;
+    }
     const layer=(t,color)=>`<path d="${contour(t)} V0 Z" fill="${color}"/>`;
     let marks='';
-    const count=Math.ceil(h*1.5);
     for(let i=1;i<count;i++){
-      marks+=`<path d="${contour((i+noise(i)*.16)/count)}" fill="none" stroke="${i%2?'#fff9e9':'#978363'}" stroke-width=".26" stroke-opacity=".56"/>`;
+      marks+=`<path d="${grain(i)}" fill="none" stroke="${i%2?'#fff9e9':'#978363'}" stroke-width=".26" stroke-opacity=".56"/>`;
     }
     return `<svg class="bound-foot" data-side="${side}" data-paper-depth="${f(g.depth)}" data-bottom-extent="${f(h)}" viewBox="0 0 480 7" preserveAspectRatio="none" aria-hidden="true"><g${mirror}>${layer(1,'#b3a285')}${layer(.9,'#ded1b7')}${layer(.54,'#e8dfcb')}${marks}</g></svg>`;
   }
