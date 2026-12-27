@@ -72,6 +72,7 @@
     delivered:window.V25PaperDelivery?.initialSpread,spread:window.PAPER_INITIAL_SPREAD,page:window.PAPER_INITIAL_PAGE}));
   const svgPage=index=>Page.svg(D.pages[index],index,D.books);
   const delivery=window.V25PaperDelivery;
+  const turnSupply=delivery||window.V25OriginalData?.turnDelivery;
   let inkWait=null;
   function cancelInk(){
     if(!inkWait)return;
@@ -80,8 +81,8 @@
   }
   // Older/cancelled network replies must not move the bookmark. Stay on the
   // current, readable spread until all actual ink used by THIS action is ready.
-  function waitInk(ids,continueAction){
-    if(!delivery||delivery.ready(ids))return false;
+  function waitInk(ids,continueAction,supply=delivery){
+    if(!supply||supply.ready(ids))return false;
     cancelInk();
     const ticket=inkWait={from:spread};
     const current=()=>ticket===inkWait&&ticket.from===spread&&!document.hidden;
@@ -92,7 +93,7 @@
       cancelInk();
       if(apply)action();
     }
-    delivery.ensure(ids).then(()=>settle(continueAction),()=>settle(()=>feedback('书页未能载入，请再试一次')));
+    supply.ensure(ids).then(()=>settle(continueAction),()=>settle(()=>feedback('书页未能载入，请再试一次')));
     return true;
   }
   window.addEventListener('pagehide',cancelInk);
@@ -981,15 +982,15 @@
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
     const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
     if(target===spread){feedback(direction>0?'已经到最后一页':'已经到第一页');return false;}
-    if(delivery){
-      const ids=delivery.pagesFor(target);
-      if(!delivery.ready(ids)){
+    if(turnSupply){
+      const ids=turnSupply.pagesFor(target);
+      if(!turnSupply.ready(ids)){
         if(contact&&gesture){
           gesture.inkPages=ids;
           // A lifted or cancelled finger cannot start dragging a late sheet.
           // Only the eventual committed release may become a normal turn.
-          delivery.ensure(ids).catch(()=>{});
-        }else waitInk(ids,()=>turn(direction,count,source));
+          turnSupply.ensure(ids).catch(()=>{});
+        }else waitInk(ids,()=>turn(direction,count,source),turnSupply);
         return false;
       }
     }
@@ -1517,7 +1518,7 @@
     const dx=c.x-g.start.x,dy=c.y-g.start.y;
     // A contact holds one leaf until release. Going past its origin can only
     // flatten that leaf; it cannot silently pick up the opposite page.
-    if(!g.direction||(g.inkPages&&!fold&&delivery?.ready(g.inkPages))){
+    if(!g.direction||(g.inkPages&&!fold&&turnSupply?.ready(g.inkPages))){
       g.direction=g.edge;
       if(startFold(g.direction,1,'swipe',g.contact)){g.inkPages=null;stage.classList.add('curl-dragging');}
     }
