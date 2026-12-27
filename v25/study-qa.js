@@ -1045,10 +1045,8 @@
       if(win.V25ReaderNoteInk||doc.hidden)return;
       for(const svg of stage.querySelectorAll('.paper > svg[data-pdf]')){
         const model=models.get(scope());
-        if(marking){
-          if(!svg.querySelector('[data-qap-paper-cues]'))marked.delete(svg);
-          markPaper(svg,model);
-        }
+        if(!svg.querySelector('[data-qap-paper-cues]'))marked.delete(svg);
+        if(marking)markPaper(svg,model);
         countPaper(svg,model);
       }
     });
@@ -1146,11 +1144,6 @@
         for(const chunk of doc.querySelectorAll('.compare-slip__chunk'))markChunk(chunk,model);
       });
     }
-    win.addEventListener('v25-beds-changed',()=>{
-      // A parked article retained its text but not its personal layers.
-      for(const svg of stage.querySelectorAll('.paper svg[data-pdf]'))marked.delete(svg);
-      scheduleMarks();scheduleCounts();
-    });
     function setMarking(value,{persist=false}={}){
       marking=value;root.toggleAttribute('data-study-marks',value);
       if(frame!==null){win.cancelAnimationFrame(frame);frame=null;}
