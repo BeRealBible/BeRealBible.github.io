@@ -106,7 +106,7 @@
   window.addEventListener('pagehide',warming.stop);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)warming.stop();});
   // Each bed owns exactly one interactive article. Keep the two adjacent
-  // spreads in the SAME zoom context, outside .paper, inert and unpainted.
+  // spreads in the SAME zoom context, outside .paper, clipped and unpainted.
   // Promoting the article (not moving its SVG) preserves the browser's glyph
   // layout. Never park user annotations or include standby pages in hit tests.
   const standby=new Map(),edgeMargin=28;
@@ -125,7 +125,7 @@
   function standbyFace(n){
     if(standby.has(n))return;
     const host=document.createElement('article');
-    host.inert=true;host.dataset.turnStandby='';
+    host.setAttribute('aria-hidden','true');host.dataset.turnStandby='';
     host.innerHTML=svgPage(n);
     const svg=host.firstElementChild;
     if(!svg||Number(svg.dataset.pdf)!==n)return;
@@ -136,9 +136,17 @@
     const previous=papers[side];
     const id=previous.id,label=previous.getAttribute('aria-label');
     previous.removeAttribute('id');previous.removeAttribute('aria-label');
-    previous.className='';previous.inert=true;previous.dataset.turnOrigin='';
+    // A cut-off page has no hit region. Silence it for assistive tech and
+    // disable its few controls, not the entire inherited SVG style tree.
+    previous.className='';previous.setAttribute('aria-hidden','true');previous.dataset.turnOrigin='';
+    for(const el of previous.querySelectorAll('button,[tabindex],a[href]')){
+      if(!el.inert){el.inert=true;el.dataset.turnPaused='';}
+    }
     next.removeAttribute('data-turn-standby');next.removeAttribute('data-turn-origin');
-    next.id=id;next.className='paper '+id;next.inert=false;
+    next.id=id;next.className='paper '+id;next.removeAttribute('aria-hidden');
+    for(const el of next.querySelectorAll('[data-turn-paused]')){
+      el.inert=false;delete el.dataset.turnPaused;
+    }
     if(label)next.setAttribute('aria-label',label);
     papers[side]=next;
     return previous;

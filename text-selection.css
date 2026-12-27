@@ -5,7 +5,7 @@
 .paper-ink-mark--selected>[data-selection-geometry]>rect{fill:none}
 .paper svg text[data-paper-emphasis]{fill:var(--print-active-ink,var(--paper-active-ink))!important;stroke:var(--print-active-ink,var(--paper-active-ink));stroke-width:4.8px;
   stroke-linejoin:round;paint-order:stroke fill;vector-effect:non-scaling-stroke;transition-property:none}
-.stage .paper svg text[data-role]{cursor:text;-webkit-touch-callout:none}
+.stage .book :where(article) svg text[data-role]{cursor:text;-webkit-touch-callout:none}
 .paper-selection-tools{
   position:absolute;z-index:40;left:0;top:0;transform-origin:0 0;
   display:flex;align-items:center;flex-wrap:wrap;gap:0;padding:1px 2px;

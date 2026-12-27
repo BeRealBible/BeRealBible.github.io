@@ -13,7 +13,7 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 .left-paper{border-radius:2px 0 0 3px}
 .right-paper{border-radius:0 2px 3px 0}
 .paper:after{display:none}
-.paper>svg{display:block;text-rendering:geometricPrecision}
+.book :where(article)>svg{display:block;text-rendering:geometricPrecision}
 /* The index band owns the side thickness. Keep only a thin foot from PaperEdges,
    so its existing SVG cannot add a second side block behind the compact band. */
 .left-half .cover,.right-half .cover,.left-half .page-stack,.right-half .page-stack{display:none}
@@ -119,15 +119,17 @@ html.paper-immersive,.paper-immersive body{background:#211e1a}
 #stage[data-paper-paint="flat-touch"],
 #stage[data-paper-paint="flat-touch"] #book article{cursor:default}
 #book article{
+  position:absolute;left:0;top:0;width:480px;height:704px;overflow:hidden;user-select:none;
   --edge-left-extent:initial;--edge-right-extent:initial;
   --desk-cover-left:initial;--desk-cover-width:initial;
 }
 #book article>svg[data-pdf]{
   display:block;width:480px;height:704px;font-family:var(--serif);overflow:visible;
-  text-rendering:geometricPrecision;cursor:default;pointer-events:auto;
+  text-rendering:geometricPrecision;cursor:default;
 }
 #book article>svg[data-pdf]>text[data-role]{cursor:text;-webkit-touch-callout:none}
 #book article:is([data-turn-standby],[data-turn-origin]){
-  position:absolute;left:0;top:0;width:480px;height:704px;overflow:hidden;
-  opacity:0;clip-path:inset(100%);pointer-events:none;user-select:none;color:#26241e;
+  opacity:0;clip-path:inset(100%);color:#26241e;
 }
+#book .paper-vector-turn{will-change:transform}
+#book .paper.under-curl>svg[data-pdf]{will-change:clip-path}
