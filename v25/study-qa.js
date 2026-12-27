@@ -1039,6 +1039,19 @@
       });
       return {counts,hit,marks};
     }
+    // A resident leaf can be promoted without a single SVG insertion.
+    // Retirement removes its cues, so a WeakMap hit is no proof of ink.
+    win.addEventListener('v25-beds-changed',()=>{
+      if(win.V25ReaderNoteInk||doc.hidden)return;
+      for(const svg of stage.querySelectorAll('.paper > svg[data-pdf]')){
+        const model=models.get(scope());
+        if(marking){
+          if(!svg.querySelector('[data-qap-paper-cues]'))marked.delete(svg);
+          markPaper(svg,model);
+        }
+        countPaper(svg,model);
+      }
+    });
     function countPaper(svg,model){
       let state=countedFaces.get(svg);
       if(!state){
