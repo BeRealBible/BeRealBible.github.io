@@ -234,8 +234,11 @@
     });
   }
   const chapterPreview=window.PaperChapterPreview.create(window.BIBLE_SOURCE);
+  const moving=window.V25PaperMarks?.create({stage,book,data:D,selected:()=>selection,
+    hand:()=>typeof markInk==='undefined'?null:markInk,study:()=>study});
+  const markFace=(n,retained=false)=>moving?.face(n,retained);
   const renderer=window.PaperSheetRenderer.vector(book,svgPage,
-    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,retained);
+    (canvas,index,ratio,sourceWindow)=>Page.paint(canvas,D.pages[index],index,D.books,ratio,{sourceWindow}),!!D.physical,retained,markFace);
   if(retained){
     const reset=()=>{discardFaces();warmNeighbour();};
     document.fonts?.addEventListener?.('loadingdone',e=>{if(window.PaperSheetRenderer.printChanged(e))reset();});
@@ -246,10 +249,13 @@
     window.addEventListener('v25-camera-changed',warmNeighbour);
   }
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null,table=null;
-  const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
-  const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
-    paint:(canvas,i,d,bound)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
-      const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
+  const paintPassingLeaf=(canvas,i,ratio)=>{
+    Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
+    markFace(i)?.compose(canvas,ratio);
+  };
+  const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,markFace,
+    paint:(canvas,i,d,bound)=>{
+      const layers=markFace(i);
       Page.paint(canvas,D.pages[i],i,D.books,d,bound?{...layers,sourceWindow:{x:0,y:0,w:480,h:704}}:layers);}};
   const pageJump=window.V25PacketJump.create(stage,jumpPaint),boundJump=window.V25PacketJump.createBound(stage,jumpPaint);
   const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
@@ -465,7 +471,7 @@
           const source=live?svg(side):null,layers=source?{
             beforeInk:c=>window.V25Opening.drawMarks(c,source,false),
             afterInk:c=>window.V25Opening.drawMarks(c,source,true)}:undefined;
-          Page.paint(can,D.pages[n+side],n+side,D.books,d,layers);
+          Page.paint(can,D.pages[n+side],n+side,D.books,d,layers??markFace(n+side));
         }};
     };
     const from=material(fromSpread),to=toSpread===fromSpread?from:material(toSpread);
@@ -1112,6 +1118,8 @@
       fold.original=paper.firstChild&&typeof paper.replaceChildren==='function'?[...paper.childNodes]:paper.innerHTML;
       paper.innerHTML=svgPage(under);
     }
+    moving?.expose(paper,under);
+    window.dispatchEvent(new Event('v25-beds-changed'));
     paper.classList.add('under-curl');book.classList.add('curl-active');
     fold.under=retained?paper.firstElementChild:null;updateFold(0);
     stage.dataset.foldState=contact?'dragging':'automatic';updateIndex();return true;
@@ -1197,6 +1205,14 @@
     if(fold){if(fold.settling&&queuedTurns.length<8)queuedTurns.push([direction,count,source]);return;}
     if(startFold(direction,count,source))settleFold();
   }
+  // A transient surface belongs to exactly one account and visibility
+  // setting. Never leave its pixels on-screen after a switch.
+  function retireMarkedTurn(){if(fold||jumpState)interrupt(true);}
+  window.addEventListener('paper-note-scope-changed',retireMarkedTurn);
+  window.addEventListener('paper-account-data',retireMarkedTurn);
+  if(moving&&window.MutationObserver)new MutationObserver(retireMarkedTurn).observe(document.documentElement,{
+    attributeFilter:['data-quiet-marks','data-no-gold','data-study-marks','data-book-marker']
+  });
   function interrupt(keepSelection=false){
     table?.cancel();
     cancelInk();

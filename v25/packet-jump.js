@@ -241,7 +241,7 @@
     }
     return atlas.paint(c,v,i,s,x,y,localGlyph,theme);
   }
-  function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0}){
+  function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0,markFace}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     let stop=null,landImmediately=null;
     // Once the stock lands, move the mounted vector ink and its own leather
@@ -567,7 +567,9 @@
           !ink.querySelector('.paper-ink-mark,.paper-ink-mark--saved,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes]')&&
           !Array.from(ink.querySelectorAll('circle')).some(el=>!el.closest('defs'))));
         textures.set(i,B.texture(doc,d,(c,d)=>{
-          if((!detail||small)&&impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))return;
+          if((!detail||small)&&impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i))){
+            markFace?.(i)?.compose(c,d);return;
+          }
           if(detail)paint(c,i,d,true);else paintLeaf(c,i,d);
         }));
         cutPages?.delete(i);
