@@ -461,9 +461,17 @@
         compound[side]=[...model.element.querySelectorAll('.edge-index__group[data-side="'+side+'"]')].filter(b=>E.GROUPS[+b.dataset.group].members.length>1);
         model.element.querySelector('.edge-index__leaf[data-side="'+(side==='left'?'right':'left')+'"]').style.display='none';
       }
+      const binding=world.querySelector('.v25-cut-binding');
       function updateBeds(state,p,axis){
-        world.style.setProperty('--edge-left-extent',(axis-outerL(p))+'px');
-        world.style.setProperty('--edge-right-extent',(outerR(p)-960-axis)+'px');
+        // Only the two feet and the leather use these dimensions. Setting
+        // inherited variables on world restyled every glyph on both indexes.
+        const L=(axis-outerL(p))+'px',R=(outerR(p)-960-axis)+'px';
+        if(binding){
+          binding.style.setProperty('--edge-left-extent',L);
+          binding.style.setProperty('--edge-right-extent',R);
+        }
+        feet.left.style.setProperty('--edge-left-extent',L);
+        feet.right.style.setProperty('--edge-right-extent',R);
         for(const side of ['left','right']){
           const sheets=state[side+'Sheets'];
           if(lastSheets[side]!==sheets){
@@ -528,14 +536,14 @@
         e.preventDefault();e.stopImmediatePropagation();if(e.type==='keydown')cancel();else skip();
       }
       function image(c,i,x=0){c.drawImage(textures.get(i),x,0,B.W,B.H);}
-      const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
+      const pending=[...new Set(layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
       function prepare(i,detail){
         if(textures.has(i))return;
         const zoom=zoomOut?wideStart.scale:a.scale;
         const d=detail?Math.min(board?3:1.4,Math.max(1,zoom*dpr)):.48;
         // At a wide shot the projected glyph fits the native 16px atlas.
         // A closeup or a current page with overlays retains the exact painter.
-        const small=zoom*dpr<=1.30&&!book.querySelector('.paper svg[data-pdf="'+i+'"] :is(.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes],circle:not(defs circle))');
+        const small=detail&&zoom*dpr<=1.30&&!book.querySelector('.paper svg[data-pdf="'+i+'"] :is(.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes],circle:not(defs circle))');
         textures.set(i,B.texture(doc,d,(c,d)=>{
           if((!detail||small)&&impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))return;
           if(detail)paint(c,i,d,true);else paintLeaf(c,i,d);
@@ -574,7 +582,7 @@
             // No page creation or text rasterization on a running frame.
             const until=win.performance.now()+10;
             do prepare(pending.shift(),false);while(pending.length&&win.performance.now()<until);
-          }else if(!zoomOut||zoomOut.playState!=='running'&& !zoomOut.pending){
+          }else if(!zoomOut||(!zoomOut.pending&&zoomOut.playState!=='running')){
             cutPages=null;
             if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
             if(!view.isConnected){if(board)stage.classList.add('v25-fixed-turn');stage.appendChild(shell);}
