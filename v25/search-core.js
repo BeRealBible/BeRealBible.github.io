@@ -38,6 +38,12 @@
     function addBook(){
       const b=source.books[cursor++];
       for(const alias of [b.code,b.short,b.name])byBook.set(norm(alias),b.code);
+      if(scripture?.visitSearchRows&&scripture.searchPage){
+        scripture.visitSearchRows(b.code,(ref,text,display,page)=>{
+          rows.push({book:b.name,code:b.code,ref,page,text,key:undefined,display});
+        });
+        return;
+      }
       if(scripture){
         for(const r of scripture.index(b.code).rows)rows.push({book:b.name,code:b.code,ref:r.ref,page:r.page,text:r.text,key:norm(r.text),display:r.display});
         return;
@@ -56,14 +62,25 @@
       const book=addr&&byBook.get(addr[1]),ref=book&&(+addr[2]+':'+(+addr[3]));
       const target=book&&(scripture?.resolve({code:book,ref})[0]?.ref||ref);
       const result=[],need=book?[]:words.terms(raw),allowed=Array.isArray(scope)?new Set(scope):null;
+      const exclude=words.rawExclusion?.(need[0]);
       function collect(bySound){
         for(const r of rows){
           if(allowed?!allowed.has(r.code):!matches(scope,r.code))continue;
+          if(book&&(r.code!==book||r.ref!==target))continue;
+          if(r.key===undefined){
+            // Only a literal scan can reject an unnormalized row. Sound
+            // fallback always gets the complete corpus, in canonical order.
+            if(!bySound&&exclude?.(r.text))continue;
+            r.key=norm(r.text);
+          }
           let matched;
           if(bySound){
             matched=bySound(r.key);if(!matched)continue;
-          }else if(book?r.code!==book||r.ref!==target:!words.ordered(r.key,need))continue;
+          }else if(!book&&!words.ordered(r.key,need))continue;
           if(result.length===limit){result.truncated=true;break;}
+          // Undefined is an unresolved projection. Null is a resolved verse
+          // with no printed destination, not a reason to look it up again.
+          if(r.page===undefined&&scripture?.searchPage)r.page=scripture.searchPage(r.code,r.ref);
           result.push(matched?{...r,matched}:r);
         }
       }

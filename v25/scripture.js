@@ -46,22 +46,29 @@
   // Scope live objects without changing serialized legacy row/mark shapes.
   // Identical across independently loaded copies (e.g. cross-host checks).
   const sourceKey=Symbol.for('v25.scripture.contentEdition');
+  function hasVerse(text){
+    if(typeof text!=='string')return false;
+    const value=text.trim();
+    return value!==''&&value!=='-';
+  }
+  function aliasesFor(chapter,ch,joins){
+    const aliases=new Map();
+    if(!joins)return aliases;
+    const text=new Map(chapter.verses);
+    for(const [lo,value] of chapter.verses){
+      const hi=joins[ch*1000+lo];
+      if(!Number.isInteger(hi)||hi<=lo||hi-lo>=text.size||!hasVerse(value))continue;
+      let end=lo;
+      while(end<hi&&text.get(end+1)==='-')end++;
+      if(end===hi)for(let v=lo;v<=hi;v++)aliases.set(v,{lo,hi});
+    }
+    return aliases;
+  }
   function buildBook(book,joins,edition){
     const {code}=book,rows=[],byRef=new Map(),chunks=[];
     for(const chapter of book.chapters){
       const ch=Number(chapter.chapter),paras=new Set(chapter.paragraphs||[]);
-      const titles=new Map(),aliases=new Map();
-      if(joins){
-        const text=new Map(chapter.verses);
-        for(const [lo,value] of chapter.verses){
-          const hi=joins[ch*1000+lo];
-          if(!Number.isInteger(hi)||hi<=lo||hi-lo>=text.size||
-             typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
-          let end=lo;
-          while(end<hi&&text.get(end+1)==='-')end++;
-          if(end===hi)for(let v=lo;v<=hi;v++)aliases.set(v,{lo,hi});
-        }
-      }
+      const titles=new Map(),aliases=aliasesFor(chapter,ch,joins);
       for(const [n,t] of chapter.titles||[]){
         const ref=aliases.get(n)?.lo??n;
         if(!titles.has(ref))titles.set(ref,[]);
@@ -69,7 +76,7 @@
       }
       let chunk=null;
       for(const [lo,value] of chapter.verses){
-        if(typeof value!=='string'||!value.trim()||value.trim()==='-')continue;
+        if(!hasVerse(value))continue;
         const ref=ch+':'+lo,hi=aliases.get(lo)?.hi??lo;
         const row={code,name:book.name,short:book.short,ch,lo,hi,ref,id:code+'.'+ref,text:value,page:null,
           display:label({ch,lo},{ch,hi}),order:rows.length,bookOrder:book.index,titles:titles.get(lo)||[],paragraph:paras.has(lo)};
@@ -165,6 +172,27 @@
       }
       cache.set(code,data);return data;
     }
+    // Keyword scans do not need chapter chunks, titles, a by-ref map or a
+    // print lookup for every verse. Reuse existing books and retain the full
+    // manifest validation path for layouts with explicit unit fragments.
+    function visitSearchRows(code,visit){
+      if(cache.has(code)||paper?.fragments?.[code]!=null){
+        for(const row of index(code).rows)visit(row.ref,row.text,row.display,row.page);
+        return;
+      }
+      for(const chapter of books.get(code).chapters){
+        const ch=Number(chapter.chapter),aliases=aliasesFor(chapter,ch,joins?.[code]);
+        for(const [lo,text] of chapter.verses){
+          if(!hasVerse(text))continue;
+          const ref=ch+':'+lo,joined=aliases.get(lo);
+          visit(ref,text,joined?label({ch,lo},{ch,hi:joined.hi}):ref,undefined);
+        }
+      }
+    }
+    function searchPage(code,ref){
+      if(cache.has(code)||paper?.fragments?.[code]!=null)return index(code).byRef.get(ref)?.page??null;
+      return paper?.lookup?.(code,ref)??null;
+    }
     function headings(loc){
       const row=resolve(loc)[0];
       return row?headingsFor(row,books.get(row.code)):[];
@@ -256,7 +284,8 @@
         return body+'\n( '+name+' '+names.join(',')+' 和合本 )';
       }).join('\n\n');
     }
-    return {index,resolve,from,groups,pinSelection,quote,label,bind,headings,fragments,unitsAt,fragmentAt};
+    return {index,resolve,from,groups,pinSelection,quote,label,bind,headings,fragments,unitsAt,fragmentAt,
+      visitSearchRows,searchPage};
   }
   return {create,createContent,parse};
 });

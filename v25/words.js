@@ -148,6 +148,14 @@ const reference=createReferenceCore();
     if(typeof text==='string'&&!complex.test(text))return fold(text);
     return Array.from(text,fold).join('');
   }
+  // No character of the simple alphabet can fold into a *different* Han
+  // ideograph. Absence of one required ideograph therefore rules out an
+  // exact hit. Compatibility glyphs and other scripts still need key().
+  function rawExclusion(term){
+    if(!term||!/^[\u3400-\u9fff]/.test(term))return null;
+    const first=term[0];
+    return text=>!text.includes(first)&&!complex.test(text);
+  }
   function terms(raw){return raw.trim().split(/\s+/u).map(key).filter(Boolean);}
   function ordered(hay,words){
     let from=0;for(const w of words){const n=hay.indexOf(w,from);if(n<0)return false;from=n+w.length;}return words.length>0;
@@ -291,5 +299,5 @@ const reference=createReferenceCore();
     专砖转撰赚篆啭馔颛 桩庄装妆撞壮状 锥追赘坠缀惴骓缒隹 谆准肫窀 捉拙卓桌茁酌啄灼浊倬诼擢浞涿濯禚斫镯 兹咨资姿滋淄孜紫仔籽滓子自渍字谘嵫姊孳缁梓辎赀恣眦锱秭耔笫粢趑觜訾龇鲻髭
     鬃棕踪宗综总纵偬腙粽 邹走奏揍诹陬鄹驺楱鲰 租足卒族祖诅阻组俎镞 钻纂攥缵躜 嘴醉最罪蕞 尊遵撙樽鳟鐏 琢昨左佐做作坐座阼唑怍胙祚
   `;
-  return {ordinal,reference,key,terms,ordered,ranges,paint,soundKey,soundMatcher};
+  return {ordinal,reference,key,rawExclusion,terms,ordered,ranges,paint,soundKey,soundMatcher};
 });
