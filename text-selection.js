@@ -466,6 +466,20 @@
         return v==='1'||v!=='0'&&baseline.has(id);
       }};
     }
+    // Ask the SAME edition, profile, legacy overrides and brush as refresh().
+    // The two moving faces may not have a mounted text tree (including the
+    // reverse of a leaf). Never read a different page from the live bed.
+    function motionSaved(page,index,books){
+      if(!page||doc.documentElement.hasAttribute('data-no-gold'))return null;
+      const key=recordKey(page,index,books[page.b]),saved=pageMarks(key);
+      if(!saved.possible)return null; // No glyph work on an unmarked face.
+      const list=commands(page,index,books).filter(c=>c.role!=='footer-rule');
+      const svg=doc.createDocumentFragment(),entry={index,svg,list,page,key,nodes:[null]};
+      for(const unit of indexFace(page,list).units){
+        if(saved.has(unit.id))draw({entry,unit},'saved');
+      }
+      return svg.firstChild?svg:null;
+    }
     function model(side,svg){
       const {page,index,books}=getPage(side),prior=cache.get(svg);
       if(prior?.index===index)return prior;
@@ -1129,7 +1143,7 @@
     const changeScope=()=>{session.clear();reset();};
     win.addEventListener?.('paper-note-scope-changed',changeScope);
     win.addEventListener?.('v25-ink-change',refresh);
-    return {selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,attachFlow,reanchor:schedule,
+    return {motionSaved,selectionBox:()=>active?.selectionBox,hit,tap,hold,reset,refresh,suspend,verseHighlights,attachFlow,reanchor:schedule,
       repaintFlow(){if(flow){flow.paint(active,focus);schedule();}},
       isActive:()=>!!active&&(!crossPage||!searchForm),destroy(){
         reset();flow?.host.removeEventListener('copy',keyboardCopy);flow=null;
