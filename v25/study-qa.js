@@ -957,29 +957,37 @@
       if(!starts)return;
       // A restored curl face can already contain a snapshot of its cue layer.
       svg.querySelector('[data-qap-paper-cues]')?.remove();
+      paperCues(svg,pageIndex,book,v=>includesStart(starts,book.code,v));
+    }
+    // A live page also tags its printed glyphs. A moving face has only the
+    // print commands, never a second text tree or interactive controls.
+    function paperCues(svg,pageIndex,book,hasNote,layout){
+      const live=!layout;
       const layer=doc.createElementNS(SVG,'g');
       layer.setAttribute('data-qap-paper-cues','');layer.setAttribute('aria-hidden','true');layer.setAttribute('pointer-events','none');
-      let layout;
       function cue(el,kind,qa=true){
-        const type=qa?'qap':'note';el.setAttribute('data-'+type+'-mark',kind);
-        layout??=win.PaperPage.commands(face,pageIndex,paper.books);
-        const index=el.dataset.physicalIdx,box=paperCueLine(index===undefined?null:layout[index],layout);
+        const type=qa?'qap':'note';
+        if(live)el.setAttribute('data-'+type+'-mark',kind);
+        layout??=win.PaperPage.commands(paper.pages[pageIndex],pageIndex,paper.books);
+        const index=live?el.dataset.physicalIdx:el.index,box=paperCueLine(live?layout[index]:el,layout);
         if(!box)return;
         const line=doc.createElementNS(SVG,'line');
         for(const [key,value] of Object.entries({x1:box.x1,x2:box.x2,y1:box.y,y2:box.y,
-          ['data-'+type+'-cue']:kind,['data-'+type+'-ref']:el.dataset.ref,['data-'+type+'-ink']:index}))line.setAttribute(key,value);
+          ['data-'+type+'-cue']:kind,['data-'+type+'-ref']:live?el.dataset.ref:el.ref,['data-'+type+'-ink']:index}))line.setAttribute(key,value);
         layer.append(line);
       }
       function verseCue(el,v){
         const qa=availability.hasStart(book.code,v.ch,v.lo,v.hi);
-        if(!qa&&!includesStart(starts,book.code,v))return false;
+        if(!qa&&!hasNote(v))return false;
         cue(el,'verse',qa);return true;
       }
       const markedVerses=new Set(),ink=new Map();
-      for(const el of svg.querySelectorAll('text[data-ref]')){
-        const {role,ref}=el.dataset,v=parse(ref);
+      for(const el of live?svg.querySelectorAll('text[data-ref]'):layout){
+        const {role,ref}=live?el.dataset:el;
+        if(!live&&(!ref||role==='body'&&ink.has(ref)))continue;
+        const v=parse(ref);
         if(!v)continue;
-        el.removeAttribute('data-qap-mark');el.removeAttribute('data-note-mark');
+        if(live){el.removeAttribute('data-qap-mark');el.removeAttribute('data-note-mark');}
         const ch=chapterOf(role,ref);
         if(ch&&availability.has(book.code,ch))cue(el,'chapter');
         if(role==='verse'&&verseCue(el,v))markedVerses.add(ref);
@@ -1017,6 +1025,20 @@
       const el=doc.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
       return el;
     }
+    function chapterBadge(anchor,ink,questions,notes){
+      const counts=[['qa',questions,'公开问答'],['notes',notes,'私人笔记']].filter(([,total])=>total>0);
+      const box=counts.length&&chapterCountBox(anchor,ink,counts.length,Math.max(...counts.map(([,total])=>String(total).length)));
+      if(!box)return null;
+      const {x,y,size,hit}=box;
+      const marks=counts.map(([kind,total],i)=>{
+        const top=y+i*size*1.14,value=String(total),mark=badgeNode('g',{'aria-hidden':'true'});
+        const d=badgeNode('path',{d:chapterIcons[kind],transform:`translate(${x} ${top}) scale(${size/8})`});
+        const number=badgeNode('text',{x:x+size*1.1,y:top+size*.83,'font-size':size,'data-chapter-count':kind});
+        if(value.length>3){number.setAttribute('textLength',size*1.68);number.setAttribute('lengthAdjust','spacingAndGlyphs');}
+        number.textContent=value;mark.append(d,number);return mark;
+      });
+      return {counts,hit,marks};
+    }
     function countPaper(svg,model){
       let state=countedFaces.get(svg);
       if(!state){
@@ -1036,26 +1058,64 @@
         const {ch,questions,anchor}=entry,notes=model?.ready()?model.query([{code:book.code,ch}]).length:0;
         const stamp=questions+':'+notes;if(stamp===entry.stamp)continue;
         entry.stamp=stamp;
-        const counts=[['qa',questions,'公开问答'],['notes',notes,'私人笔记']].filter(([,total])=>total>0);
-        const box=counts.length&&chapterCountBox(anchor,ink,counts.length,Math.max(...counts.map(([,total])=>String(total).length)));
-        if(!box){
+        const badge=chapterBadge(anchor,ink,questions,notes);
+        if(!badge){
           if(entry.group===doc.activeElement&&entry.group)stage.focus({preventScroll:true});
           entry.group?.remove();entry.group=null;continue;
         }
-        const {x,y,size,hit}=box,group=entry.group??=badgeNode('g',{role:'button',tabindex:0,
+        const {counts,hit,marks}=badge,group=entry.group??=badgeNode('g',{role:'button',tabindex:0,
           'data-chapter-total':addr(book.code,ch),'data-book':book.code,'data-chapter':ch});
         const target=badgeNode('rect',{...hit,rx:2,'data-chapter-badge-hit':'','aria-hidden':'true'});
         group.setAttribute('aria-label',`查看${book.name}第 ${ch} 章资料，`+counts.map(([,total,label])=>label+' '+total+' 条').join('，'));
-        group.replaceChildren(target,...counts.map(([kind,total],i)=>{
-          const top=y+i*size*1.14,value=String(total),mark=badgeNode('g',{'aria-hidden':'true'});
-          const d=badgeNode('path',{d:chapterIcons[kind],transform:`translate(${x} ${top}) scale(${size/8})`});
-          const number=badgeNode('text',{x:x+size*1.1,y:top+size*.83,'font-size':size,'data-chapter-count':kind});
-          if(value.length>3){number.setAttribute('textLength',size*1.68);number.setAttribute('lengthAdjust','spacingAndGlyphs');}
-          number.textContent=value;mark.append(d,number);return mark;
-        }));
+        group.replaceChildren(target,...marks);
         if(group.parentNode!==layer)layer.append(group);
       }
       if(!layer.childElementCount)layer.remove();else if(layer.parentNode!==svg)svg.append(layer);
+    }
+    // The reader with handwritten margins supplies its own private notes.
+    // Elsewhere only the short cues follow the marks switch; chapter counts
+    // remain visible just as on the stationary sheet.
+    function motionMarks(n,marginNotes=false){
+      const face=paper.pages[n],book=paper.books[face?.b];
+      if(!book||doc.hidden||root.dataset.readingMode==='flow'||root.hasAttribute('data-quiet-marks'))return null;
+      const {code}=book,lines=!marginNotes&&root.hasAttribute('data-study-marks');
+      // Never start a sync while folding. Only read the current owner's
+      // existing model. Local start sets and counts die with this call.
+      const model=marginNotes?null:models.get(scope()),ready=model?.ready();
+      const starts=new Map(),totals=new Map();
+      function noteCount(ch){
+        if(!ready)return 0;
+        if(!totals.has(ch)){
+          const items=model.query([{code,ch}]);
+          totals.set(ch,items.length);
+          if(lines&&items.length)starts.set(addr(code,ch),noteStarts(items,code,ch));
+        }
+        return totals.get(ch);
+      }
+      const hasNote=v=>noteCount(v.ch)&&includesStart(starts,code,v);
+      // Both indexes live in the small edition header. Do not touch a
+      // potentially cold print pack unless this side can carry visible ink.
+      const chapter=book.chapters.some(({page,chapter:ch})=>page===n&&
+        (availability.chapterCount(code,ch)||lines&&availability.has(code,ch)||noteCount(ch)));
+      if(!chapter&&(!lines||!paper.refs(n).some(ref=>{
+        const v=parse(ref);
+        return v&&(availability.hasStart(code,v.ch,v.lo,v.hi)||hasNote(v));
+      })))return null;
+      const ink=win.PaperPage.commands(face,n,paper.books);
+      if(!ink?.length)return null;
+      const svg=badgeNode('svg',{viewBox:'0 0 480 704','aria-hidden':'true','pointer-events':'none'});
+      if(lines)paperCues(svg,n,book,hasNote,ink);
+      if(chapter){
+        const layer=badgeNode('g',{'data-chapter-counts':''});
+        for(const anchor of ink){
+          const ch=chapterOf(anchor.role,anchor.ref);
+          if(!ch)continue;
+          const badge=chapterBadge(anchor,ink,availability.chapterCount(code,ch),noteCount(ch));
+          if(badge)layer.append(...badge.marks);
+        }
+        if(layer.childElementCount)svg.append(layer);
+      }
+      return svg.childElementCount?svg:null;
     }
     function scheduleCounts(){
       if(countFrame!=null)return;
@@ -1133,6 +1193,7 @@
       return refs.length>0&&refs.every(Boolean)&&(state.source==='quick'?writeEntry(refs,state):open(refs,null,'write',state));
     }
     return {open,writeEntry,recoverEditor,openChapterBadge,notesEnabled,mountLibrary,hasAny:objects=>hasMaterial(objects,notes()),
+      motionMarks,
       openSettings(){if(!settings.open)settings.showModal();}};
   }
   return {buildAvailability,createAvailability,createReferenceIndex,createIndex,chapterOf,paperCueLine,chapterCountBox,describeSelection,noteStarts,formatNoteCopy,mount};
