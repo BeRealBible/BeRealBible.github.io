@@ -212,6 +212,29 @@
     return {scale,x:w/2-scale*mix((w/2-a.x)/a.scale,(w/2-b.x)/b.scale,t),
       y:h/2-scale*mix((h/2-a.y)/a.scale,(h/2-b.y)/b.scale,t)};
   }
+  // Airborne leaves are already scaled down to an impression. Project their
+  // real print slots through the bundled motion glyph atlas. Avoid measuring
+  // and typesetting thousands of tiny characters a second time. The four
+  // endpoint pages still use the full painter, including saved marks.
+  function impression(win,canvas,i,ratio,p){
+    const atlas=win.V25MotionAtlas,layout=p?.print||p?.line11;
+    if(!atlas?.ready||!layout||p[0]!==i||win.V25PrintFonts?.family)return false;
+    const themeId=win.document.documentElement.dataset.readingTheme;
+    let theme;
+    if(themeId){
+      const css=win.getComputedStyle(win.document.documentElement);
+      const rgb=key=>css.getPropertyValue(key).trim().match(/^#([0-9a-f]{6})$/i)?.[1].match(/../g).map(v=>parseInt(v,16));
+      theme={id:themeId,paper:rgb('--read-bg'),ink:rgb('--read-ink')};
+      if(!theme.paper||!theme.ink)return false;
+    }
+    const s=Math.min(480/p[1],704/p[2])*ratio,x=(480*ratio-s*p[1])/2,y=(704*ratio-s*p[2])/2;
+    const c=canvas.getContext('2d'),empty=new Map();
+    const v={words:layout.words.map((w,index)=>({index,box:w.box,text:w.text,weight:w.bold?600:400,hideHatch:w.hideHatch})),
+      pre:layout.pre||empty,post:layout.post||empty};
+    // The atlas can reject a missing character. Repaint the complete leaf
+    // through the canonical painter then; never silently omit a real slot.
+    return atlas.paint(c,v,i,s,x,y,null,theme);
+  }
   function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
     let stop=null,landImmediately=null;
@@ -489,7 +512,10 @@
       function prepare(i,detail){
         if(textures.has(i))return;
         const d=detail?Math.min(board?3:1.4,Math.max(1,a.scale*dpr)):.48;
-        textures.set(i,B.texture(doc,d,(c,d)=>(detail?paint:paintLeaf)(c,i,d)));
+        textures.set(i,B.texture(doc,d,(c,d)=>{
+          if(detail)paint(c,i,d,true);
+          else if(!impression(win,c,i,d,win.V25OriginalData?.get(i)))paintLeaf(c,i,d);
+        }));
       }
       function draw(cam,p){
         const state=B.riffle(block,p);
@@ -519,9 +545,12 @@
         try{
           if(next<faces.length){
             prepare(faces[next++],true);
+          }else if(pending.length){
+            // No page creation or text rasterization on a running frame.
+            const until=win.performance.now()+7;
+            do prepare(pending.shift(),false);while(pending.length&&win.performance.now()<until);
           }else{
             if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
-            if(pending.length)prepare(pending.shift(),false);
             if(!view.isConnected){if(board)stage.classList.add('v25-fixed-turn');stage.appendChild(shell);}
             if(t>=land&&!committed){
               // Position the vector reader underneath the still-opaque wide

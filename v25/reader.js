@@ -245,9 +245,9 @@
   const desk=window.PaperBookDesk?.create(stage,$('desk-surface'));let deskKey=null,table=null;
   const paintPassingLeaf=(canvas,i,ratio)=>Page.paintImpression(canvas,D.pages[i],i,D.books,ratio);
   const jumpPaint={firstSpread:FIRST_SPREAD,pose:()=>({x,y,scale,...view,board:boardPose()}),paintLeaf:paintPassingLeaf,
-    paint:(canvas,i,d)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
+    paint:(canvas,i,d,bound)=>{const svg=papers[i-spread]?.querySelector('svg[data-pdf]');
       const layers=svg?{beforeInk:c=>window.V25Opening.drawMarks(c,svg,false),afterInk:c=>window.V25Opening.drawMarks(c,svg,true)}:undefined;
-      Page.paint(canvas,D.pages[i],i,D.books,d,layers);}};
+      Page.paint(canvas,D.pages[i],i,D.books,d,bound?{...layers,sourceWindow:{x:0,y:0,w:480,h:704}}:layers);}};
   const pageJump=window.V25PacketJump.create(stage,jumpPaint),boundJump=window.V25PacketJump.createBound(stage,jumpPaint);
   const index=window.PaperEdgeIndex.create($('edge-index-host'),{books:D.books,pageCount:D.pages.length,firstSpread:FIRST_SPREAD,onSelect:openEdgeChapters,depthScale:smoothProfile ? .70 : 1,splitLeaves:!!window.V25Opening});
   const readingPage=()=>{
