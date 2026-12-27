@@ -414,6 +414,7 @@
       if(alreadyMounted>=0)keepNeighbours();
       if(available){available.add(spread);available.add(spread+1);}
       selection?.refresh?.();markSearchInk();
+      if(moving)window.dispatchEvent(new Event('v25-beds-changed'));
     }
     memory?.moved(readingLocation());
     const b=currentBook(),p=readingPage(),ref=readingLocation().ref||'1:1',last=preciseRef?.page===readingLocation().page?ref:p.end||ref;
@@ -1169,7 +1170,7 @@
       if(f.animate){applyMaterial();updateIndex();}
       selection?.refresh?.();warmNeighbour();
     }
-    if(f.animate)window.dispatchEvent(new Event('v25-beds-changed'));
+    if(f.animate&&!commit)window.dispatchEvent(new Event('v25-beds-changed'));
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
     if(queuedTurns.length)turn(...queuedTurns.shift());
     else if(commit&&f.offerStart&&!landed)offerStartShortcut(f.direction);
@@ -1210,6 +1211,7 @@
   function retireMarkedTurn(){if(fold||jumpState)interrupt(true);}
   window.addEventListener('paper-note-scope-changed',retireMarkedTurn);
   window.addEventListener('paper-account-data',retireMarkedTurn);
+  window.addEventListener('v25-mark-options',retireMarkedTurn);
   if(moving&&window.MutationObserver)new MutationObserver(retireMarkedTurn).observe(document.documentElement,{
     attributeFilter:['data-quiet-marks','data-no-gold','data-study-marks','data-book-marker']
   });

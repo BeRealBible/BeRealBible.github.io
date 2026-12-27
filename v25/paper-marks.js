@@ -85,7 +85,6 @@
       if(!svg||+svg.dataset.pdf!==n)return;
       const bg=saved(n);
       if(bg)svg.insertBefore(bg,svg.querySelector('text'));
-      hand()?.paperMarks(el);
     }
     let counter=0;
     function face(n,retained=false){
