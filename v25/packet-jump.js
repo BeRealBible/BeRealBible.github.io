@@ -543,7 +543,10 @@
         const d=detail?Math.min(board?3:1.4,Math.max(1,zoom*dpr)):.48;
         // At a wide shot the projected glyph fits the native 16px atlas.
         // A closeup or a current page with overlays retains the exact painter.
-        const small=detail&&zoom*dpr<=1.30&&!book.querySelector('.paper svg[data-pdf="'+i+'"] :is(.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes],circle:not(defs circle))');
+        const ink=detail&&book?.querySelector('.paper svg[data-pdf="'+i+'"]');
+        const small=detail&&zoom*dpr<=1.30&&(!ink||(
+          !ink.querySelector('.paper-ink-mark,.paper-ink-mark--saved,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes]')&&
+          !Array.from(ink.querySelectorAll('circle')).some(el=>!el.closest('defs'))));
         textures.set(i,B.texture(doc,d,(c,d)=>{
           if((!detail||small)&&impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))return;
           if(detail)paint(c,i,d,true);else paintLeaf(c,i,d);
