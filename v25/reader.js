@@ -221,6 +221,11 @@
     }
     yield* renderer.warm(turns,left===right&&spine>0&&spine<view.w);
     for(const {back} of turns){standbyFace(back);yield;}
+    // Keep the reader's existing delivery and idle deadlines. Prime public
+    // verse bounds last, one already decoded face at a time, never its marks.
+    for(const {back,dir} of turns)for(const n of [back,back+dir]){
+      selection?.warmPrint?.(D.pages[n],n,D.books);yield;
+    }
   }
   function warmNeighbour(){
     warming.stop();
