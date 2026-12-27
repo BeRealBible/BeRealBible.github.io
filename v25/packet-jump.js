@@ -218,7 +218,7 @@
   // endpoint pages still use the full painter, including saved marks.
   function impression(win,canvas,i,ratio,p){
     const atlas=win.V25MotionAtlas,layout=p?.print||p?.line11;
-    if(!atlas?.ready||!layout||p[0]!==i||win.V25PrintFonts?.family)return false;
+    if(!atlas?.paint||!layout||p[0]!==i||win.V25PrintFonts?.family)return false;
     const themeId=win.document.documentElement.dataset.readingTheme;
     let theme;
     if(themeId){
@@ -231,9 +231,15 @@
     const c=canvas.getContext('2d'),empty=new Map();
     const v={words:layout.words.map((w,index)=>({index,box:w.box,text:w.text,weight:w.bold?600:400,hideHatch:w.hideHatch})),
       pre:layout.pre||empty,post:layout.post||empty};
-    // The atlas can reject a missing character. Repaint the complete leaf
-    // through the canonical painter then; never silently omit a real slot.
-    return atlas.paint(c,v,i,s,x,y,null,theme);
+    // paint() also resumes a suspended atlas after reduced motion is turned
+    // off. Keep exceptional glyphs in their real slots, including rare CJK.
+    function localGlyph(z){
+      const [left,top,w,h]=z.box;
+      c.save();c.fillStyle=theme?'#'+theme.ink.map(v=>v.toString(16).padStart(2,'0')).join(''):'#29251f';
+      c.font=(z.weight===600?'600 ':'')+Math.max(1,h*s)+'px "PaperSerif","PaperRares",serif';
+      c.textBaseline='middle';c.fillText(z.text,x+s*left,y+s*(top+h/2),s*w);c.restore();
+    }
+    return atlas.paint(c,v,i,s,x,y,localGlyph,theme);
   }
   function create(stage,{pose,paint,paintLeaf=paint,firstSpread=0}){
     const win=stage.ownerDocument.defaultView,B=win.V25PaperBlock;
