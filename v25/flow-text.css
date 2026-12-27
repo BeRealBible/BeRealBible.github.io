@@ -43,6 +43,13 @@
   margin:0;padding:0;text-indent:0;text-align:justify;text-justify:inter-character;
 }
 .ft-scroll .ft-paragraph+.ft-paragraph,.ft-scroll[data-verses] .ft-verse+.ft-verse{margin-block-start:var(--ft-gap)}
+.ft-scroll .ft-paragraph[data-block="p"]{text-indent:1.2em}
+.ft-scroll .ft-paragraph[data-block="m"]{text-indent:0}
+.ft-scroll .ft-paragraph[data-block^="q"]{
+  text-align:start;text-indent:-1.25em;padding-inline-start:1.25em;margin-block-start:0;
+}
+.ft-scroll .ft-paragraph[data-block="q2"]{padding-inline-start:2.15em}
+.ft-scroll .ft-paragraph[data-stanza="1"]{margin-block-start:calc(var(--ft-gap) + .45em)}
 /* The number travels with the first word; the rest of the verse wraps.
    Do not insert any invisible character into the selectable edition. */
 .ft-scroll .ft-verse{white-space:nowrap}

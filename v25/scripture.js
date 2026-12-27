@@ -92,55 +92,72 @@
 
   // Heading identity is independent of printing. A positive 'at' anchors
   // a heading within the verse body (Unicode code points, excluding rubric).
-  function headingsFor(row,book){
+  function headingsFor(row,book,extras){
     const before=row.id,code=row.code,contentEdition=row[sourceKey];
+    const chapter=book.chapters[row.chunk];
     const list=row.titles.map((text,i)=>({kind:'heading',code,before,text,contentEdition,id:'heading:'+before+':'+(i+1)}));
-    if(list.length){
-      const annotations=book.chapters[row.chunk]?.annotations;
-      if(annotations){
-        let i=0;
-        for(const [marker,unit,v,at] of annotations){
-          if(v!==row.lo||marker==='d'||marker==='f'||marker==='x')continue;
-          if(!list[i]||!Number.isInteger(at)||at<0)throw Error('Invalid heading: '+unit);
-          if(at)list[i].at=at;
-          i++;
-        }
-        if(i!==list.length)throw Error('Heading count mismatch: '+before);
-      }
+    if(row.lo===1&&chapter.superscription)list.push({kind:'superscription',code,before,
+      text:chapter.superscription,contentEdition,id:'superscription:'+before});
+    if(!chapter.annotations&&contentEdition!=='paper-b')return list;
+    // An ordinal in publication order is NOT the serial in a USJ sidecar
+    // ID (one per marker) or an old heading ID (all non-rubric titles).
+    let ordinal=0,previous=0;
+    const serials=new Map();
+    for(const [marker,id,v,at] of chapter.annotations||[]){
+      if(v!==row.lo||marker==='f'||marker==='x')continue;
+      const h=list[ordinal],key=marker==='s1'?'s':marker;
+      const n=(serials.get(key)||0)+1;
+      serials.set(key,n);
+      if(!h||typeof id!=='string'||!id||(marker==='d')!==(h.kind==='superscription')||
+         !Number.isSafeInteger(at)||at<previous||marker==='d'&&at!==0||
+         at>Array.from(row.lo===1?chapter.firstBody??row.text:row.text).length||
+         contentEdition==='paper-b'&&(id!==key+':'+before+':'+n||extras?.[id]!==h.text))
+        throw Error('Invalid publication: '+id);
+      Object.assign(h,{marker,legacyId:h.id,id,at,ordinal:++ordinal});
+      previous=at;
     }
-    if(row.lo===1){
-      const text=book.chapters.find(c=>Number(c.chapter)===row.ch)?.superscription;
-      if(text)list.push({kind:'superscription',code,before,text,contentEdition,id:'superscription:'+before});
-    }
+    if(ordinal!==list.length)throw Error('Heading count mismatch: '+before);
     return list;
   }
 
   // Optional per-volume manifest, in the edition's reading order. Explicit
   // empty links denote print-only material. Unknown links are errors, not
   // instructions to borrow the previous verse. Never load a bitmap/ink pack.
-  function linkFragments(data,entries,{contentEdition,edition}){
+  function linkFragments(data,entries,{contentEdition,edition,layoutHash},extras){
     const units=new Map(),byUnit=new Map(),byFragment=new Map();
+    function add(id,unit){
+      if(units.has(id))throw Error('Duplicate reading unit: '+id);
+      units.set(id,unit);
+    }
     for(const row of data.rows){
-      units.set(row.id,row);
+      add(row.id,row);
       if(row.titles.length||row.lo===1){
-        for(const h of headingsFor(row,data.book))units.set(h.id,h);
+        for(const h of headingsFor(row,data.book,extras)){
+          add(h.id,Object.freeze(h));
+          if(h.legacyId)add(h.legacyId,h);
+        }
       }
     }
     for(const f of entries){
       if(!f||typeof f.id!=='string'||!f.id||byFragment.has(f.id)||
          !Number.isSafeInteger(f.page)||f.page<1||!Array.isArray(f.units)||
          new Set(f.units).size!==f.units.length)throw Error('Invalid visual fragment');
-      const fragment=Object.freeze({...f,units:Object.freeze(f.units.slice()),
-        code:data.book.code,fragment:f.id,contentEdition,edition});
-      const members=fragment.units.map(id=>{
+      const members=f.units.map(id=>{
         const unit=units.get(id);
         if(!unit)throw Error('Unknown reading unit: '+id);
-        if(!byUnit.has(id))byUnit.set(id,[]);
-        byUnit.get(id).push(fragment);
-        // Keep the first destination for existing navigation consumers.
-        if(unit.page===null)unit.page=f.page;
         return unit;
       });
+      if(new Set(members).size!==members.length)throw Error('Duplicate unit alias');
+      const fragment=Object.freeze({...f,units:Object.freeze(members.map(u=>u.id)),
+        code:data.book.code,fragment:f.id,contentEdition,edition,layoutHash});
+      for(const unit of members){
+        if(!byUnit.has(unit.id))byUnit.set(unit.id,[]);
+        const links=byUnit.get(unit.id);
+        links.push(fragment);
+        if(unit.legacyId)byUnit.set(unit.legacyId,links);
+        // Keep the first destination for existing navigation consumers.
+        if(unit.page===null)unit.page=f.page;
+      }
       byFragment.set(f.id,{fragment,members});
     }
     return {byUnit,byFragment};
@@ -149,24 +166,24 @@
   function createContent(source){
     const books=new Map(source.books.map((book,index)=>[book.code,{...book,index}]));
     const joins=source.joined??(source.edition==='rules-3'?rules3Joins:null);
-    return view(books,joins,source.edition,null,source.superscriptionPolicy);
+    return view(books,joins,source.edition,null,source.superscriptionPolicy,source.extras);
   }
   function create(source,paper){
     const content=createContent(source);
     return paper?content.bind(paper):content;
   }
-  function view(books,joins,edition,paper,rubricPolicy){
+  function view(books,joins,edition,paper,rubricPolicy,extras){
     if((paper?.contentEdition!=null&&paper.contentEdition!==edition)||
        (paper?.fragments&&(!paper.edition||!paper.contentEdition)))throw Error('Layout / text edition mismatch');
     const cache=new Map(),links=new Map();
-    function bind(layout){return view(books,joins,edition,layout,rubricPolicy);}
+    function bind(layout){return view(books,joins,edition,layout,rubricPolicy,extras);}
     function index(code){
       if(cache.has(code))return cache.get(code);
       const book=books.get(code);if(!book)return null;
       const data=buildBook(book,joins?.[code],edition);
       const entries=paper?.fragments?.[code];
       if(entries!=null){
-        links.set(code,linkFragments(data,entries,paper));
+        links.set(code,linkFragments(data,entries,paper,extras));
       }else if(paper?.lookup){
         for(const r of data.rows)r.page=paper.lookup(code,r.ref)??null;
       }
@@ -195,7 +212,16 @@
     }
     function headings(loc){
       const row=resolve(loc)[0];
-      return row?headingsFor(row,books.get(row.code)):[];
+      return row?headingsFor(row,books.get(row.code),extras):[];
+    }
+    // Resolve only within the supplied edition/row. Do not infer a heading
+    // from its wording, search neighboring verses or treat it as scripture.
+    function publication(loc){
+      if(!loc||isForeign(loc))return null;
+      const id=typeof loc==='string'?loc:loc.id;
+      const match=/^[a-z][a-z0-9]*:([A-Z0-9]{3})\.(\d+:\d+)(?::\d+)?$/.exec(id);
+      if(!match||loc.code!=null&&loc.code!==match[1])return null;
+      return headings({code:match[1],ref:match[2]}).find(h=>h.id===id||h.legacyId===id)??null;
     }
     function isForeign(loc){
       return (loc[sourceKey]!=null&&loc[sourceKey]!==edition)||
@@ -207,7 +233,8 @@
       return links.get(unit.code)?.byUnit.get(unit.id)?.slice()||[];
     }
     function at(loc){
-      if(!paper?.fragments||loc?.edition!==paper.edition||loc.contentEdition!==edition)return;
+      if(!paper?.fragments||loc?.edition!==paper.edition||loc.contentEdition!==edition||
+         loc.layoutHash!==paper.layoutHash)return;
       index(loc.code);
       return links.get(loc.code)?.byFragment.get(loc.fragment);
     }
@@ -216,7 +243,10 @@
     function resolve(loc){
       if(!loc||isForeign(loc))return [];
       if(loc.fragment!=null)return unitsAt(loc).filter(unit=>!unit.kind);
-      if(loc.kind==='heading'||loc.kind==='superscription')return [];
+      if(loc.kind==='heading'||loc.kind==='superscription'||
+         /^(?:heading|superscription|s\d*|r|sp|ms\d*|d):/.test(loc.id))return [];
+      if(loc.page!=null&&(loc.edition!=null&&loc.edition!==paper?.edition||
+         loc.layoutHash!=null&&loc.layoutHash!==paper?.layoutHash))return [];
       const code=loc?.code||loc?.bookCode||paper?.books?.[paper?.pages?.[loc?.page]?.b]?.code;
       const ref=loc?.ref||((loc?.chapter&&loc?.verse)?loc.chapter+':'+loc.verse:paper?.pages?.[loc?.page]?.start);
       const pos=parse(ref),b=index(code);if(!pos||!b)return [];
@@ -248,6 +278,61 @@
       // even when a selected verse immediately follows it in the next chapter.
       const boundary=rows.findIndex((row,i)=>row.code!==first.code||row.ch!==first.ch||row.order!==first.order+i);
       return boundary<0?rows:rows.slice(0,boundary);
+    }
+    // cp counts Unicode scalars of the pure body; rubric/notes never consume cp.
+    // Search a predecessor, not just this verse: a single q line may span
+    // several milestones. The presence of a new verse is not itself a break.
+    const previousStarts=new WeakMap();
+    function startsFor(row){
+      const chapter=books.get(row.code).chapters[row.chunk];
+      if(chapter.blockStarts)return chapter.blockStarts;
+      if(previousStarts.has(chapter))return previousStarts.get(chapter);
+      // Historical projections did not preserve a line ID. Only explicit
+      // paragraph boundaries, never each run or verse, can begin a new line.
+      const starts=(chapter.paragraphs||[]).map(v=>[v,0]);
+      for(const {verse,offset,marker} of chapter.paragraphBreaks||[])starts.push([verse,offset,marker]);
+      if(!starts.some(([v,at])=>v===chapter.verses[0][0]&&!at))starts.push([chapter.verses[0][0],0,'m']);
+      for(const item of starts){
+        const [v,at]=item;
+        item[2]??=chapter.poetryRuns?.find(r=>r[0]===v&&r[1]===at)?.[3]||'p';
+        item[3]=chapter.stanzaBreaks?.some(s=>s.verse===v&&s.offset===at)?1:0;
+      }
+      starts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+      previousStarts.set(chapter,starts);
+      return starts;
+    }
+    function predecessor(starts,v,cp){
+      let lo=0,hi=starts.length;
+      while(lo<hi){
+        const m=(lo+hi)>>>1,[n,at]=starts[m];
+        if(n<v||n===v&&at<=cp)lo=m+1;
+        else hi=m;
+      }
+      if(!lo)throw Error('Missing chapter start: '+v);
+      return lo-1;
+    }
+    function resolveActiveBlock(loc,cp=0){
+      const row=resolve(loc)[0];
+      if(!row)return null;
+      if(!Number.isSafeInteger(cp)||cp<0||cp>=[...quote([row],{bodyOnly:true})].length)
+        throw Error('Invalid body offset: '+row.id);
+      const starts=startsFor(row);
+      return starts[predecessor(starts,row.lo,cp)].slice();
+    }
+    function blocks(loc){
+      const row=resolve(loc)[0];
+      if(!row)return [];
+      const starts=startsFor(row),parts=[];
+      for(let i=predecessor(starts,row.lo,0);i<starts.length;i++){
+        const [v,at,marker,gap]=starts[i];
+        if(v>row.lo)break;
+        const start=v===row.lo,offset=start?at:0;
+        if(!['p','m','q1','q2'].includes(marker)||![0,1].includes(gap)||
+          !Number.isSafeInteger(offset)||offset<0||offset<=(parts.at(-1)?.offset??-1))
+          throw Error('Invalid semantic boundary: '+row.id);
+        parts.push({offset,marker,start,stanza:start&&gap===1,line:row.code+'.'+row.ch+'#'+i});
+      }
+      return parts;
     }
     function quote(locs,{bodyOnly=false}={}){
       const out=[];
@@ -284,8 +369,8 @@
         return body+'\n( '+name+' '+names.join(',')+' 和合本 )';
       }).join('\n\n');
     }
-    return {index,resolve,from,groups,pinSelection,quote,label,bind,headings,fragments,unitsAt,fragmentAt,
-      visitSearchRows,searchPage};
+    return {index,resolve,from,groups,pinSelection,quote,label,bind,headings,publication,fragments,unitsAt,fragmentAt,
+      visitSearchRows,searchPage,blocks,resolveActiveBlock};
   }
   return {create,createContent,parse};
 });

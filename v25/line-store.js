@@ -1,6 +1,17 @@
 (function install(root, revision) {
  'use strict';
  const index=root.V25OriginalData;
+ const epoch=index.epoch,layoutHash=index.layoutHash;
+ function active(){
+   if(root.V25OriginalData!==index||epoch!==index.epoch||layoutHash!==index.layoutHash||
+      !/^[a-f0-9]{64}$/.test(layoutHash)||!index.current())
+     throw Error('印页代次或版式已失效');
+   const s=root.BIBLE_SOURCE;
+   if(!s||s.edition!==index.contentEdition||s.contentHash!==index.contentHash||
+      !/^[a-f0-9]{64}$/.test(index.projectionHash)||s.projectionHash!==index.projectionHash||
+      s.verseTextHash!==index.verseTextHash||s.canonHash!==index.canonHash)
+     throw Error('经文与印页投影不一致');
+ }
  const raw=new Map(),cache=new Map(),pending=new Map(),installed=new Set();
  const printed=n=>index.pages[n]?.b>=0, limit=8;
  let decoded=0,hits=0;
@@ -8,6 +19,7 @@
  const inks=['display','body','verse','chapter','superscription'];
  const labels=new Set(['header','folio','chapter','verse']);
  function installPack(k,data){
+   active();
    k=String(k);
    if(!Object.hasOwn(revision,k))throw Error('未知印页包 '+k);
    if(installed.has(k))return;
@@ -70,6 +82,7 @@
    return root.V25LineLayout.decode({...p,lines,chapters},read);
  }
  function get(n){
+   active();
    n=Number(n);
    if(!printed(n))return null;
    if(cache.has(n)){
@@ -87,15 +100,18 @@
    return p;
  }
  async function load(n){
+   active();
    n=Number(n);
    if(!printed(n)||raw.has(n))return get(n);
    const k=Math.floor(n/32);
    if(!pending.has(k))pending.set(k,fetch(packURL(k)).then(r=>{
+     active();
      if(!r.ok)throw Error('加载纸本失败');return r.json();
    }).then(data=>installPack(k,data)).finally(()=>pending.delete(k)));
    await pending.get(k);return get(n);
  }
  function finalize(){
+   active();
    if(installed.size!==Object.keys(index.packs).length||index.pages.some((p,n)=>p.b>=0&&!raw.has(n)))
      throw Error('原纸经文数据未加载完整');
    return index.meta;

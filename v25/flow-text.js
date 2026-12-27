@@ -90,11 +90,17 @@
           section.append(el('div','ft-rubric',rubric));
           text=chapter.firstBody??text.slice(rubric.length);
         }
-        if(row.paragraph||row.titles.length)paragraph=null;
+        if(row.titles.length&&(!entries||entries.some(e=>!e.at)))paragraph=null;
         let firstPart;
-        function appendBody(value){
+        function appendBody(value,block){
           if(!value)return;
-          if(!paragraph){paragraph=el('p','ft-paragraph');section.append(paragraph);}
+          if(block?.start)paragraph=null;
+          if(!paragraph){
+            paragraph=el('p','ft-paragraph');
+            paragraph.dataset.block=block?.marker||'m';
+            if(block?.stanza)paragraph.dataset.stanza='1';
+            section.append(paragraph);
+          }
           const verse=el('span','ft-verse');
           verse.dataset.flowVerse=verse.dataset.verseId=row.id;
           verse.dataset.ref=row.display;
@@ -110,15 +116,17 @@
           }
           verse.append(el('span','ft-text',value));paragraph.append(verse);rows.set(verse,row);
         }
-        if(!entries?.some(e=>e.at>0)){appendBody(text);continue;}
-        const glyphs=Array.from(text);
-        let start=0;
-        for(const e of entries)if(e.at){
-          if(!Number.isInteger(e.at)||e.at<start||e.at>glyphs.length)throw Error('Invalid heading offset: '+e.unit);
-          appendBody(glyphs.slice(start,e.at).join(''));start=e.at;
-          heading(section,row,e.text,e.marker,e.unit);paragraph=null;
+        const starts=new Map(scripture.blocks(row).map(b=>[b.offset,b]));
+        const glyphs=Array.from(text),cuts=new Set([0,glyphs.length,...starts.keys()]);
+        for(const e of entries||[])cuts.add(e.at);
+        const positions=[...cuts].sort((a,b)=>a-b);
+        for(const [i,at] of positions.entries()){
+          if(!Number.isInteger(at)||at<0||at>glyphs.length)throw Error('Invalid semantic offset: '+row.id);
+          if(at)for(const e of entries||[])if(e.at===at){
+            heading(section,row,e.text,e.marker,e.unit);paragraph=null;
+          }
+          if(at<glyphs.length)appendBody(glyphs.slice(at,positions[i+1]).join(''),starts.get(at));
         }
-        appendBody(glyphs.slice(start).join(''));
       }
       const chunk={section,first,list};
       if(prepend){blocks.unshift(chunk);content.prepend(section);}

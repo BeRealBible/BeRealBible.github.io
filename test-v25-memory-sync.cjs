@@ -76,7 +76,9 @@ test('only a visible card deck requests fast sync, not a shared highlight view',
 function holdNext(d) {
   // Server has applied the request; only the response is delayed.
   const ready=Promise.withResolvers(), gate=Promise.withResolvers();
-  d.reply=result=>{
+  const writing=d.api.hasPending();
+  d.reply=(result,{changes})=>{
+    if(writing&&!Object.keys(changes).length)return result();
     d.reply=null;
     const snapshot=result();
     ready.resolve();
@@ -139,9 +141,9 @@ test('edits made during a request are not acknowledged by its stale response',as
   assert.equal(s.read(A)[pin(x)],'1');
   d.api.save([z,x]); // cancel the very pin in flight, add a new card, delete another
   const parallel=d.api.sync();
-  assert.equal(s.calls.length,2,'concurrent callers share a flight');
+  assert.equal(s.calls.length,4,'concurrent callers share a preflight and one mutation');
   flight.release();assert.deepEqual(await Promise.all([flight.done,parallel]),[true,true]);
-  assert.equal(s.calls.length,3);
+  assert.equal(s.calls.length,6);
   assert.equal(s.read(A)[pin(x)],'0');assert.equal(s.read(A)[key(y)],'0');
   const observer=device(s);await synced(observer);listed(observer,x,z);
   assert.deepEqual(observer.api.records(),d.api.records());
@@ -166,7 +168,8 @@ test('old replies after switching accounts cannot populate the other library or 
   const before=s.read(B), changes=d.changed;
   flight.release();assert.equal(await flight.done,false);
   assert.equal(d.changed,changes);listed(d,y);assert.deepEqual(s.read(B),before);
-  d.login(A);listed(d,x,z);await synced(d);assert.ok(s.calls.at(-1).changes[key(z)]);
+  d.login(A);listed(d,x,z);await synced(d);assert.deepEqual(s.calls.at(-1).changes,{});
+  assert.equal(s.calls.filter(c=>c.changes[key(z)]).length,1,'lost ack is probed only');
   assert.equal(s.read(A)[key(y)],undefined);assert.equal(s.read(B)[key(x)],undefined);
 });
 test('A to B to A before a reply invalidates that response even though the account id matches again',async()=>{
@@ -178,8 +181,6 @@ test('A to B to A before a reply invalidates that response even though the accou
   await synced(d);listed(d,x,z);
 });
 test('failed, truncated, malformed and inconsistent acknowledgments preserve the local deck and retry queue',async()=>{
-  const s=cloud(), d=device(s,A,[x,y]);await synced(d);
-  d.api.save([z,y]);const saved=d.api.records();
   for(const reply of [
     ()=>{throw Error('transport unavailable');},
     ()=>null,()=>[],()=>({}),
@@ -189,13 +190,18 @@ test('failed, truncated, malformed and inconsistent acknowledgments preserve the
     result=>({...result(),'paper-bible-position-v1:physical-821d':'1'}),
     result=>{const partial=result();delete partial[key(y)];return partial;}
   ]){
-    d.reply=reply;await assert.rejects(d.api.sync());
+    const s=cloud(), d=device(s,A,[x,y]);await synced(d);
+    d.api.save([z,y]);const saved=d.api.records();
+    d.reply=(send,{changes})=>Object.keys(changes).length?reply(send):send();
+    await assert.rejects(d.api.sync());
     assert.deepEqual(d.api.records(),saved);
-    assert.equal(s.calls.at(-1).changes[key(x)],'0');
+    assert.equal(s.calls.at(-1).changes[key(x)],'0');assert.equal(d.api.hasPending(),true);
+    const retry=device(s,A,undefined,d.disk);
+    if(s.read(A)[key(z)]){await synced(retry);listed(retry,y,z);}
+    else{await assert.rejects(retry.api.sync(),/冲突/);assert.equal(retry.api.conflicts().length,1);}
+    assert.deepEqual(s.calls.at(-1).changes,{},'recovery checks state, never rewrites');
+    assert.equal(s.calls.filter(c=>c.changes[key(x)]==='0').length,1);
   }
-  const retry=device(s,A,undefined,d.disk);await synced(retry);
-  assert.equal(s.calls.at(-1).changes[key(x)],'0');listed(retry,y,z);
-  await synced(retry);assert.deepEqual(s.calls.at(-1).changes,{});
 });
 test('broken local data or quota failure must not erase a known-good library',async()=>{
   const s=cloud(), d=device(s,A,[x]);await synced(d);
@@ -203,7 +209,7 @@ test('broken local data or quota failure must not erase a known-good library',as
   assert.throws(()=>d.api.save([]),/Quota/);listed(d,x);
   const bad=device(s,A,[y]);bad.disk.setItem(legacy(A),'[');
   await assert.rejects(bad.api.sync());assert.equal(bad.disk.getItem(legacy(A)),'[');
-  assert.equal(s.calls.length,1);assert.ok(s.read(A)[key(x)]);
+  assert.equal(s.calls.length,2);assert.ok(s.read(A)[key(x)]);
 });
 test('connecting, editing, returning online and resuming a visible page queue automatic sync',async()=>{
   const s=cloud(),d=device(s);
@@ -220,14 +226,16 @@ test('connecting, editing, returning online and resuming a visible page queue au
   assert.ok(scheduled());
   d.login(null);assert.equal(d.timers.size,0);
 });
-test('cloud committed before network loss: reload retries the exact mutations, no duplicate card',async()=>{
+test('cloud committed before network loss: reload probes the exact mutations, no second write',async()=>{
   const s=cloud(), d=device(s,A,[x]);await synced(d);
   d.api.save([marked(z)]);
-  d.reply=send=>{send();throw Error('Response lost');};
+  d.reply=(send,{changes})=>{const r=send();if(Object.keys(changes).length)throw Error('Response lost');return r;};
   await assert.rejects(d.api.sync(),/Response lost/);
   const sent=s.calls.at(-1).changes;
   const next=device(s,A,undefined,d.disk);await synced(next);
-  assert.deepEqual(s.calls.at(-1).changes,sent);
+  assert.equal(sent[key(x)],'0');assert.ok(sent[key(z)]);
+  assert.deepEqual(s.calls.at(-1).changes,{});
+  assert.equal(s.calls.filter(c=>c.changes[key(z)]).length,1);
   assert.deepEqual(next.api.records(),[marked(z)]);
   const observer=device(s);await synced(observer);
   assert.deepEqual(observer.api.records(),[marked(z)]);

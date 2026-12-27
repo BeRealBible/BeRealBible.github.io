@@ -77,7 +77,6 @@
       if(!flows.has(id)){
         const index=scripture.index(card.code),chunk=index?.chunks.find(c=>c.chapter===card.ch);
         if(!chunk)throw Error('未找到经文上下文');
-        const meta=index.book.chapters.find(c=>+c.chapter===card.ch);
         const lines=[],step=size*1.58;
         let y=0,line=null,position=0;
         const advance=(text,em)=>/^[0-9-]+$/.test(text)?text.length*.57*em:em*1.015;
@@ -118,12 +117,9 @@
         }
         for(const row of chunk.rows){
           const chars=Array.from(scripture.quote([row],{bodyOnly:true})),titles=scripture.headings(row);
-          const paragraphs=new Map(),stanzas=new Set();
-          for(const p of meta.paragraphBreaks||[])if(p.verse===row.lo)paragraphs.set(p.offset,p.marker);
-          for(const p of meta.stanzaBreaks||[])if(p.verse===row.lo)stanzas.add(p.offset);
-          const poetry=(meta.poetryRuns||[]).filter(p=>p[0]===row.lo);
-          const cuts=new Set([0,chars.length,...paragraphs.keys(),...stanzas]);
-          for(const [,at,n] of poetry){cuts.add(at);cuts.add(at+n);}
+          const blocks=new Map(scripture.blocks(row).map(b=>[b.offset,b]));
+          const cuts=new Set([0,chars.length,...blocks.keys()]);
+          let marker='m';
           for(const h of titles)cuts.add(h.at||0);
           const offsets=[...cuts].sort((a,b)=>a-b);
           for(const [i,at] of offsets.entries()){
@@ -134,13 +130,14 @@
               append(h.text,null,'',0,0);line=null;y+=size*.18;
             }
             if(at===chars.length)break;
-            const run=poetry.find(([,start,n])=>at>=start&&at<start+n);
-            const level=Number(/^q(\d+)$/.exec(run?.[3])?.[1]||0);
-            const indent=Math.min(width*.25,size*(run?Math.max(0,level-1)*.9:1.2));
-            if(stanzas.has(at))y+=size*.45;
-            if(stanzas.has(at)||paragraphs.has(at)||!at&&row.paragraph||run&&run[1]===at)line=null;
+            const block=blocks.get(at);
+            if(block)marker=block.marker;
+            if(block?.stanza)y+=size*.45;
+            if(block?.start)line=null;
+            const poetry=marker==='q1'||marker==='q2';
+            const indent=Math.min(width*.25,size*(marker==='q2'?.9:marker==='p'&&block?.start?1.2:0));
             append(chars.slice(at,offsets[i+1]).join(''),row,at?'':row.lo===row.hi?String(row.lo):row.lo+'–'+row.hi,
-              indent,run?Math.min(width*.28,indent+size*1.25):0);
+              indent,poetry?Math.min(width*.28,indent+size*1.25):0);
           }
         }
         flows.set(id,{lines,height:y,step});
@@ -2009,5 +2006,5 @@
     return {restore:handoff?.restore,accepts:locs=>!!selection(scripture,locs),add,more:moreMenu,offerReturn,
       moved(loc){if(anchor&&position(loc)!==anchor)forget();}};
   }
-  window.V25MemoryWeb={mount,menu};
+  window.V25MemoryWeb={mount,menu,strip};
 })();
