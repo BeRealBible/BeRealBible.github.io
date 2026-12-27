@@ -140,7 +140,14 @@ const reference=createReferenceCore();
   const {ordinal}=reference;
 
   const fold=c=>c.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
-  function key(text){return Array.from(text,fold).join('');}
+  // In this alphabet normalization and lowercasing cannot cross a character
+  // boundary. Fold ordinary verses once, retaining the per-code-point contract
+  // for other text (combining marks, Greek final sigma, Hangul jamo, etc.).
+  const complex=/[^\x00-\x7f\u2010-\u202f\u3000-\u301f\u3400-\u9fff\uff01-\uff5e]/;
+  function key(text){
+    if(typeof text==='string'&&!complex.test(text))return fold(text);
+    return Array.from(text,fold).join('');
+  }
   function terms(raw){return raw.trim().split(/\s+/u).map(key).filter(Boolean);}
   function ordered(hay,words){
     let from=0;for(const w of words){const n=hay.indexOf(w,from);if(n<0)return false;from=n+w.length;}return words.length>0;
