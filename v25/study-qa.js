@@ -1110,7 +1110,7 @@
       // potentially cold print pack unless this side can carry visible ink.
       const chapter=book.chapters.some(({page,chapter:ch})=>page===n&&
         (availability.chapterCount(code,ch)||lines&&availability.has(code,ch)||noteCount(ch)));
-      if(!chapter&&(!lines||!paper.refs(n).some(ref=>{
+      if(!chapter&&(!lines||!(paper.refs?.(n)??paper.tags(n).map(t=>t.ref)).some(ref=>{
         const v=parse(ref);
         return v&&(availability.hasStart(code,v.ch,v.lo,v.hi)||hasNote(v));
       })))return null;
