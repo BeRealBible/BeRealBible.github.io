@@ -215,7 +215,7 @@
   // Airborne leaves are already scaled down to an impression. Project their
   // real print slots through the bundled motion glyph atlas. Avoid measuring
   // and typesetting thousands of tiny characters a second time. The four
-  // endpoint pages still use the full painter, including saved marks.
+  // endpoint pages use the full painter when magnified or annotated.
   function impression(win,canvas,i,ratio,p){
     const atlas=win.V25MotionAtlas,layout=p?.print||p?.line11;
     if(!atlas?.paint||!layout||p[0]!==i||win.V25PrintFonts?.family)return false;
@@ -236,7 +236,7 @@
     function localGlyph(z){
       const [left,top,w,h]=z.box;
       c.save();c.fillStyle=theme?'#'+theme.ink.map(v=>v.toString(16).padStart(2,'0')).join(''):'#29251f';
-      c.font=(z.weight===600?'600 ':'')+Math.max(1,h*s)+'px "PaperSerif","PaperRares",serif';
+      c.font=(z.weight===600?'600 ':'')+Math.max(1,h*s)+'px "PaperGlyph2CE0A","PaperGlyph233B4","PaperGlyph2E64B","PaperSerif","PaperRares",serif';
       c.textBaseline='middle';c.fillText(z.text,x+s*left,y+s*(top+h/2),s*w);c.restore();
     }
     return atlas.paint(c,v,i,s,x,y,localGlyph,theme);
@@ -492,7 +492,20 @@
       }
       const faces=dir>0?[from,to+1,from+1,to]:[to,from+1,from,to+1];
       const stockTurn=350+460*Math.sqrt(block.movingSheets/block.totalSheets);
-      const pull=!board&&needsRoom?170:0,land=pull+stockTurn,
+      let zoomOut=null;
+      // Pull the actual print out to book scale on the compositor while the
+      // moving stock is prepared. It stays selectable vector ink at rest.
+      const book=doc.getElementById('book'),wideStart=shot(from);
+      if(!board&&needsRoom&&book?.animate&&book.style.zoom&&book.style.transform==='none'){
+        const dx=(wideStart.x-a.x)/a.scale,dy=(wideStart.y-a.y)/a.scale;
+        try{
+          zoomOut=book.animate([{transform:'none'},
+            {transform:'translate('+dx+'px,'+dy+'px) scale('+wideStart.scale/a.scale+')'}],
+            {duration:360,easing:'cubic-bezier(.445,.05,.55,.95)',fill:'both'});
+          zoomOut.id='v25-directory-pull';
+        }catch{zoomOut?.cancel();zoomOut=null;}
+      }
+      const pull=!zoomOut&&!board&&needsRoom?170:0,land=pull+stockTurn,
         dpr=board?Math.min(win.devicePixelRatio||1,2,Math.max(1,Math.sqrt(5000000/(w*h)))):Math.min(win.devicePixelRatio||1,2,Math.sqrt(900000/(w*h)));
       view.width=Math.max(1,Math.floor(w*dpr));view.height=Math.max(1,Math.floor(h*dpr));
       view.className='v25-packet-view';view.setAttribute('aria-hidden','true');
@@ -500,6 +513,7 @@
       const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
       function release(){
         if(ended)return;ended=true;if(stop===cancel){stop=null;landImmediately=null;}
+        zoomOut?.cancel();cutPages=null;
         win.cancelAnimationFrame(frame);if(board)stage.classList.remove('v25-fixed-turn');shell.remove();for(const m of Object.values(models))m.destroy();view.remove();view.width=view.height=0;
         for(const image of textures.values())B.releaseTexture(image);textures.clear();
         motion.removeEventListener?.('change',skip);view.removeEventListener('contextlost',skip);
@@ -517,11 +531,16 @@
       const pending=[...new Set(B.riffle(block,0).layers.flatMap(l=>[l.frontPage,l.backPage]))].filter(i=>!faces.includes(i));
       function prepare(i,detail){
         if(textures.has(i))return;
-        const d=detail?Math.min(board?3:1.4,Math.max(1,a.scale*dpr)):.48;
+        const zoom=zoomOut?wideStart.scale:a.scale;
+        const d=detail?Math.min(board?3:1.4,Math.max(1,zoom*dpr)):.48;
+        // At a wide shot the projected glyph fits the native 16px atlas.
+        // A closeup or a current page with overlays retains the exact painter.
+        const small=zoom*dpr<=1.30&&!book.querySelector('.paper svg[data-pdf="'+i+'"] :is(.paper-ink-mark,.vf-word-layer,[data-qap-paper-cues],[data-chapter-total],[data-reader-note-layer],[data-reader-strokes],circle:not(defs circle))');
         textures.set(i,B.texture(doc,d,(c,d)=>{
-          if(detail)paint(c,i,d,true);
-          else if(!impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))paintLeaf(c,i,d);
+          if((!detail||small)&&impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))return;
+          if(detail)paint(c,i,d,true);else paintLeaf(c,i,d);
         }));
+        cutPages?.delete(i);
       }
       function draw(cam,p){
         const state=B.riffle(block,p);
@@ -553,9 +572,10 @@
             prepare(faces[next++],true);
           }else if(pending.length){
             // No page creation or text rasterization on a running frame.
-            const until=win.performance.now()+7;
+            const until=win.performance.now()+10;
             do prepare(pending.shift(),false);while(pending.length&&win.performance.now()<until);
-          }else{
+          }else if(!zoomOut||zoomOut.playState!=='running'&& !zoomOut.pending){
+            cutPages=null;
             if(previous!==null)t+=Math.min(48,Math.max(0,now-previous));previous=now;
             if(!view.isConnected){if(board)stage.classList.add('v25-fixed-turn');stage.appendChild(shell);}
             if(t>=land&&!committed){
