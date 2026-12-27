@@ -71,7 +71,8 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
                 hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
             })};
         });
-        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['目录','比例']),'历史','设置','更多','全屏']);
+        const split=await $('#rd-use').count()>0;
+        assert.deepEqual(rail.tools.map(t=>t.label),[...(joined?['目录']:['目录','比例']),'历史',split?'全局':'设置','更多','全屏']);
         assert.ok(rail.tools.every(t=>t.width>=32&&t.height>=40&&t.contained&&t.hit),JSON.stringify(rail));
         assert.ok(rail.scrolls&&rail.historyWidth>=72,'still room to see and scroll the recent-reading chips');
         assert.deepEqual(await camera(),pose,'the larger controls are still an overlay');
@@ -81,7 +82,7 @@ const url=new URL(entry||origin);url.searchParams.set('ref','GEN.1:1');
         assert.ok(await shelf.locator(joined?'[aria-label="浏览历史"]':'.pcz-button').evaluate(el=>document.activeElement===el),
           'no hidden duplicate enters the tab order');
 
-        await activate(shelf.getByRole('button',{name:'设置',exact:true}));
+        await activate(shelf.getByRole('button',{name:split?'全局设置':'设置',exact:true}));
         await settings.waitFor();
         await activate(settings.getByRole('button',{name:'重看阅读指引',exact:true}));
         await guide.waitFor();assert.equal(await $('html').getAttribute('data-guide-step'),'turn');
