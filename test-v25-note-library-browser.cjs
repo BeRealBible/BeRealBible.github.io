@@ -252,9 +252,21 @@ const data=examples.map(([text,...refs],i)=>{
   }
   await shot('list');
   assert.ok(await $('.nl-index header .nl-settings').isVisible(),'笔记设置在右上角');
+  // Keep a partially visible row anchored after the full text (including
+  // children inheriting its font) has painted in reduced-motion mode.
+  const anchorY=async position=>$('.nl-list').evaluate(async(list,position)=>{
+    const row=list.children[1],offset=()=>row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(position)list.scrollTop+=offset()+2;
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+    return offset();
+  },position);
+  const initial=await anchorY(true);
+  assert.ok(Math.abs(initial+2)<=1);
   await tap(settings);await $(prefs).waitFor();await tap(larger);await shot('display');
   assert.equal(await sizeOf('.nl-text'),20);
   assert.equal(await sizeOf(prefs+' p'),20);
+  assert.ok(Math.abs(await anchorY(false)-initial)<=1,'adjusting the font must keep the reading position');
+  await $('.nl-list').evaluate(list=>list.scrollTop=0);
   await back();assert.ok(await $(prefs).isHidden());assert.ok(await $('.nl-list').isVisible());
   await $('.nl-row').first().tap();assert.equal(await sizeOf(detailText),20);
   assert.ok(await $('.nl-page .study-notes__view-actions .nl-settings').isVisible());

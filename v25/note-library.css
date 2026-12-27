@@ -180,6 +180,10 @@ html[data-reader-scene=memory] .nl-frame{--nl-inset:32px}
 /* The frame tracks the keyboard; the textarea keeps its resting height.
    Even a one-frame reduced-motion transition invalidates caret bounds. */
 #note-library,.nl-frame,.nl-page .study-notes__field{transition-property:none}
+/* adjust() measures the row in the same frame as the type change. Exclude
+   inherited text too: the global reduced-motion duration still takes a frame. */
+.nl-text,.nl-text *,.nl-page .study-notes__view-text,.nl-page .study-notes__view-text *,
+#nl-preferences p{transition-property:none}
 .nl-page .study-notes__field{font:18px/var(--note-leading) var(--nl-serif);
   height:clamp(125px,calc(var(--nl-editor-height,100dvh) - var(--nl-safe-top) - var(--nl-safe-bottom) - 320px),570px)}
 .nl-page .study-notes__ref-input{font-size:16px}
