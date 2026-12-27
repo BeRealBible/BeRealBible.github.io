@@ -1184,7 +1184,8 @@
   $('location-button').onclick=openPicker;
   window.addEventListener('paper-directory-request',openPicker);
   window.addEventListener('paper-interrupt',()=>{interrupt();});
-  const relative=e=>{const r=stage.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,t:e.timeStamp??performance.now()};};
+  let panLayer=null;
+  const relative=e=>{const r=panLayer?.rect||stage.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top,t:e.timeStamp??performance.now()};};
   const centroid=()=>{const a=[...pointers.values()];return {x:a.reduce((s,p)=>s+p.x,0)/a.length,y:a.reduce((s,p)=>s+p.y,0)/a.length,t:Math.max(...a.map(p=>p.t))};};
   const distance=()=>{const a=[...pointers.values()];return a.length<2?0:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);};
   const onPaper=(bx,by)=>bx>=0&&bx<=960&&by>=0&&by<=704;
@@ -1200,17 +1201,35 @@
     const margin=24;
     return by<=margin?1:by>=704-margin?-1:0;
   }
+  // Move the already typeset SVG at its real zoom. The stage stays fixed;
+  // its coordinates and the floating windows still follow each camera frame.
+  function paintPan(){
+    if(!panLayer){transform(true);return;}
+    book.style.transform='translate('+(x-panLayer.x)/scale+'px,'+(y-panLayer.y)/scale+'px)';
+    stage.dataset.x=x.toFixed(2);stage.dataset.y=y.toFixed(2);
+    syncCase();finder?.layout();window.dispatchEvent(new Event('v25-camera-changed'));
+  }
   function flushPanPaint(){
     if(!panPaintFrame)return;
-    cancelAnimationFrame(panPaintFrame);panPaintFrame=0;transform(true);
+    cancelAnimationFrame(panPaintFrame);panPaintFrame=0;paintPan();
   }
-  function panTo(px,py,batch=false){
+  function finishPanLayer(){
+    if(!panLayer)return;
+    book.style.willChange=panLayer.will;panLayer=null;
+    transform(true);
+  }
+  function panTo(px,py,batch=false,rect=null){
     const oldX=x,oldY=y;x=px;y=py;constrain();
     if(Math.abs(x-oldX)<.00001&&Math.abs(y-oldY)<.00001)return false;
     searchAnchor=null;hideStartShortcut();hideColumnShortcut();focus='custom';
-    if(batch){
-      if(!panPaintFrame)panPaintFrame=requestAnimationFrame(()=>{panPaintFrame=0;transform(true);});
-    }else if(panPaintFrame)flushPanPaint();else transform(true);
+    if(rect&&!panLayer){
+      panLayer={x:oldX,y:oldY,rect,will:book.style.willChange};
+      book.style.willChange='transform';
+      // Commit the first accepted displacement in this input task.
+      paintPan();
+    }else if(batch){
+      if(!panPaintFrame)panPaintFrame=requestAnimationFrame(()=>{panPaintFrame=0;paintPan();});
+    }else if(panPaintFrame)flushPanPaint();else paintPan();
     return true;
   }
   function samplePan(g,c,e){
@@ -1225,7 +1244,7 @@
     add(c);
   }
   function stopCoast(){
-    flushPanPaint();if(!coastFrame)return;
+    flushPanPaint();finishPanLayer();if(!coastFrame)return;
     cancelAnimationFrame(coastFrame);coastFrame=0;delete stage.dataset.panCoasting;save();
   }
   function coast(g,end,done){
@@ -1330,6 +1349,7 @@
     const links=gesture?.links||new Set();if(linkTarget)links.add(linkTarget);
     pointers.set(e.pointerId,relative(e));try{(indexTarget||linkTarget||stage).setPointerCapture(e.pointerId);}catch{}
     if(pointers.size>1){
+      if(panLayer)stopCoast(); // hand the settled camera to the pinch
       resetShelfTap();const c=centroid(),initialScale=gesture?.initialScale??scale;
       hideStartShortcut();
       if(fold){queuedTurns=[];finishFold(false);}
@@ -1340,19 +1360,31 @@
       const point=relative(e),fromPaper=gesture?.fromPaper||!indexTarget&&onPaper((point.x-x)/scale,(point.y-y)/scale);
       gesture={pinched:true,cuts,links,start:c,baseX:x,baseY:y,baseScale:scale,baseDistance:distance(),initialScale,fromPaper};return;
     }
-    const start=relative(e),chapterBadge=target?.closest?.('[data-chapter-total]');
-    const token=fold||indexTarget||linkTarget||chapterBadge||adaptHit||columnHit?null:selection?.hit(e.clientX,e.clientY,target);
+    const start=pointers.get(e.pointerId),chapterBadge=target?.closest?.('[data-chapter-total]');
     const bx=(start.x-x)/scale,by=(start.y-y)/scale;
+    const edge=columnHit||linkTarget?0:inwardDirection(bx,by),rim=columnHit||linkTarget?0:horizontalPaperEdge(bx,by);
+    const selectable=!(fold||indexTarget||linkTarget||chapterBadge||adaptHit||columnHit);
+    const direct=calmWeb&&flatTouch&&layoutInk&&phoneWeb()&&!table&&e.pointerType==='touch'&&scale>fitScale;
+    const panRect=direct?{left:e.clientX-start.x,top:e.clientY-start.y}:null;
+    // Only a tap or hold needs the full selection map for a body contact.
+    // Edge arbitration still needs to know immediately whether it hit ink.
+    const pendingHit=selectable&&direct&&onPaper(bx,by)&&!edge&&!rim?{x:e.clientX,y:e.clientY,target}:null;
+    const token=selectable&&!pendingHit?selection?.hit(e.clientX,e.clientY,target):null;
     const g=gesture={start,end:start,indexTarget,linkTarget,cuts,links,token,chapterBadge,adaptHit,columnHit,changing,wasTurning:!!fold,baseX:x,baseY:y,baseScale:scale,kind:'pending',pinched:false,
-      edge:columnHit||linkTarget?0:inwardDirection(bx,by),rim:columnHit||linkTarget?0:horizontalPaperEdge(bx,by),leaf:bx<480?-1:1,
+      edge,rim,leaf:bx<480?-1:1,pendingHit,panRect,
       fromPaper:onPaper(bx,by),
       touchFit:smoothTurn&&flatTouch&&e.pointerType==='touch'&&focus==='fit'&&onPaper(bx,by),
       contact:{radius:clamp(Math.abs(bx-480),12,480),grabY:clamp(by,0,704)},
       direction:0,trend:1,extreme:0,samples:flatTouch&&e.pointerType==='touch'&&(indexTarget?calmWeb:onPaper(bx,by))?[start]:null};
-    if(token&&!selection.isActive())holdTimer=setTimeout(()=>{
+    if((token||pendingHit)&&!selection?.isActive())holdTimer=setTimeout(()=>{
       holdTimer=null;if(gesture!==g||pointers.size!==1||g.kind!=='pending'||g.pinched||g.cancelled)return;
-      g.kind='held';selection.hold(token);stage.dataset.lastGesture='text-hold';
+      resolveDownInk(g);if(!g.token)return;
+      g.kind='held';selection.hold(g.token);stage.dataset.lastGesture='text-hold';
     },TEXT_HOLD_MS);
+  }
+  function resolveDownInk(g){
+    const hit=g.pendingHit;if(!hit)return;
+    g.pendingHit=null;g.token=selection?.hit(hit.x,hit.y,hit.target);
   }
   function rememberStroke(g,out){
     // Remember the latest deliberate stroke, not release-time velocity.
@@ -1441,7 +1473,7 @@
     }
     if(g.kind==='swipe')trackCurl(g,c,e);
     else if(g.kind==='pan'&&!fold){
-      samplePan(g,c,e);if(panTo(g.baseX+dx,g.baseY+dy,flatTouch&&e.pointerType==='touch'))g.panned=true;
+      samplePan(g,c,e);if(panTo(g.baseX+dx,g.baseY+dy,flatTouch&&e.pointerType==='touch',g.panRect))g.panned=true;
     }
   }
   function pointerUp(e,cancelled=false){
@@ -1462,7 +1494,7 @@
     gesture=null;stage.classList.remove('dragging','curl-dragging');try{stage.releasePointerCapture(e.pointerId);}catch{}
     if(!g)return;
     if(g.cancelled||g.pinched||g.wasTurning){
-      resetShelfTap();
+      finishPanLayer();resetShelfTap();
       if(g.cancelled&&g.kind==='swipe'&&fold&&!fold.settling)settleFold(false);
       stage.dataset.lastGesture=g.cancelled?'cancelled':g.pinched?'pinch':'turning';
       if(g.pinched){
@@ -1476,6 +1508,7 @@
     // or select the verse underneath it.
     if(g.kind==='pending'&&phoneWeb()&&!$('verse-finder').hidden){resetShelfTap();return;}
     if(g.changing&&g.kind==='pending')return;
+    if(g.kind==='pending')resolveDownInk(g);
     if(doubleShelfTap(e,g,end))return;
     if(g.kind==='pending'&&g.linkTarget){
       // With native viewport zoom, a touch after a pan can deliver both
@@ -1536,6 +1569,7 @@
       const dx=end.x-g.start.x,dy=end.y-g.start.y;
       const continuation=columnSwipe(g,dx,dy,e.pointerType,true);
       const done=()=>{
+        finishPanLayer();
         if(g.panned){save();table?.auto();}
         if((g.fromPaper||g.panned)&&Math.abs(dy)>=MOVE_SLOP&&Math.abs(dy)>=1.35*Math.abs(dx))revealAtVerticalEnd(dy);
         if(continuation&&columnSwipe(g,dx,dy,e.pointerType,true)?.from===continuation.from){
