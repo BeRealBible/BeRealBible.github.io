@@ -286,7 +286,7 @@
         win.addEventListener('pointerdown',input,true);win.addEventListener('keydown',input,true);
       }catch{done();} // Old WebViews still land on their real, committed verse.
     }
-    function start({block,onFinish,onCancel}){
+    function start({block,onFinish,onCancel,cutPages}){
       stop?.();const {from,to,direction:dir}=block;
       if(!dir){onFinish();return;}
       const a=pose(),doc=stage.ownerDocument,view=doc.createElement('canvas'),textures=new Map();
@@ -520,7 +520,7 @@
         const d=detail?Math.min(board?3:1.4,Math.max(1,a.scale*dpr)):.48;
         textures.set(i,B.texture(doc,d,(c,d)=>{
           if(detail)paint(c,i,d,true);
-          else if(!impression(win,c,i,d,win.V25OriginalData?.get(i)))paintLeaf(c,i,d);
+          else if(!impression(win,c,i,d,cutPages?.get(i)||win.V25OriginalData?.get(i)))paintLeaf(c,i,d);
         }));
       }
       function draw(cam,p){

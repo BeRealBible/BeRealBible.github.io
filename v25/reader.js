@@ -81,8 +81,11 @@
     pagesFor:n=>[n,n+1],
     ready:ids=>ids.every(n=>available.has(n)),
     async ensure(ids){
-      await Promise.all(ids.map(n=>packaged.load(n)));
+      const pages=await Promise.all(ids.map(n=>packaged.load(n)));
       for(const n of ids)available.add(n);
+      // A directory shot may span more than the permanent eight-page LRU.
+      // Reuse only this delivery's decoded slots, never grow the store.
+      return new Map(ids.map((n,i)=>[n,pages[i]]));
     }
   });
   let inkWait=null;
@@ -100,13 +103,13 @@
     const ticket=inkWait={from:spread};
     const current=()=>ticket===inkWait&&ticket.from===spread&&!document.hidden;
     ticket.timer=setTimeout(()=>{if(current())feedback('正在载入所选书页…',1100);},300);
-    function settle(action){
+    function settle(action,loaded){
       if(ticket!==inkWait)return;
       const apply=current();
       cancelInk(apply&&action===continueAction);
-      if(apply)action();
+      if(apply)action(loaded);
     }
-    supply.ensure(ids).then(()=>settle(continueAction),()=>settle(()=>feedback('书页未能载入，请再试一次')));
+    supply.ensure(ids).then(loaded=>settle(continueAction,loaded),()=>settle(()=>feedback('书页未能载入，请再试一次')));
     return true;
   }
   window.addEventListener('pagehide',cancelInk);
@@ -1205,7 +1208,7 @@
     if(turning){if(physical||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';}
     if(fold)finishFold(false);
   }
-  function jump(page,pose,entryId,requested,destinationKey=null,indexJump=false){
+  function jump(page,pose,entryId,requested,destinationKey=null,indexJump=false,cutPages=null){
     // Programmatic and assistive input need not dispatch a pointer event.
     // Never let a second clock take ownership of the same reading surface.
     if(opening?.active)opening.finish();
@@ -1229,7 +1232,8 @@
         const block=Material.transfer(spread,target,D.pages.length,FIRST_SPREAD);
         for(const l of window.V25PaperBlock.riffle(block,0).layers)ids.push(l.frontPage,l.backPage);
       }
-      if(waitInk(ids,()=>jump(page,pose,entryId,requested,destinationKey,indexJump)))return;
+      if(waitInk([...new Set(ids)],loaded=>jump(page,pose,entryId,requested,destinationKey,indexJump,
+        available&&indexJump?loaded:null)))return;
     }
     jumpState=transaction;
     const complete=()=>{
@@ -1263,7 +1267,7 @@
     // Switch the main-book position once, when the bound paper lands.
     // The floating reader, search, history and cold opening keep their own paths.
     stage.dataset.jumpState='running';stage.dataset.jumpTarget=String(target);updateIndex();
-    (indexJump?boundJump:pageJump).start({block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
+    (indexJump?boundJump:pageJump).start({cutPages,block:Material.transfer(spread,target,D.pages.length,FIRST_SPREAD),onFinish:complete,
       onCancel:()=>{
       if(jumpState!==transaction)return;
       jumpState=null;if(indexJump||pageJump.fixedTouch)updateIndex();else render();stage.dataset.jumpState='cancelled';
