@@ -51,9 +51,12 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   const tools=page.locator('.paper-selection-tools:visible');
   await paper.waitFor();
   result.android=await page.evaluate(()=>window.PAPER_ANDROID===true);
-  const bodyTone=ref=>paper.locator('text[data-role=body][data-ref="'+ref+'"]').first().evaluate(n=>getComputedStyle(n).fill);
+  // Printed ink varies subtly from glyph to glyph. Compare each original
+  // body glyph in order, not the whole passage against the first glyph.
+  const bodyTone=ref=>paper.locator('text[data-role=body][data-ref="'+ref+'"]').evaluateAll(ns=>ns.map(n=>getComputedStyle(n).fill));
   const baseline=await bodyTone('3:15');
-  assert.notEqual(baseline,red);
+  assert.ok(baseline.length&&!baseline.includes(red));
+  result.originalColors={'3:15':baseline};
   result.before=await paper.evaluate(svg=>[...svg.querySelectorAll('text')]
     .filter(n=>['3:14','3:15','3:16'].includes(n.dataset.ref)&&n.dataset.role!=='heading')
     .map(n=>[n.dataset.ref,n.dataset.role,n.textContent]));
@@ -104,7 +107,8 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
    const check=(ok,reason)=>{if(!ok)result.failures.push(name+': '+reason)};
    const adjacent=mode==='neighbor',wanted=adjacent?'focus':mode;
    check(data.marks.map(row=>row[2]).join('')===(adjacent?next:expected),'complete verse only; no prior focus');
-   check(data.marks.every(([ref,role,,kind,color])=>ref===target.ref&&role==='body'&&kind===wanted&&color===(wanted==='selected'?baseline:red)),'body ownership, ink color or emphasis');
+   check(data.marks.every(([ref,role,,kind,color],i)=>ref===target.ref&&role==='body'&&kind===wanted&&color===(wanted==='selected'?baseline[i]:red)),'body ownership, ink color or emphasis');
+   if(wanted==='selected')assert.equal(data.marks.length,baseline.length);
    check(data.numbers.length===3&&data.numbers.every(([,color])=>color!==red),'verse numbers remain independent');
    check(bar===Number(mode==='selected'),'toolbar');
    if(adjacent)return;
@@ -153,13 +157,16 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   paper=page.locator('#stage .paper > svg[data-pdf="1168"]');await paper.waitFor();
   const canonical='因此，我保罗为你们外邦人作了基督耶稣被囚的，替你们祈祷（此句乃对照14节所加）。';
   const inlineTone=await bodyTone('3:1');
+  assert.ok(inlineTone.length&&!inlineTone.includes(red));
+  result.originalColors['3:1']=inlineTone;
   for(const [match,mode] of [[/^照$/,'focus'],[/^14$/,'selected']]){
    await press({ref:'3:1',match},mode==='selected');
    const observed=await paper.evaluate(svg=>Array.from(svg.querySelectorAll('text[data-paper-emphasis]'),el=>
     [el.dataset.ref,el.textContent,el.dataset.paperEmphasis,getComputedStyle(el).fill,el.dataset.role]));
    result.steps.push({name:'EPH.3:1',target:String(match),mode,observed});save();await shot('inline-'+mode);
    assert.equal(observed.map(x=>x[1]).join(''),canonical,'complete inline citation; no title or verse numbers');
-   assert.ok(observed.every(([ref,,m,color,role])=>ref==='3:1'&&role==='body'&&m===mode&&color===(mode==='selected'?inlineTone:red)));
+   assert.equal(observed.length,inlineTone.length);
+   assert.ok(observed.every(([ref,,m,color,role],i)=>ref==='3:1'&&role==='body'&&m===mode&&color===(mode==='selected'?inlineTone[i]:red)));
    assert.equal(await tools.count(),Number(mode==='selected'));
    if(mode==='selected'){
     const copy=tools.locator('button[data-copy]');

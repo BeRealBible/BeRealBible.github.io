@@ -48,7 +48,23 @@ const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json
     const current=async code=>stage.locator('xpath=self::*[@data-book="'+code+'"]').waitFor();
     const select=async i=>{await slot(i).locator('.pd-skin').click();};
     const history=async id=>{await chrome();await $('.rh-chip[data-id="'+id+'"]').click();};
-    await open();await seed(6);await ready(5);await chrome();await shot('desk-five');
+    await open();await chrome();await $('.pcz-button').click();
+    {
+    const range=$('#pcz-range'),panel=$('#pcz-panel');
+    await range.waitFor();
+    const ratio=async()=>[Number(await range.inputValue()),Number(await stage.getAttribute('data-scale'))];
+    const [initial,scale]=await ratio(),box=await range.boundingBox();
+    const value=Number(await range.getAttribute('max'));
+    await p.mouse.click(box.x+box.width*(initial>value*.6?.3:.8),box.y+box.height/2);
+    await p.waitForTimeout(350);
+    const [after,zoom]=await ratio();
+    assert.ok((zoom-scale)*(after-initial)>0,'changing ratio moves paper scale in same direction');
+    assert.equal(await range.getAttribute('aria-valuetext'),String(after)+'%');
+    await shot('ratio-changed');
+    await p.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+    console.log('PASS PC zoom slider',initial,scale,'to',after,zoom);
+    }
+    await seed(6);await ready(5);await chrome();await shot('desk-five');
     assert.deepEqual(await layout(),['r1','r2','r3','r4','r5']);
     const boxes=await Promise.all([0,1,2,3,4].map(i=>slot(i).boundingBox()));
     assert.ok(boxes[1].y<boxes[0].y&&boxes[2].x<boxes[0].x&&boxes[3].x>boxes[0].x&&boxes[4].y>boxes[0].y);

@@ -112,6 +112,9 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
           ['复制','网页搜索','高亮','另开对照','加入背经卡片',...(hasNotes?['写笔记','查看资料']:['经文问答']),'退出']);
         assert.deepEqual(await tools(act).locator(':scope > button').allTextContents(),
           ['复制','搜索','高亮','对照','背经',...(hasNotes?['笔记','资料']:['问答']),'退出']);
+        // A held touch can place a newly mounted key under the emulated
+        // mouse. Compare normal keys, not one normal key and one :hover key.
+        await page.mouse.move(1,1);
         assert.ok(await tools(act).evaluate(bar=>{
           const ink=b=>[getComputedStyle(b.querySelector('svg')).stroke,getComputedStyle(b.querySelector('[data-action-caption]')).color];
           const [glyph,text]=ink(bar.querySelector('[data-memorize]'));
@@ -128,7 +131,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.equal(await act.locator('[data-focused-verse]').count(),0);
         if(process.env.FLOAT_SELECTION_SHOTS)await act.screenshot({path:path.join(process.env.FLOAT_SELECTION_SHOTS,`float-selection-${width}.png`)});
         await task(act,'copy').click();await tools(act).waitFor({state:'detached'});
-        assert.deepEqual(await page.evaluate(()=>copyTest),['就说：“我看见天开了，人子站在　神的右边。”\n( 使徒行传 7:56 和合本 )']);
+        assert.deepEqual(await page.evaluate(()=>copyTest),['就说：“我看见天开了，人子站在神的右边。”\n( 使徒行传 7:56 和合本 )']);
         await input(act,'7:56',true);await task(act,'highlight').click();
         assert.equal(await verse(act,'7:56').getAttribute('data-saved-verse'),'');
         assert.equal((await paint(verse(act,'7:56')))[0],gold);

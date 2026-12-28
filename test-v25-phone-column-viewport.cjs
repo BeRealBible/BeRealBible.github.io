@@ -23,12 +23,20 @@ async function run(browser) {
   const frames=()=>p.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
   const snap=(id=3)=>stage.evaluate((e,id)=>{
    const n=+e.dataset.spread,svg=e.querySelector((id<2?'#left-paper':'#right-paper')+' svg');
-   const fx=svg.getScreenCTM(),inks=Array.from(svg.querySelectorAll('text[data-clip]')).filter(t=>['body','chapter','heading','verse'].includes(t.dataset.role)).map(t=>{const [l,r,h,b]=t.dataset.clip.split(' ').map(Number);return {l,r,h,b,body:t.dataset.role==='body',ref:t.dataset.ref};}).filter(d=>(d.l+d.r<480?0:1)===(id%2));
+   const fx=svg.getScreenCTM(),index=n+(id>>1),print=PaperPage.commands(BIBLE_DATA.pages[index],index,BIBLE_DATA.books);
+   // Read on-screen pixels from the SVG, but let the print row identify
+   // which column owns punctuation that crosses the physical midpoint.
+   const inks=Array.from(svg.querySelectorAll('text[data-clip]')).filter(t=>
+     ['body','chapter','heading','verse','speaker','superscription','parallel','caller'].includes(t.dataset.role)&&
+     print[+t.dataset.physicalIdx].printColumn===id%2).map(t=>{
+       const [l,r,h,b]=t.dataset.clip.split(' ').map(Number);return {l,r,h,b,body:t.dataset.role==='body',ref:t.dataset.ref};
+     });
    const min=(k,a=inks)=>Math.min(...a.map(v=>v[k])),max=(k,a=inks)=>Math.max(...a.map(v=>v[k])),body=inks.filter(i=>i.body);
    const L=min('l')*fx.a+fx.e,R=max('r')*fx.a+fx.e,T=min('h')*fx.d+fx.f,B=max('b',body)*fx.d+fx.f,VP=visualViewport;
-   const folios=Array.from(svg.querySelectorAll('text[data-clip][data-role=other]')).filter(t=>/^\d+$/.test(t.textContent)).map(t=>t.dataset.clip.split(' ').map(Number)).filter(([l,r,h,b])=>h<55&&b-h>=5);
+   const folios=Array.from(svg.querySelectorAll('text[data-clip][data-role=folio]')).filter(t=>/^\d+$/.test(t.textContent)).map(t=>t.dataset.clip.split(' ').map(Number)).filter(([l,r,h,b])=>h<55&&b-h>=5);
    const folio=Math.min(...folios.map(t=>t[2]))*fx.d+fx.f;
-   return {n,s:+e.dataset.scale,x:+e.dataset.x,y:+e.dataset.y,L,R,T,B,folio,last:body.reduce((a,b)=>a.b>b.b?a:b).ref,has34:body.some(i=>i.ref==='12:34'),vl:VP.offsetLeft,vt:VP.offsetTop,vw:VP.width,vh:VP.height,vs:VP.scale,layoutH:e.clientHeight,layoutW:e.clientWidth};
+   const measure=652*Math.min(480/1578,704/2442)*fx.a;
+   return {n,measure,s:+e.dataset.scale,x:+e.dataset.x,y:+e.dataset.y,L,R,T,B,folio,last:body.reduce((a,b)=>a.b>b.b?a:b).ref,has34:body.some(i=>i.ref==='12:34'),vl:VP.offsetLeft,vt:VP.offsetTop,vw:VP.width,vh:VP.height,vs:VP.scale,layoutH:e.clientHeight,layoutW:e.clientWidth};
   },id);
   const touch=(type,pts=[])=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts});
   async function stroke(dx,dy){
@@ -85,6 +93,7 @@ async function run(browser) {
     const cx=f.vw*.49,cy=f.vh*.4,contacts=d=>[{x:cx-d,y:cy,id:1},{x:cx+d,y:cy,id:2}];
     await touch('touchStart',contacts(35));await touch('touchMove',contacts(42));await touch('touchMove',contacts(48));await touch('touchEnd');await frames();
     await adapt.tap({timeout:2500});await frames();f=await snap(id);
+    near(f.measure/f.vw,.84,.0005,'PAPER1 nominal measure in the actual visual viewport');
     const ratio=(f.R-f.L)/f.vw;assert.ok(ratio>.81&&ratio<.87,'自适应 uses the visible width: '+JSON.stringify({ratio,f}));return ratio;};
   const before=await fitLane(0);
   // Compare with a fresh view of the same passage at the same visual size.

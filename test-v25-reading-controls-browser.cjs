@@ -103,16 +103,20 @@ async function run(browser,width,height,touch,wide){
     await activate(finder.getByRole('button',{name:'关闭目录与搜索'}));
     if(!touch){assert.equal(await fitButton.count(),0);assert.deepEqual(errors,[]);return;}
 
-    // Reconstruct ink lanes from the mounted spread as an independent check of
+    // Reconstruct PAPER1 lanes from the mounted spread as an independent check of
     // the camera result. More visible width wins, then proximity to the centre.
     const candidates=()=>stage.evaluate(el=>{
       const d=el.dataset,scale=+d.scale,x=+d.x,y=+d.y,w=el.clientWidth,h=el.clientHeight,spread=+d.spread;
       const lanes=[0,1,2,3].map(id=>{
         const index=spread+(id>>1),offset=(id>>1)*480;
         const ink=PaperPage.commands(BIBLE_DATA.pages[index],index,BIBLE_DATA.books).filter(c=>
-          c.physicalInk&&!c.hideHatch&&['body','verse','heading','chapter'].includes(c.role)&&((c.x+c.w/2<240)?0:1)===(id&1));
+          c.physicalInk&&!c.hideHatch&&['body','verse','heading','chapter','speaker','superscription','parallel','caller'].includes(c.role)&&c.printColumn===(id&1));
         if(!ink.some(c=>c.role==='body'))return null;
-        const left=Math.min(...ink.map(c=>c.x))+offset,right=Math.max(...ink.map(c=>c.x+c.w))+offset;
+        // Optical overhang and a short final line change the natural centre
+        // but never the edition's measure on a 480 x 704 paper face.
+        const body=ink.filter(c=>['body','verse','chapter'].includes(c.role));
+        const centre=offset+(Math.min(...body.map(c=>c.x))+Math.max(...body.map(c=>c.x+c.w)))/2;
+        const measure=652*Math.min(480/1578,704/2442),left=centre-measure/2,right=centre+measure/2;
         const top=Math.max(0,y+Math.min(...ink.map(c=>c.y))*scale),bottom=Math.min(h,y+Math.max(...ink.map(c=>c.y+c.h))*scale);
         return {id,left,right,top,bottom,width:Math.min(w,x+right*scale)-Math.max(0,x+left*scale),distance:Math.abs(x+(left+right)/2*scale-w/2)};
       }).filter(c=>c&&c.width>0&&c.bottom>c.top);

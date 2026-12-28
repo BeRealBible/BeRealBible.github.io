@@ -54,12 +54,21 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   },true));
   async function point(i){
    const p=await (i==='next'?paper.locator('text[data-role=body][data-ref="4:32"]').first():paper.locator(verse).nth(targets[i])).evaluate(n=>{
-    const b=n.getBoundingClientRect();
-    for(const dy of [.5,.25,.75,.1,.9])for(const dx of [.5,.25,.75,.1,.9]){
-     const x=Math.round(b.x+b.width*dx),y=Math.round(b.y+b.height*dy);
-     if(n===document.elementFromPoint(x,y))return {x,y};
+    // The compact quote can expose a strip narrower than one CSS px
+    // beside the closing parenthesis. Probe inside its printed clip and
+    // transformed DOM box, not only five integer points in the em square.
+    const b=n.getBoundingClientRect(),m=n.ownerSVGElement.getScreenCTM();
+    const [l,r,t,z]=n.dataset.clip.split(' ').map(Number);
+    const left=Math.max(b.left,l*m.a+m.e),right=Math.min(b.right,r*m.a+m.e);
+    const top=Math.max(b.top,t*m.d+m.f),bottom=Math.min(b.bottom,z*m.d+m.f);
+    const offsets=[.5,.25,.75,.08,.92,.02,.98,.005,.995];
+    for(const dy of offsets)for(const dx of offsets){
+     const x=left+(right-left)*dx,y=top+(bottom-top)*dy;
+     if(right>left&&bottom>top&&n===document.elementFromPoint(x,y))return {x,y};
     }
-    return {box:[b.x,b.y,b.width,b.height],top:document.elementFromPoint(b.x+b.width*.5,b.y+b.height*.5)?.outerHTML.slice(0,120)};
+    return {ink:n.textContent,slot:n.dataset.physicalIdx,box:[b.x,b.y,b.width,b.height],
+     clip:[left,right,top,bottom],over:document.elementsFromPoint((left+right)/2,(top+bottom)/2)
+       .filter(v=>v.matches('text')).map(v=>[v.dataset.ref,v.dataset.physicalIdx,v.textContent])};
    });
    assert.ok(p.x&&p.y,'visible slot '+i+': '+JSON.stringify(p));return p;
   }
