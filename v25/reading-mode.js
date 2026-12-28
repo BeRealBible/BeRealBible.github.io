@@ -14,6 +14,9 @@
   const themes={paper:'纸本',white:'纯白',dim:'深灰',black:'纯黑',auto:'系统'};
   const limits={size:[14,36],line:[1.4,2.5],gap:[0,1.8],pad:[8,48]};
   const prefs={...defaults};
+  // Paper-only: resetting the flow layout must not reset the navigation choice.
+  const edgeNavigation=root.hasAttribute('data-edge-navigation');
+  if(edgeNavigation)prefs.columnNav='map';
   // These control display only. Neither changing presets nor switching modes
   // writes an annotation or a chapter preference.
   const inkKey='paper:v25:ink-style:1';
@@ -31,12 +34,14 @@
   inkStyle();
   try{
     const saved=JSON.parse(localStorage.getItem(key)||'{}');
+    if(edgeNavigation&&saved.columnNav==='icon')prefs.columnNav='icon';
     if(saved.mode==='flow')prefs.mode='flow';
     if(Object.hasOwn(fonts,saved.font))prefs.font=saved.font;
     if(Object.hasOwn(themes,saved.theme))prefs.theme=saved.theme;
     prefs.verses=saved.verses===true;
     for(const [k,[min,max]] of Object.entries(limits))if(Number.isFinite(saved[k])&&saved[k]>=min&&saved[k]<=max)prefs[k]=saved[k];
   }catch{}
+  if(edgeNavigation)root.dataset.columnNav=prefs.columnNav;
   function color(){
     const theme=prefs.theme==='auto'?(mq.matches?'dim':'paper'):prefs.theme;
     if(theme==='paper')delete root.dataset.readingTheme;
@@ -327,6 +332,8 @@
       '<div id="rd-apply"><span></span><button id="rd-use" type="button"></button></div>'+
       '<p id="rd-status" role="status" data-return></p>'+
       '<section id="rd-print" aria-label="纸质正文">'+
+      (edgeNavigation?'<div class="rd-row">换栏<div role="group" aria-label="换栏">'+
+      '<button type="button" data-column-nav="map">小窗导航</button><button type="button" data-column-nav="icon">四栏图标</button></div></div>':'')+
       '<div class="rd-print-example" aria-label="字体示例">他使我的灵魂苏醒，<br>为自己的名引导我走义路。</div>'+
       '<div class="rd-print-options" role="group" aria-label="纸质正文字体"></div>'+
       '<p id="rd-print-status" role="status"></p>'+
@@ -398,6 +405,9 @@
     };
     function sync(){
       for(const el of sheet.querySelectorAll('[data-mode]'))el.setAttribute('aria-pressed',String(el.dataset.mode===panelMode));
+      if(edgeNavigation)for(const el of sheet.querySelectorAll('[data-column-nav]')){
+        el.setAttribute('aria-pressed',String(el.dataset.columnNav===prefs.columnNav));
+      }
       syncInk();
       const label=engine?'纸质圣经':'普通读经';
       const current=engine?'普通读经':'纸质圣经';
@@ -443,6 +453,11 @@
     sheet.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b)return;
       if(b.dataset.mode){newIntent();panelMode=b.dataset.mode;sync();}
+      const columnNav=b.dataset.columnNav;
+      if(edgeNavigation&&(columnNav==='map'||columnNav==='icon')&&columnNav!==prefs.columnNav){
+        prefs.columnNav=columnNav;persist();root.dataset.columnNav=columnNav;sync();
+        win.dispatchEvent(new Event('v25-column-nav-change'));
+      }
       if(b.dataset.theme)update({theme:b.dataset.theme});
       if(b.dataset.font)update({font:b.dataset.font});
       if(b.dataset.break)update({verses:b.dataset.break==='verse'});

@@ -885,6 +885,68 @@
     }
     button.style.visibility='hidden';
   }
+  // Optional printed-book navigation. Only an explicitly opted-in host installs
+  // the window. It uses the live constraints, page turn pipeline and history.
+  const edgeGuide=v25&&D.physical&&document.documentElement.hasAttribute('data-edge-navigation')?
+    window.V25EdgeNavigation?.mount({
+      stage,frame:readingFrame,area:readingArea,envelope,
+      ready:()=>!pointers.size&&!fold&&!jumpState&&!chapters?.isOpen()&&!stage.inert&&!document.hidden,
+      prepare(){stopCoast();cancelStartPan();clearHold();resetShelfTap();},
+      consume:consumeTabTap,
+      paint:(canvas,side)=>Page.paint(canvas,D.pages[spread+side],spread+side,D.books,.5),
+      pose:()=>({x,y,scale,spread,prev:spread>FIRST_SPREAD,next:spread<MAX_SPREAD,label:edgeStep()?.label}),
+      turn:direction=>turn(direction,1,'edge-map'),
+      pan(px,py,commit){
+        searchAnchor=null;preciseRef=null;adaptRightEdge=null;columnReading=null;
+        focus='custom';x=px;y=py;constrain();transform(true);
+        if(commit){
+          const lane=visibleReadingLane(false)?.lane;
+          readingSide=lane?.side??((readingFrame().left+readingFrame().w/2-x)/scale<480?0:1);
+          if(lane)preferReadingColumn(lane.id);
+          render({reusePages:true});transform();save();advanceHistory();
+        }
+      },
+      step(){
+        const a=edgeStep();if(!a)return;
+        if(!a.lane){turn(a.dir,1,'edge-step');return;}
+        const t=columnPose(a.lane,a.dir);
+        edgeGuide.hide();
+        panToReadingPoint(t.x,verticalLimits()[a.dir>0?1:0],a.lane.side,'columnPan',()=>{
+          preferReadingColumn(a.lane.id);edgeGuide.show();
+        },true);
+      }
+    }):null;
+  function edgeStep(){
+    const [lo,hi]=verticalLimits();
+    if(hi-lo<1)return;
+    const dir=y<=lo+.5?1:y>=hi-.5?-1:0;
+    if(!dir)return;
+    const visible=visibleReadingLane(false);
+    if(!visible||visible.visible<readingArea().w*.45)return;
+    const columns=readingColumns(),lane=columns[columns.indexOf(visible.lane)+dir];
+    if(!lane&&(dir>0?spread>=MAX_SPREAD:spread<=FIRST_SPREAD))return;
+    return {dir,lane,label:lane?(dir>0?'接下栏 ↗':'↙ 回上栏末'):(dir>0?'接下页':'回上页末')};
+  }
+  function pushedEdge(g,dx,dy,pointerType){
+    if(!edgeGuide||edgeGuide.iconMode()||g.pinched||g.indexTarget||!mobileClippedReading(pointerType)
+      ||Math.abs(dy)<MOVE_SLOP||Math.abs(dy)<1.35*Math.abs(dx))return false;
+    const [lo,hi]=verticalLimits();
+    return hi-lo>1&&(dy<0?y<=lo+.5:y>=hi-.5);
+  }
+  function pinColumnButton(button,offer){
+    const v=readingArea(),a=offer.from;
+    const w=button.offsetWidth,h=button.offsetHeight;
+    if(w>v.w-8||h>v.h-8)return;
+    const mid=x+(a.left+a.right)*scale/2;
+    const top=offer.direction>0?y+a.bottom*scale+2:y+a.top*scale-h-2;
+    button.style.setProperty('--return-x',clamp(mid-w/2,v.left+4,v.right-w-4)+'px');
+    button.style.setProperty('--return-y',clamp(top,v.top+3,v.bottom-h-3)+'px');
+    button.style.visibility='';
+  }
+  if(edgeGuide){
+    window.addEventListener('v25-column-nav-change',()=>{hideStartShortcut();hideColumnShortcut();});
+    window.addEventListener('wheel',()=>edgeGuide.hide(),{passive:true});
+  }
   function positionReadingShortcuts(){
     if(adaptButton&&!adaptButton.hidden){
       const v=readingArea();adaptButton.style.setProperty('--adapt-x',(v.left+v.w/2)+'px');
@@ -900,7 +962,8 @@
     }
     if(columnOffer){
       const right=columnOffer.direction>0;
-      placePaperShortcut(columnShortcut,[columnOffer.from.side,1-columnOffer.from.side],right,phone||right,6);
+      if(edgeGuide)pinColumnButton(columnShortcut,columnOffer);
+      else placePaperShortcut(columnShortcut,[columnOffer.from.side,1-columnOffer.from.side],right,phone||right,6);
     }
   }
   function watchShortcutBounds(){
@@ -909,9 +972,10 @@
     new MutationObserver(positionReadingShortcuts).observe(document.documentElement,{attributes:true,attributeFilter:['data-reader-chrome']});
   }
   function offerStartShortcut(direction){
+    if(edgeGuide&&!edgeGuide.iconMode())return;
     const forward=direction>0,pad=18;
     const targetX=()=>forward?pad:view.w-pad-960*scale;
-    const targetY=()=>forward?pad:view.h-pad-704*scale;
+    const targetY=()=>forward||edgeGuide?pad:view.h-pad-704*scale;
     const needsPan=()=>(960*scale>view.w+2&&Math.abs(x-targetX())>24)||
       (704*scale>view.h+2&&Math.abs(y-targetY())>24);
     if(!needsPan())return;
@@ -926,6 +990,11 @@
     startShortcut.dataset.destination=forward?'start':'end';
     startShortcut.textContent=forward?'↖ 回左上':'↘ 回右下';
     startShortcut.setAttribute('aria-label',forward?'回到左上角，从新跨页开始阅读':'回到上一跨页的右下角');
+    if(edgeGuide){
+      startShortcut.textContent=forward?'回左上':'回右上';
+      startShortcut.setAttribute('aria-label',forward?'回到新跨页左上角':'回到上一跨页右上角');
+      edgeGuide.icon(startShortcut,forward?0:3,false);
+    }
     startShortcut.activate=()=>{
       if(startShortcutSpread!==spread||startShortcut.hidden||fold||jumpState||!needsPan()){
         hideStartShortcut();return;
@@ -1083,11 +1152,13 @@
     hideStartShortcut();hideColumnShortcut();columnOffer={spread,direction,from,next};
     columnShortcut.dataset.v25ReadingDirection=direction>0?'forward':'back';
     columnShortcut.textContent=next?(direction>0?'去下一栏':'回上一栏'):(direction>0?'翻下一页':'翻上一页');
+    edgeGuide?.icon(columnShortcut,next?.id??(direction>0?0:3),direction<0);
     columnShortcut.hidden=false;positionReadingShortcuts();
     columnShortcutTimer=setTimeout(hideColumnShortcut,3000);
   }
   function clearHold(){clearTimeout(holdTimer);holdTimer=null;}
   function startFold(direction,count=1,source='control',contact=null){
+    if(source!=='edge-map'&&source!=='edge-step')edgeGuide?.hide();
     if(fold||jumpState)return false;
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();
     const target=clamp(spread+direction*count*2,FIRST_SPREAD,MAX_SPREAD);
@@ -1154,7 +1225,7 @@
     if(commit){
       adaptRightEdge=null;preciseRef=null;columnReading=null;spread=f.target;lastTurnDirection=f.direction;
       readingSide=focus==='left'||(focus==='custom'&&(view.w/2-x)/scale<480)?0:1;
-      if(f.source==='column-nav'){
+      if(f.source==='column-nav'||f.source==='edge-map'||f.source==='edge-step'){
         const lanes=readingColumns();landed=f.direction>0?lanes[0]:lanes.at(-1);
         if(landed)readingSide=landed.side;
       }
@@ -1162,6 +1233,7 @@
       render({preserveSelection:selection?.isActive(),alreadyMounted:f.animate?f.side:-1});fitScale=measureFit();if(focus==='fit')scale=fitScale;
       if(landed){
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
+        if(f.source==='edge-map'||f.source==='edge-step')y=verticalLimits()[f.source==='edge-map'||f.direction>0?1:0];
         adaptRightEdge={spread,w:readingFrame().w,scale,x};
       }
       constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);transform();save();advanceHistory();
@@ -1178,6 +1250,7 @@
     if(f.animate&&!commit)window.dispatchEvent(new Event('v25-beds-changed'));
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
     if(queuedTurns.length)turn(...queuedTurns.shift());
+    else if(commit&&(f.source==='edge-map'||f.source==='edge-step'))edgeGuide?.show();
     else if(commit&&f.offerStart&&!landed)offerStartShortcut(f.direction);
   }
   function settleFold(commit=true){
@@ -1221,6 +1294,7 @@
     attributeFilter:['data-quiet-marks','data-no-gold','data-study-marks','data-book-marker']
   });
   function interrupt(keepSelection=false){
+    edgeGuide?.hide();
     table?.cancel();
     cancelInk();
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
@@ -1545,6 +1619,7 @@
   window.addEventListener('wheel',resetShelfTap,{capture:true,passive:true});
   window.addEventListener('keydown',resetShelfTap,true);
   function pointerDown(e){
+    if(edgeGuide?.owns(e))return;
     handledTap=null;
     if(e.target.closest?.('.pd-more'))return;
     if(!pointers.size&&e.button===0)table?.cancel();
@@ -1803,7 +1878,8 @@
     if(g.kind==='pan'){
       stage.dataset.lastGesture='pan';
       const dx=end.x-g.start.x,dy=end.y-g.start.y;
-      const continuation=columnSwipe(g,dx,dy,e.pointerType,true);
+      const hitMap=pushedEdge(g,dx,dy,e.pointerType);
+      const continuation=edgeGuide&&!edgeGuide.iconMode()?null:columnSwipe(g,dx,dy,e.pointerType,true);
       const done=()=>{
         finishPanLayer();
         if(g.panned){save();table?.auto();}
@@ -1812,7 +1888,8 @@
           offerColumnShortcut(continuation);stage.dataset.lastGesture='column-end';
         }
       };
-      if(!coast(g,end,done))done();
+      if(hitMap){done();hideAdapt();hideStartShortcut();hideColumnShortcut();edgeGuide.show();}
+      else if(!coast(g,end,done))done();
     }
   }
   // See the starting surface before native tab clicks, and ignore a click
