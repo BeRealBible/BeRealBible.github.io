@@ -661,8 +661,17 @@
     return {x,y,scale,...view,...envelope(),pageSide:visibleSide};
   }
   let anchorZoom=null;
+  function guidedTurn(){
+    return startPanKind==='turnArrival'||(fold&&edgeGuide&&
+      (fold.source==='column-nav'||fold.source==='edge-map'||fold.source==='edge-step'));
+  }
   function resize(){
     if(view.w===stage.clientWidth&&view.h===stage.clientHeight)return;
+    // Android can hide its status bar after the navigation tap. Height alone
+    // must neither cancel the leaf nor clamp the camera to its new lower limit.
+    if(view.w===stage.clientWidth&&stage.clientHeight&&guidedTurn()){
+      view={w:view.w,h:stage.clientHeight};refreshReadingFrame();fitScale=measureFit();return;
+    }
     boundJump.finish(); // A changed viewport invalidates the captured shot; commit its target before reframing.
     if(startPanLayer||startPanKind==='directoryPan')cancelStartPan();
     const reframeOpening=!!opening?.active&&(flatTouch||stage.dataset.v25ForeedgePhase!=null),reframeDirectory=pageJump.activeForeedge;
@@ -786,7 +795,7 @@
       startPanLayer=null;release();chapters.reposition();return false;
     }
   }
-  function slideCamera({x:toX,y:toY},kind,onCommit){
+  function slideCamera({x:toX,y:toY},kind,onCommit,retarget){
     const fromX=x,fromY=y;
     const complete=()=>{
       if(kind==='directoryPan')directoryArrival=null;
@@ -817,7 +826,7 @@
     // A navigation turn commits BOTH new faces before the camera clock starts.
     // Present the old pose first. Raster/upload stalls must not spend the pan
     // offscreen; use the same bounded frame progression as settleFold.
-    let previous,shown=0;
+    let previous,shown=0,bounds=readingFrame(),lastEase=0;
     function frame(now){
       if(arrival){
         if(previous===undefined){
@@ -825,11 +834,19 @@
         }
         shown+=Math.min(34,Math.max(0,now-previous));previous=Math.max(now,previous);
       }
+      if(arrival&&bounds!==readingFrame()){
+        bounds=readingFrame();({x:toX,y:toY}=retarget());
+      }
       const t=clamp((arrival?shown:now-started)/focusTravelMs,0,1);
       if(t===1){complete();return;}
       const eased=(1-Math.cos(t*Math.PI))/2;
-      x=fromX+(toX-fromX)*eased;y=fromY+(toY-fromY)*eased;transform(true);
-      if(arrival)edgeGuide.draw();
+      if(arrival){
+        // Apply the remaining fraction from the last *displayed* point, even
+        // if the bottom-aligned continuation just acquired a new destination.
+        const step=(eased-lastEase)/(1-lastEase);lastEase=eased;
+        x+=(toX-x)*step;y+=(toY-y)*step;
+      }else{x=fromX+(toX-fromX)*eased;y=fromY+(toY-fromY)*eased;}
+      transform(true);if(arrival)edgeGuide.draw();
       startPanFrame=requestAnimationFrame(frame);
     }
     startPanFrame=requestAnimationFrame(frame);
@@ -1232,15 +1249,16 @@
   function arriveOnSpread(f,lane){
     // A previous-page button means top right. Only the explicit backward
     // continuation in the map resumes at the foot of the preceding spread.
-    const target=columnPose(lane,1);
-    if(f.source!=='column-nav'){
-      target.y=verticalLimits()[f.source==='edge-step'&&f.direction<0?0:1];
-      edgeGuide.show();
+    function destination(){
+      const target=columnPose(lane,1);
+      if(f.source!=='column-nav')target.y=verticalLimits()[f.source==='edge-step'&&f.direction<0?0:1];
+      adaptRightEdge={spread,w:readingFrame().w,scale,x:target.x};
+      return cameraTarget(target.x,target.y);
     }
-    adaptRightEdge={spread,w:readingFrame().w,scale,x:target.x};
-    slideCamera(cameraTarget(target.x,target.y),'turnArrival',()=>{
+    if(f.source!=='column-nav')edgeGuide.show();
+    slideCamera(destination(),'turnArrival',()=>{
       preferReadingColumn(lane.id);transform();save();edgeGuide.update();
-    });
+    },destination);
   }
   function finishFold(commit){
     if(!fold)return;const f=fold;cancelAnimationFrame(foldFrame);foldFrame=0;
@@ -1258,7 +1276,7 @@
       if(f.origin)retire(f.origin,f.from+f.side,keep);
       render({preserveSelection:selection?.isActive(),alreadyMounted:f.animate?f.side:-1});fitScale=measureFit();if(focus==='fit')scale=fitScale;
       if(landed&&edgeGuide){
-        arrival=!queuedTurns.length&&focus!=='fit'&&mobileClippedReading('touch');
+        arrival=!queuedTurns.length&&mobileClippedReading('touch');
         if(arrival)focus='custom';
         else landed=null;
       }else if(landed){
