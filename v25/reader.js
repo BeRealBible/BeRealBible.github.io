@@ -793,13 +793,14 @@
       startPanFrame=0;startPanKind=null;stage.dataset[kind]='committed';
       x=toX;y=toY;onCommit();
     };
-    if(reduceMotion()||Math.hypot(toX-fromX,toY-fromY)<.5){complete();return;}
+    const arrival=kind==='turnArrival';
+    if(reduceMotion()||(arrival&&noTurnMotion)||Math.hypot(toX-fromX,toY-fromY)<.5){complete();return;}
     startPanKind=kind;stage.dataset[kind]='running';
     if(kind==='directoryPan'&&directoryArrival&&composeDirectoryPan(fromX,fromY,toX-fromX,toY-fromY,complete))return;
     const started=performance.now();
     // Column/start shortcuts translate already-typeset paper at a CONSTANT zoom.
     // Directory fallback must keep following the live paper on older engines.
-    if(flatTouch&&kind!=='directoryPan'&&CSS.supports('zoom','1')&&typeof book.animate==='function'){
+    if(!arrival&&flatTouch&&kind!=='directoryPan'&&CSS.supports('zoom','1')&&typeof book.animate==='function'){
       const dx=toX-fromX,dy=toY-fromY;
       try{
         const motion=book.animate([{transform:'translate(0px,0px)'},
@@ -813,11 +814,22 @@
         return;
       }catch{} // Older WebViews can still follow the ordinary pan.
     }
+    // A navigation turn commits BOTH new faces before the camera clock starts.
+    // Present the old pose first. Raster/upload stalls must not spend the pan
+    // offscreen; use the same bounded frame progression as settleFold.
+    let previous,shown=0;
     function frame(now){
-      const t=clamp((now-started)/focusTravelMs,0,1);
+      if(arrival){
+        if(previous===undefined){
+          previous=now;startPanFrame=requestAnimationFrame(frame);return;
+        }
+        shown+=Math.min(34,Math.max(0,now-previous));previous=Math.max(now,previous);
+      }
+      const t=clamp((arrival?shown:now-started)/focusTravelMs,0,1);
       if(t===1){complete();return;}
       const eased=(1-Math.cos(t*Math.PI))/2;
       x=fromX+(toX-fromX)*eased;y=fromY+(toY-fromY)*eased;transform(true);
+      if(arrival)edgeGuide.draw();
       startPanFrame=requestAnimationFrame(frame);
     }
     startPanFrame=requestAnimationFrame(frame);
@@ -1153,7 +1165,7 @@
     hideStartShortcut();hideColumnShortcut();columnOffer={spread,direction,from,next};
     columnShortcut.dataset.v25ReadingDirection=direction>0?'forward':'back';
     columnShortcut.textContent=next?(direction>0?'去下一栏':'回上一栏'):(direction>0?'翻下一页':'翻上一页');
-    edgeGuide?.icon(columnShortcut,next?.id??(direction>0?0:3),direction<0);
+    edgeGuide?.icon(columnShortcut,next?.id??(direction>0?0:3),direction<0&&!!next);
     columnShortcut.hidden=false;positionReadingShortcuts();
     columnShortcutTimer=setTimeout(hideColumnShortcut,3000);
   }
@@ -1217,12 +1229,25 @@
     // them on commit, leaving the input frame budget for the moving sheet.
     if(f.count>1)applyMaterial(Material.sampleTurn(f.from,f.direction,f.count,f.progress,D.pages.length,D.books,FIRST_SPREAD));
   }
+  function arriveOnSpread(f,lane){
+    // A previous-page button means top right. Only the explicit backward
+    // continuation in the map resumes at the foot of the preceding spread.
+    const target=columnPose(lane,1);
+    if(f.source!=='column-nav'){
+      target.y=verticalLimits()[f.source==='edge-step'&&f.direction<0?0:1];
+      edgeGuide.show();
+    }
+    adaptRightEdge={spread,w:readingFrame().w,scale,x:target.x};
+    slideCamera(cameraTarget(target.x,target.y),'turnArrival',()=>{
+      preferReadingColumn(lane.id);transform();save();edgeGuide.update();
+    });
+  }
   function finishFold(commit){
     if(!fold)return;const f=fold;cancelAnimationFrame(foldFrame);foldFrame=0;
     const keep=retained&&f.epoch===printEpoch&&f.count===1&&!document.hidden;
     cancelAnimationFrame(foldDragFrame);foldDragFrame=0;
     renderer.hide();book.classList.remove('curl-active');papers[f.side].classList.remove('under-curl');papers[f.side].style.removeProperty('--under-sheet-clip');if(f.under)f.under.style.removeProperty('clip-path');fold=null;
-    let landed=null;
+    let landed=null,arrival=false;
     if(commit){
       adaptRightEdge=null;preciseRef=null;columnReading=null;spread=f.target;lastTurnDirection=f.direction;
       readingSide=focus==='left'||(focus==='custom'&&(view.w/2-x)/scale<480)?0:1;
@@ -1232,12 +1257,20 @@
       }
       if(f.origin)retire(f.origin,f.from+f.side,keep);
       render({preserveSelection:selection?.isActive(),alreadyMounted:f.animate?f.side:-1});fitScale=measureFit();if(focus==='fit')scale=fitScale;
-      if(landed){
+      if(landed&&edgeGuide){
+        arrival=!queuedTurns.length&&focus!=='fit'&&mobileClippedReading('touch');
+        if(arrival)focus='custom';
+        else landed=null;
+      }else if(landed){
         const target=columnPose(landed,f.direction);focus='custom';x=target.x;y=target.y;
-        if(f.source==='edge-map'||f.source==='edge-step')y=verticalLimits()[f.source==='edge-map'||f.direction>0?1:0];
         adaptRightEdge={spread,w:readingFrame().w,scale,x};
       }
-      constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);transform();save();advanceHistory();
+      // Do not clamp the inherited pose against a different fore-edge before
+      // the first frame. Only the landing target is constrained on the new paper.
+      if(!arrival){
+        constrain();if(landed)preferReadingColumn(landed.id);else restoreBoard(f.board);
+      }
+      transform();save();advanceHistory();
     }
     else{
       if(f.origin)retire(switchBed(f.side,f.origin),f.target+f.side,keep);
@@ -1251,6 +1284,7 @@
     if(f.animate&&!commit)window.dispatchEvent(new Event('v25-beds-changed'));
     stage.dataset.foldState=commit?'committed':'returned';delete stage.dataset.foldProgress;
     if(queuedTurns.length)turn(...queuedTurns.shift());
+    else if(arrival)arriveOnSpread(f,landed);
     else if(commit&&(f.source==='edge-map'||f.source==='edge-step'))edgeGuide?.show();
     else if(commit&&f.offerStart&&!landed)offerStartShortcut(f.direction);
   }

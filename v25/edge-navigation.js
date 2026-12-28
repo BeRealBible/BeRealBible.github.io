@@ -186,7 +186,7 @@
         '<rect data-blue-frame="" x="'+(x-5)+'" y="'+y+'" width="10" height="13" rx="1.7" fill="#c1dcff" stroke="#165fcc" stroke-width="2.3"/>'+
         '<path d="M'+(x-2.4)+' '+(bottom?23:8)+'h4.8" stroke="#165fcc" stroke-width="2.3"/></svg>');
     }
-    return {show,hide,icon,iconMode,owns:e=>!!press||card?.contains(e.target)};
+    return {show,hide,draw,update,icon,iconMode,owns:e=>!!press||card?.contains(e.target)};
   }
   root.V25EdgeNavigation={mount};
 })(window);
