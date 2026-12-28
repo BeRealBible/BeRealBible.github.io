@@ -34,10 +34,6 @@
 .compare-slip::before,#verse-finder::before{inset:4px;border:1px solid var(--slip-hairline)}
 .compare-slip::after{left:8px;top:10px;bottom:9px;width:1px;background:linear-gradient(transparent,#a67d4748 12%,#88483e70 48%,#a67d4748 87%,transparent)}
 .compare-slip[hidden]{display:none}
-.compare-slip[data-local-pin] [data-action=pin][aria-pressed=true]{
-  color:var(--slip-red);background:color-mix(in srgb,var(--slip-red) 16%,transparent);border-radius:50%;
-  box-shadow:inset 0 0 0 1px currentColor;
-}
 .compare-slip [hidden]{display:none!important}
 #book-volume .paper > .v25-footnote-target{cursor:pointer}
 #v25-compare-layer{position:fixed;inset:0;z-index:46;pointer-events:none}
@@ -209,7 +205,10 @@ body:has(.compare-slip:not([hidden])) #verse-finder:not([hidden]){z-index:48}
 .compare-slip__message{margin:6px 4px;color:#735c43}
 .compare-slip__action{display:inline-grid;place-items:center;flex:none;width:29px;height:32px;margin:0;padding:0;border:0;background:none;border-radius:3px;touch-action:manipulation}
 .compare-slip__action svg,:is(.compare-slip,#verse-finder) .slip-type button svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-.compare-slip__action:hover:not(:disabled){color:var(--slip-red);background:#a4774020}
+.compare-slip__action:hover:not(:disabled):not([data-action=pin]){color:var(--slip-red);background:#a4774020}
+/* Pin state belongs to the glyph, not a pressed button surface. */
+.compare-slip__action[data-action=pin]{-webkit-tap-highlight-color:transparent}
+.compare-slip__action[data-action=pin][aria-pressed=true] svg{fill:currentColor}
 /* A near miss must hit the same button before an outside pointerdown
    dismisses a preview. Keep the scrollport clipped, not the grip. */
 .compare-slip:not([data-collapsed]){overflow:visible}
