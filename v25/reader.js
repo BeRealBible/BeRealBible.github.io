@@ -934,6 +934,7 @@
     return hi-lo>1&&(dy<0?y<=lo+.5:y>=hi-.5);
   }
   function pinColumnButton(button,offer){
+    button.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(window.visualViewport?.scale)||1)));
     const v=readingArea(),a=offer.from;
     const w=button.offsetWidth,h=button.offsetHeight;
     if(w>v.w-8||h>v.h-8)return;
@@ -1294,7 +1295,9 @@
     attributeFilter:['data-quiet-marks','data-no-gold','data-study-marks','data-book-marker']
   });
   function interrupt(keepSelection=false){
-    edgeGuide?.hide();
+    // Revealing Android system chrome can resize the same stage immediately
+    // after an edge stroke. Its ResizeObserver repositions the live map.
+    if(edgeGuide&&(view.w!==stage.clientWidth||view.h===stage.clientHeight))edgeGuide.hide();
     table?.cancel();
     cancelInk();
     stopCoast();hideStartShortcut();hideColumnShortcut();hideAdapt();cancelStartPan();desk?.cancel();columnReading=null;
