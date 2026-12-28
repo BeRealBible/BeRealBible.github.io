@@ -63,19 +63,19 @@ html[data-reading-theme] :is(body,.stage-wrap,#stage,#reader-rule-loading,.pcz-i
 :root[data-book-marker=sky]{--book-mark:var(--marker-sky)}
 [data-reading-theme] .paper-ink-mark--saved>rect{fill:var(--read-highlight)}
 #stage .paper-ink-mark--saved>rect{fill:var(--book-mark)}
-[data-book-ink=shadow] #stage text[data-paper-emphasis],
-[data-book-ink=shadow] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]),
-[data-book-ink=shadow] #flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-text{text-shadow:var(--pick-shadow)}
-[data-book-ink=wash] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]):not([data-saved-verse]),
-[data-book-ink=wash] #flow-reader :is([data-focused-verse],[data-selected-verse]):not([data-saved-verse]) .ft-text{background:var(--pick-wash)}
-[data-book-ink=line] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]),
-[data-book-ink=line] #flow-reader :is([data-focused-verse],[data-selected-verse]) .ft-text{box-shadow:inset 0 -.054em var(--pick-line)}
+[data-book-ink=shadow] #stage text[data-paper-emphasis=focus],
+[data-book-ink=shadow] .compare-slip__verse[data-focused-verse],
+[data-book-ink=shadow] #flow-reader [data-focused-verse] .ft-text{text-shadow:var(--pick-shadow)}
+[data-book-ink=wash] .compare-slip__verse[data-focused-verse]:not([data-saved-verse]),
+[data-book-ink=wash] #flow-reader [data-focused-verse]:not([data-saved-verse]) .ft-text{background:var(--pick-wash)}
+[data-book-ink=line] .compare-slip__verse[data-focused-verse],
+[data-book-ink=line] #flow-reader [data-focused-verse] .ft-text{box-shadow:inset 0 -.054em var(--pick-line)}
 #stage [data-ink-art=wash]{fill:var(--pick-wash)}
 #stage [data-ink-art=line]{fill:var(--pick-line)}
-[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-found{fill:var(--read-accent)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-found:where(:not([data-paper-emphasis=selected])){fill:var(--read-accent)!important}
 [data-reading-theme] .book :where(article) svg[data-pdf] .vf-word-layer{fill:var(--rt-mark);fill-opacity:1}
-[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-word{fill:var(--rt-deep)!important}
-[data-reading-theme] .book :where(article) svg[data-pdf] text[data-paper-emphasis]{fill:var(--print-active-ink)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] text.vf-word:where(:not([data-paper-emphasis=selected])){fill:var(--rt-deep)!important}
+[data-reading-theme] .book :where(article) svg[data-pdf] text[data-paper-emphasis=focus]{fill:var(--print-active-ink)!important}
 [data-reading-theme] [data-chapter-counts]{color:var(--read-muted)}
 [data-reading-theme] [data-qap-paper-cues]>line{stroke:var(--rt-outline);stroke-opacity:.64}
 [data-reading-theme] [data-qap-paper-cues]>line[data-note-cue]{stroke:var(--rt-ring)}
@@ -185,17 +185,15 @@ html[data-reading-theme] :is(body,.stage-wrap,#stage,#reader-rule-loading,.pcz-i
  #vf-force-keyword,#vf-mode button,.vf-dismiss,.vf-more,#vf-more,.vf-assist,#vf-assist,
  #vf-input,.vf-input){color:var(--read-ink)!important}
 [data-reading-theme] :is(.compare-slip__message,.compare-slip__resize,.compare-slip__note-footer,
- #vf-status,.vf-ordering,#vf-ordering,.compare-slip__verse:not([data-cited])>.compare-slip__ref),
+ #vf-status,.vf-ordering,#vf-ordering,.compare-slip__verse:is(:not([data-cited]),[data-selected-verse])>.compare-slip__ref),
 [data-reading-theme] :is(.vf-address-candidate,.vf-list button[data-seen] strong)::after{color:var(--read-muted)!important}
-[data-reading-theme] :is(.compare-slip__verse[data-cited],.compare-slip__verse[data-focused-verse],
-  .compare-slip__verse[data-selected-verse]) .compare-slip__ref{color:inherit!important}
+[data-reading-theme] :is(.compare-slip__verse[data-cited]:where(:not([data-selected-verse])),.compare-slip__verse[data-focused-verse]) .compare-slip__ref{color:inherit!important}
 [data-reading-theme] .compare-slip__verse[data-saved-verse]{background:var(--book-mark);color:var(--read-ink)}
 [data-reading-theme] :is(.nl-page mark,.nl-text mark){
   background:var(--read-highlight);color:var(--read-ink)
 }
-[data-reading-theme] .compare-slip__verse[data-cited][data-saved-verse]{color:var(--read-accent)}
-[data-reading-theme] .compare-slip__verse:is([data-focused-verse],[data-selected-verse]){color:var(--print-active-ink)!important}
-[data-reading-theme] .compare-slip__chapter-title[data-selected-chapter]{color:var(--read-active)!important}
+[data-reading-theme] .compare-slip__verse[data-cited]:where(:not([data-selected-verse]))[data-saved-verse]{color:var(--read-accent)}
+[data-reading-theme] .compare-slip__verse[data-focused-verse]{color:var(--print-active-ink)!important}
 [data-reading-theme] :is(#vf-form,.vf-field,#vf-list button,.vf-list button,.compare-slip__chunk,
  #vf-groups,.vf-list,.vf-controls,.vf-foot){border-color:var(--read-line)!important}
 [data-reading-theme] #verse-finder .vf-field{background:var(--read-field)!important}

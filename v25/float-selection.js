@@ -4,7 +4,7 @@
   function mount({panel,scroll,scripture,marks,current,begin,memory,onFloat,onStudy,hasStudy,onWriteNote,prepareQuestion,onPickChange,active=()=>true,external}){
     const doc=panel.ownerDocument,win=doc.defaultView,tools=win.PaperTextSelection;
     const picked=new Map();
-    let detachBar=null,detachQuestion=null;
+    let detachBar=null,detachQuestion=null,compareMenu=null;
     let bar=null,form=null,contact=null,suppress=false,tapRow=null,focusId=null,serial=0,noticeTimer=0;
     const status=doc.createElement('div');status.className='compare-selection-status';status.setAttribute('role','status');panel.append(status);
     scroll.setAttribute('aria-keyshortcuts','Shift+Space');
@@ -92,6 +92,7 @@
       contact=null;
     }
     function reset(restore=false){
+      compareMenu?.close();
       if(picked.size)onPickChange?.();
       cancelContact();serial++;picked.clear();
       const hadFocus=focusId!==null;focusId=null;
@@ -104,6 +105,7 @@
       if(bar)return;
       begin();
       bar=tools.makeToolbar(doc,{copy,search,highlight,
+        compare:!external&&tools.openVerseCompare&&win.V25VerseLinks&&compare,
         memorize:memory&&(()=>{if(!chapterObjects().length&&memory.add(locs(),tell))reset(true);}),
         float:another,note:onWriteNote&&writeNote,study:onStudy&&study,exit:()=>reset(true)},label,external?'在浮窗阅读':'另开对照');
       bar.dataset.floating='';
@@ -170,6 +172,17 @@
       const saved=marks()?.toggle(rows,pen.getAttribute('aria-pressed')==='true');
       if(!saved)return;
       reset(true);tell((saved.remove?'已取消高亮':'已高亮')+(saved.durable?'':'（仅本次阅读）'));
+    }
+    function compare(){
+      if(form||!active()||!picked.size||compareMenu?.open)return;
+      // A joined row stores just its first ref for editing and highlighting.
+      // Compare the entire printed range, never the window's original citation.
+      const rows=[...picked.values()].filter(row=>!row.chapter)
+        .map(({code,display})=>({code,ref:display}));
+      compareMenu=tools.openVerseCompare(bar,scripture,rows,chapterObjects(),tell,menu=>{
+        if(compareMenu!==menu)return false;
+        compareMenu=null;return true;
+      });
     }
     function another(){if(picked.size&&!chapterObjects().length&&onFloat(locs(),tell))reset();}
     function study(){if(picked.size&&onStudy(locs(),chapterObjects(),scroll))reset();}
@@ -270,6 +283,9 @@
     // The question card and its picker live outside the zoomed paper. A
     // pointerdown on either still belongs to this exact scripture window.
     function ownsQuestion(target){
+      // The site menu is a top-layer dialog outside this slip, not an
+      // outside tap that should dismiss an unpinned citation preview.
+      if(compareMenu?.open&&compareMenu.contains(target))return true;
       if(!form||!bar)return false;
       return bar.contains(target)||!!(target.closest?.('.paper-engine-menu')&&
         bar.querySelector('.paper-engine-trigger[aria-expanded="true"]'));

@@ -90,6 +90,14 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
             css.webkitTextStrokeColor,css.fontSize,css.fontFamily,css.fontWeight];
         });
         const transparency='rgba(0, 0, 0, 0)',gold='rgb(245, 217, 154)',red='rgb(131, 55, 45)';
+        const beforeHold=async loc=>{
+          const style=await paint(loc);
+          const bodyInk=await loc.evaluate(n=>getComputedStyle(n.parentElement).color);
+          style[1]=style[5]=bodyInk;
+          if(await loc.evaluate(n=>document.documentElement.hasAttribute('data-ink-stroke')))style.splice(3,2,'dashed','underline');
+          return style;
+        };
+        const expectedHold=await beforeHold(verse(act,'7:56'));
         await input(act,'7:56');assert.equal(await tools(act).count(),0,'plain taps do not enter selection');
         await act.locator('[data-focused-verse=""]').waitFor({timeout:3500});
         const tappedStyle=await paint(verse(act,'7:56'));
@@ -116,7 +124,7 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.ok(await tools(act).locator(':scope > button').evaluateAll(nodes=>
           nodes.every(n=>n.getBoundingClientRect().top===nodes[0].getBoundingClientRect().top)));
         assert.deepEqual(await position(),main);
-        assert.deepEqual(await paint(verse(act,'7:56')),tappedStyle,'the same fixed-window words keep the tap format in selection');
+        assert.deepEqual(await paint(verse(act,'7:56')),expectedHold,'selected words keep original ink, not the tap format');
         assert.equal(await act.locator('[data-focused-verse]').count(),0);
         if(process.env.FLOAT_SELECTION_SHOTS)await act.screenshot({path:path.join(process.env.FLOAT_SELECTION_SHOTS,`float-selection-${width}.png`)});
         await task(act,'copy').click();await tools(act).waitFor({state:'detached'});
@@ -128,11 +136,12 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         assert.ok(await $('.paper-ink-mark--saved').count(),'main sheet refreshes without a navigation');
         await page.reload();await ready();act=await open('ACT','7:56');
         assert.equal(await verse(act,'7:56').getAttribute('data-saved-verse'),'');
+        const savedHold=await beforeHold(verse(act,'7:56'));
         await input(act,'7:56');await act.locator('[data-focused-verse]').waitFor();
         const savedTap=await paint(verse(act,'7:56'));
         assert.deepEqual(savedTap,[gold,...tappedStyle.slice(1)]);
         await input(act,'7:56',true);
-        assert.deepEqual(await paint(verse(act,'7:56')),savedTap);
+        assert.deepEqual(await paint(verse(act,'7:56')),savedHold);
         assert.equal(await act.locator('[data-focused-verse]').count(),0);
         assert.equal(await task(act,'highlight').getAttribute('aria-label'),'取消高亮');
         assert.equal(await task(act,'highlight').innerText(),'取消');
@@ -232,13 +241,14 @@ url.searchParams.set('v','index-25');url.searchParams.set('ref','ACT.7:56');url.
         const preview=$('#v25-scripture-preview');
         await page.evaluate(()=>V25ScriptureWindows.openPreview([{code:'PSA',ref:'23:1'}],{kind:'footnote',focus:true}));
         assert.equal(await preview.locator('.compare-slip__scroll').getAttribute('data-verse-picking'),'');
+        const previewHold=await beforeHold(verse(preview,'23:1'));
         await input(preview,'23:1');await preview.locator('[data-focused-verse]').waitFor();
         assert.equal(await tools(preview).count(),0);
         const previewTap=await paint(verse(preview,'23:1'));
         assert.deepEqual(previewTap.slice(0,2),[transparency,red]);assert.equal(previewTap[4],'none');
         await input(preview,'23:1',true);await tools(preview).waitFor();
         assert.deepEqual(await selected(preview),['23:1']);
-        assert.deepEqual(await paint(verse(preview,'23:1')),previewTap);
+        assert.deepEqual(await paint(verse(preview,'23:1')),previewHold);
         await task(preview,'copy').click();await tools(preview).waitFor({state:'detached'});
         assert.ok(await preview.isVisible(),'copying does not pin or close the preview');
         assert.match(await page.evaluate(()=>copyTest.at(-1)),/诗篇 23:1/);

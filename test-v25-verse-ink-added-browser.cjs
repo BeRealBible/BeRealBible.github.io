@@ -7,7 +7,7 @@ const root=fs.realpathSync(process.argv[2]),out=path.resolve(process.argv[3]),pr
 assert.ok(profile==='pc'||profile==='touch');fs.mkdirSync(out);
 const touch=profile==='touch',origin='https://paper.reader.invalid',sheet='#stage .paper > svg[data-pdf="1170"]';
 const expected='一切苦毒、恼恨、忿怒、嚷闹、毁谤，并一切的恶毒（或作“阴毒”），都当从你们中间除掉。';
-const added='text[data-verse-ink="184"]';
+const verse='text[data-role=body][data-ref="4:31"]';
 const result={profile,errors:[],steps:[],failures:[]};
 const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(result,null,2));
 (async()=>{
@@ -40,17 +40,20 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
   const paper=page.locator(sheet),tools=page.locator('.paper-selection-tools:visible');
   await paper.waitFor();
   result.android=await page.evaluate(()=>window.PAPER_ANDROID===true);
-  result.before=await paper.evaluate(svg=>[...svg.querySelectorAll('text')].filter(n=>{
-   const i=Number(n.dataset.physicalIdx||n.dataset.verseInk);return i>=156&&i<=195;
-  }).map(n=>[n.dataset.physicalIdx||'added',n.textContent,n.dataset.verseInk]));
+  // The USJ print projection owns these glyphs directly. Find the actual
+  // punctuation, not the former OCR overlay or the indices of an old plate.
+  result.before=await paper.locator(verse).evaluateAll(nodes=>nodes.map(n=>[n.dataset.ref,n.textContent,getComputedStyle(n).fill]));
   await shot('before');save();
-  assert.deepEqual(await paper.locator(added).allTextContents(),['）','，']);
   assert.equal(result.before.map(r=>r[1]).join(''),expected);
+  const number=await paper.locator('text[data-role=verse][data-ref="4:31"]').evaluate(n=>getComputedStyle(n).fill);
+  const end=result.before.findIndex(r=>r[1]==='）');
+  assert.deepEqual(result.before.slice(end-1,end+2).map(r=>r[1]),['”','）','，']);
+  const targets={quote:end-1,bracket:end,comma:end+1};
   await page.evaluate(()=>document.addEventListener('pointerdown',e=>{
-   window.lastInk=[e.target.dataset.verseInk||'',e.target.textContent.slice(0,8)];
+   window.lastInk=[e.target.dataset.ref||'',e.target.textContent.slice(0,8)];
   },true));
   async function point(i){
-   const p=await (i<2?paper.locator(added).nth(i):paper.locator('text[data-physical-idx="'+i+'"]')).evaluate(n=>{
+   const p=await (i==='next'?paper.locator('text[data-role=body][data-ref="4:32"]').first():paper.locator(verse).nth(targets[i])).evaluate(n=>{
     const b=n.getBoundingClientRect();
     for(const dy of [.5,.25,.75,.1,.9])for(const dx of [.5,.25,.75,.1,.9]){
      const x=Math.round(b.x+b.width*dx),y=Math.round(b.y+b.height*dy);
@@ -78,24 +81,23 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
    const point=await press(i,mode==='selected');
    const data=await paper.evaluate(svg=>{
     const marks=[...svg.querySelectorAll('[data-paper-emphasis]')];
-    const verse=svg.querySelector('text[data-physical-idx="155"]');
+    const verse=svg.querySelector('text[data-role=verse][data-ref="4:31"]');
     return {target:window.lastInk,gesture:svg.closest('#stage').dataset.lastGesture,
      number:[verse.textContent,verse.dataset.paperEmphasis,getComputedStyle(verse).fill],
-     marks:marks.map(n=>[n.dataset.physicalIdx||'added',n.textContent,n.dataset.paperEmphasis,getComputedStyle(n).fill])};
+     marks:marks.map(n=>[n.dataset.ref,n.textContent,n.dataset.paperEmphasis,getComputedStyle(n).fill])};
    });
    const step={i,point,mode,bar:await tools.count(),...data};
    result.steps.push(step);save();
    if(mode==='neighbor'){
-    assert.ok(step.marks.some(r=>r[0]===String(i)&&r[2]==='focus'));
-    assert.ok(step.marks.every(r=>r[0]!=='added'&&!(Number(r[0])>=155&&Number(r[0])<=195)));
+    assert.ok(step.marks.length&&step.marks.every(r=>r[0]==='4:32'&&r[2]==='focus'));
     return;
    }
    await shot(mode+'-'+i);
-   if(i<2)assert.deepEqual(data.target,['184',['）','，'][i]],'actual pointer must hit inserted ink, not an adjacent glyph');
-   assert.deepEqual(step.marks.map(r=>r.slice(0,2)),result.before.map(r=>r.slice(0,2)),'only and all verse ink including added boxes');
-   const color=data.marks[0][3];
-   assert.ok(data.number[0]==='31'&&!data.number[1]&&data.number[2]!==color);
-   assert.ok(data.marks.every(r=>r[2]===mode&&r[3]===color),'verse and inserted punctuation must share active color');
+   assert.deepEqual(data.target,['4:31',result.before[targets[i]][1]],'pointer must hit the actual punctuation');
+   assert.deepEqual(step.marks.map(r=>r.slice(0,2)),result.before.map(r=>r.slice(0,2)),'all and only 4:31');
+   assert.ok(data.number[0]==='31'&&!data.number[1]&&data.number[2]===number);
+   assert.ok(data.marks.every((r,k)=>r[2]===mode&&(r[3]===result.before[k][2])===(mode==='selected')),'only a tap changes ink');
+   if(mode==='selected')assert.ok(await paper.locator('[data-selection-dash]').count());
    assert.equal(step.bar,Number(mode==='selected'));
    if(mode==='selected'){
     const copy=tools.locator('button[data-copy]');
@@ -108,8 +110,8 @@ const save=()=>fs.writeFileSync(path.join(out,'states.json'),JSON.stringify(resu
     await page.waitForTimeout(430);
    }
   }
-  for(const i of [184,0,1]){await verify(197,'neighbor');await verify(i,'focus')}
-  for(const i of [0,1])await verify(i,'selected');
+  for(const i of Object.keys(targets)){await verify('next','neighbor');await verify(i,'focus')}
+  for(const i of ['bracket','comma'])await verify(i,'selected');
   assert.deepEqual(result.errors,[]);
   result.passed=true;
   console.log('ADDED_INK_OK',profile,result.android?'android':'web',result.steps.length,'EPH 4:31');

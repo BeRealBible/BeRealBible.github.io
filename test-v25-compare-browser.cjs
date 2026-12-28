@@ -147,14 +147,16 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       const selectedInk=$('.paper-ink-mark--selected>[data-selection-geometry]>rect'),lines=$('.paper-ink-mark--selected line');
       const fill=el=>el.evaluate(n=>getComputedStyle(n).fill);
       const inkStyle=el=>el.evaluate(n=>{const s=getComputedStyle(n);return [s.fill,s.stroke,s.strokeWidth,s.fontFamily,s.fontSize,s.fontWeight,s.textDecorationLine];});
+      const originalInk=await inkStyle($(verseInk).first());
       await mark('1:29',9);await tapped.first().waitFor();
       const tapStyle=await inkStyle(tapped.first());
-      assert.deepEqual(tapStyle.slice(0,3),['rgb(131, 55, 45)','rgb(131, 55, 45)','4.8px']);
+      assert.deepEqual(tapStyle.slice(0,3),['rgb(189, 27, 18)','rgb(189, 27, 18)','4.8px']);
       assert.equal(tapStyle.at(-1),'none');assert.equal(await bar.count(),0);
       assert.equal(await $('.paper-ink-mark--focus rect').count(),0,'tap never draws a background');
       await mark('1:29',9,true);await bar.waitFor();
       assert.equal(await tapped.count(),0);assert.equal(await fill(selectedInk.first()),'none');
-      assert.deepEqual(await inkStyle(picked.first()),tapStyle,'tap and selection have exactly the same paper ink');
+      assert.deepEqual(await inkStyle(picked.first()),originalInk,'hold restores the original paper ink');
+      await $('svg[data-pdf="9"] [data-selection-dash]').first().waitFor({state:'attached'});
       assert.equal(await lines.count(),0);
       await bar.locator('[data-highlight]').click();await savedInk.first().waitFor();
       assert.equal(await picked.count(),0,'saving a highlight exits temporary emphasis');
@@ -164,7 +166,7 @@ const type={'.js':'application/javascript; charset=utf-8','.html':'text/html; ch
       await mark('1:29',9,true);await bar.waitFor();
       assert.equal(await tapped.count(),0);assert.equal(await fill(savedInk.first()),'rgb(245, 217, 154)');
       assert.equal(await fill(selectedInk.first()),'none');assert.equal(await lines.count(),0);
-      assert.deepEqual(await inkStyle(picked.first()),tapStyle);
+      assert.deepEqual(await inkStyle(picked.first()),originalInk);
       assert.equal(await bar.locator('[data-highlight]').innerText(),'取消');
       await bar.locator('[data-highlight]').click();await bar.waitFor({state:'detached'});assert.equal(await savedInk.count(),0);
       await mark('1:31',9,true);await bar.waitFor({timeout:4000});

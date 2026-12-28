@@ -592,7 +592,7 @@
           if(entire)rects=[node.getBBox()];
           else for(let j=start;j<end;j++)rects.push(node.getExtentOfChar(j));
         }catch{continue;}
-        if(mode!=='saved'&&!entire)tintFragment(g,node,rects,mode);
+        if(mode==='focus'&&!entire)tintFragment(g,node,rects,mode);
         for(const r of rects){
           // The physical word transform is diagonal, including page adaptation.
           if(c.physicalInk)boxes.push({x:r.x*c.sx+c.tx,y:r.y*c.sy+c.ty,width:r.width*c.sx,height:r.height*c.sy,line,row,rowCenter,rowHeight});
@@ -602,10 +602,20 @@
       // Keep optional art beneath the letters, separate from the invisible
       // toolbar geometry and the durable marker.
       const effect=doc.documentElement?.dataset?.bookInk;
-      const decorate=body&&mode!=='saved'&&(effect==='line'||effect==='wash'&&!pageMarks(entry.key).has(unit.id));
+      const decorate=body&&mode==='focus'&&(effect==='line'||effect==='wash'&&!pageMarks(entry.key).has(unit.id));
       if(mode!=='focus'||decorate)for(const b of verse?verseBands(boxes):mergeRects(boxes)){
         const bounds=bandBounds(b);
         if(mode!=='focus')geometry.appendChild(setGeometry(doc.createElementNS(SVG,'rect'),bounds));
+        // The Android reader already joins adjacent verse runs. Use the
+        // measured row directly for non-verse ink and hosts without it.
+        if(mode==='selected'&&(!body||!win.V25ReaderMarkInk)&&b.width>0&&b.height>0){
+          const count=Math.max(1,Math.round((b.width/b.height+.24)/.76));
+          const dash=b.width/(count+.46*(count-1));
+          g.appendChild(setGeometry(doc.createElementNS(SVG,'path'),{
+            'data-selection-dash':'',d:'M'+b.x+' '+(b.y+1.05*b.height)+'H'+(b.x+b.width),
+            'stroke-width':.11*b.height,'stroke-linecap':'butt','stroke-dasharray':dash+' '+dash*.46,fill:'none'
+          }));
+        }
         if(decorate){
           const accent=effect==='line'?{x:b.x,y:b.y+1.077*b.height,width:b.width,height:.06*b.height,rx:.025*b.height}:bounds;
           g.appendChild(setGeometry(doc.createElementNS(SVG,'rect'),{...accent,'data-ink-art':effect}));

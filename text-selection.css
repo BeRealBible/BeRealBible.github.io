@@ -1,9 +1,25 @@
 /* Ink stays against the sheet and is not rasterized into a separate overlay. */
 :root{--paper-active-ink:#83372d}
 .paper-ink-mark{pointer-events:none}
+/* Android draws verse runs on its own stroke layer. A chapter heading or
+   a host without this layer still needs a cue independent of the text ink. */
+:root{--selection-rule:#bc322a}
+:root:is([data-reading-theme=dim],[data-reading-theme=black]){--selection-rule:#ff9d93}
+.paper-ink-mark--selected [data-selection-dash]{stroke:var(--selection-rule)}
+#flow-reader .ft-verse[data-selected-verse] .ft-text,
+.compare-slip[data-selecting] .compare-slip__verse[data-selected-verse],
+#flow-reader [data-selected-chapter],
+.compare-slip[data-selecting] .compare-slip__chapter-title[data-selected-chapter]{
+  text-decoration:underline dashed var(--selection-rule) .1em;
+  text-underline-offset:.14em;text-decoration-skip-ink:none
+}
+@media(forced-colors:active){:root{--selection-rule:CanvasText}}
+/* The web reader paints one search destination verse per face.
+   Hide only its transient word wash while that verse is selected. */
+#stage svg[data-pdf]:has(text.vf-found[data-role=body][data-paper-emphasis=selected]) .vf-word-layer{display:none}
 .paper-ink-mark--saved>rect{fill:var(--book-mark,#f5d99a)}
 .paper-ink-mark--selected>[data-selection-geometry]>rect{fill:none}
-.book :where(article) svg text[data-paper-emphasis]{fill:var(--print-active-ink,var(--paper-active-ink))!important;stroke:var(--print-active-ink,var(--paper-active-ink));stroke-width:4.8px;
+.book :where(article) svg text[data-paper-emphasis=focus]{fill:var(--print-active-ink,var(--paper-active-ink))!important;stroke:var(--print-active-ink,var(--paper-active-ink));stroke-width:4.8px;
   stroke-linejoin:round;paint-order:stroke fill;vector-effect:non-scaling-stroke;transition-property:none}
 .stage .book :where(article) svg text[data-role]{cursor:text;-webkit-touch-callout:none}
 .paper-selection-tools{
@@ -109,6 +125,6 @@ html[data-phone-finder] .paper-engine-menu button[aria-checked=true]{background:
   .paper-selection-tools>button:disabled{--action-ink:GrayText}
   .paper-ink-mark--saved>rect{fill:Highlight}
   .paper-ink-mark [data-ink-art]{display:none}
-  .book :where(article) svg text[data-paper-emphasis]{fill:LinkText!important;stroke:LinkText}
+  .book :where(article) svg text[data-paper-emphasis=focus]{fill:LinkText!important;stroke:LinkText}
   .paper-selection-tools{background:Canvas;color:CanvasText;border-color:CanvasText}.paper-selection-tools button{color:ButtonText}.paper-selection-tools [data-pen-glow]{stroke:currentColor}
 }

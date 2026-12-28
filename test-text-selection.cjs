@@ -271,7 +271,7 @@ test('Ctrl/Cmd+C uses the same clipboard text and does not intercept editing con
   assert.ok(cancelled);assert.equal(s.ctrl.isActive(),false);
 });
 
-test('tap and selection tint the same clipped word; the saved highlight footprint is unchanged',()=>{
+test('only a tap tints a clipped word; a hold underlines it; the saved highlight footprint is unchanged',()=>{
   const storage=new Map();storage.setItem=(k,v)=>storage.set(k,v);storage.getItem=k=>storage.get(k);
   const {ctrl,marks,hit,bar,svg}=scene(storage);
   ctrl.tap(hit(0,1));
@@ -282,11 +282,11 @@ test('tap and selection tint the same clipped word; the saved highlight footprin
   assert.equal(svg(0).querySelectorAll('text[data-role]')[0].getAttribute('data-paper-emphasis'),null);
   ctrl.hold(hit(0,1));
   assert.match(marks()[0].attrs.class,/--selected/);
-  const [anchor,selectedClip,selectedOverlay]=marks()[0].children,selected={...anchor.children[0].attrs};
+  const [anchor,dash]=marks()[0].children,selected={...anchor.children[0].attrs};
   assert.equal(anchor.getAttribute('data-selection-geometry'),'');
-  assert.equal(selectedClip.tag,'clipPath');assert.deepEqual(selectedClip.children[0].attrs,clip.children[0].attrs);
-  assert.equal(selectedOverlay.getAttribute('data-paper-emphasis'),'selected');
-  assert.ok(marks()[0].children.every(n=>n.tag!=='line'));
+  assert.equal(dash.tag,'path');assert.equal(dash.getAttribute('data-selection-dash'),'');
+  assert.equal(dash.getAttribute('stroke-dasharray').split(' ').length,2);
+  assert.ok(marks()[0].children.every(n=>!['text','clipPath','line'].includes(n.tag)));
   bar().querySelector('[data-highlight]').handlers.click[0]();
   assert.match(marks()[0].attrs.class,/--saved/);
   assert.deepEqual(marks()[0].children[0].attrs,selected);

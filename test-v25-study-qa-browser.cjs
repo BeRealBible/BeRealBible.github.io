@@ -351,10 +351,11 @@ async function run(browser,width){
     await heading.scrollIntoViewIfNeeded();
     // Chapter buffering can settle a scroll on the frame after the locator.
     await page.waitForTimeout(140);
+    const chapterTone=await heading.evaluate(el=>getComputedStyle(el).color);
     await press(heading,true);
     assert.equal(await heading.getAttribute('data-qap-mark'),'chapter');
     const selectedChapterStyle=await heading.evaluate(el=>{const css=getComputedStyle(el);return [css.color,css.textDecorationStyle,css.textDecorationLine];});
-    assert.deepEqual(selectedChapterStyle,['rgb(131, 55, 45)','solid','underline'],'selection applies warm ink without replacing the independent QAP cue');
+    assert.deepEqual(selectedChapterStyle,[chapterTone,'dashed','underline'],'selection retains original chapter ink and the independent QAP anchor');
     await open(win.locator('.paper-selection-tools'));
     assert.ok((await ids()).includes('2SA.3.4'));
     assert.ok(await win.isVisible(),'opening a QAP does not dismiss its source scripture');

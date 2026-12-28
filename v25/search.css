@@ -12,7 +12,7 @@
 :is(#vf-list,.vf-list) button[data-seen] strong:after{content:' · 已看';font:10px var(--ui);color:#887a63}:is(#vf-list,.vf-list) button[aria-current=true]{background:#dfcda84a;box-shadow:inset 2px 0 #9b7447}
 :is(#vf-more,.vf-more),#vf-examples button{color:#795b3b;font:13px var(--serif);min-height:34px}
 .vf-foot{padding:3px 10px;border-top:1px solid #b8a58675;background:#f0e6d0}#vf-tab{writing-mode:vertical-rl;min-width:32px;min-height:70px;letter-spacing:.13em;font-size:13px;color:#fff1cf;background:linear-gradient(90deg,#796643,#8e7853);border:1px solid #695635;box-shadow:1px 2px 4px #47321b40;border-radius:2px 6px 6px 2px}
-.vf-found{fill:#9b411d!important}#verse-finder button:focus-visible,#vf-tab:focus-visible{outline:2px solid #8b6740;outline-offset:-2px}
+.vf-found:where(:not([data-paper-emphasis=selected])){fill:#9b411d!important}#verse-finder button:focus-visible,#vf-tab:focus-visible{outline:2px solid #8b6740;outline-offset:-2px}
 :is(#vf-scroll,.vf-scroll){position:relative}:is(#vf-list,.vf-list){position:static}
 #verse-finder{-webkit-text-size-adjust:none;text-size-adjust:none;--serif:"Songti SC","Noto Serif CJK SC",SimSun,serif}
 
@@ -177,7 +177,7 @@ html[data-rd-preview] .vf-result-tab{visibility:hidden}
   #reading-history :is(.pcz-button,.rh-toggle) svg{width:14px;height:14px}
 }
 .book :where(article) svg .vf-word-layer{fill:#ebc57e;fill-opacity:.78}
-.book :where(article) svg text.vf-word{fill:#633813!important}
+.book :where(article) svg text.vf-word:where(:not([data-paper-emphasis=selected])){fill:#633813!important}
 
 /* The joined shelf belongs to the input mode, not to a host. */
 html[data-pc-finder] #reading-history .rh-directory{display:none}
