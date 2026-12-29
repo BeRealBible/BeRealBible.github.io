@@ -1,0 +1,12 @@
+/* The browser accounts for its own chrome. Keep the device safe-area insets. */
+#seeverse-reader.mw[data-browser]{--sv-inset:0px}
+#seeverse-reader[data-browser] #sv-more[hidden]{display:none}
+#seeverse-reader[data-browser] .compare-slip[data-web-cited] .compare-slip__verse[data-cited]:not([data-selected-verse]){
+  color:var(--slip-ink);text-decoration:underline solid #c23227;
+  text-decoration-thickness:.09em;text-underline-offset:.19em;text-decoration-skip-ink:none
+}
+#seeverse-reader[data-browser] .compare-slip__ref{display:inline-block}
+#seeverse-reader[data-browser] .compare-slip__verse[data-cited]:not([data-selected-verse]){color:var(--slip-ink)}
+@media (forced-colors:active){
+  #seeverse-reader[data-browser] .compare-slip[data-web-cited] .compare-slip__verse[data-cited]{text-decoration-color:LinkText}
+}

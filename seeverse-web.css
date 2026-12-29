@@ -1,0 +1,304 @@
+/* SeeVerse shares Bible's toolbar controls, not the memory card surface. */
+#memory-more:has([aria-controls=seeverse-reader]){
+  max-height:calc(100dvh - 82px);overflow-y:auto;overscroll-behavior:contain;
+}
+#seeverse-reader.mw{
+  --mc-red:#903e2c;--sv-dim:#795e47;--sv-rule:#87654744;
+  --sv-paper:#fffbf2;--sv-chrome:#f9f2e4;--sv-inset:32px;
+  --safe-top:max(var(--sv-inset),env(safe-area-inset-top,0px),var(--paper-android-top-overlay,0px));
+  --sv-pad:max(clamp(16px,5vw,32px),calc(50% - 378px),env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+  background:var(--sv-paper);font:14px/1.4 var(--ui,system-ui,sans-serif)
+}
+#seeverse-reader[open],#seeverse-reader[data-away]{display:block}
+#seeverse-reader[data-away]{visibility:hidden;pointer-events:none}
+/* A visit keeps the article laid out for scroll restoration. The shared
+   data-tools rule makes its absolute rail visible even under a hidden parent.
+   Remove just that rail from painting until the article dialog reopens. */
+#seeverse-reader:not([open]) .mw-nav{display:none}
+#seeverse-reader .sv-top{
+  position:absolute;inset:0 0 auto;z-index:5;
+  box-sizing:border-box;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;
+  width:100%;padding:var(--safe-top) var(--sv-pad) 0;min-height:calc(var(--safe-top) + 52px);
+  background:var(--sv-chrome);border-bottom:1px solid var(--sv-rule);flex:none
+}
+#seeverse-reader .sv-top strong{
+  display:flex;align-items:center;gap:6px;color:#613726;font:700 21px/1.25 Georgia,"Noto Serif",serif;
+}
+#seeverse-reader .sv-top strong svg{width:26px;height:26px;color:var(--mc-red)}
+/* The standalone activity already accounts for status/navigation insets.
+   Retain a centered wordmark even without the main reader's exit button. */
+#seeverse-reader.mw[data-standalone]{--sv-inset:0px}
+#seeverse-reader[data-standalone] .sv-top strong{grid-column:2}
+#seeverse-reader .sv-controls{display:flex;align-items:center;justify-self:end;margin-right:-10px;gap:2px;color:var(--sv-dim)}
+#sv-count{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#sv-settings{display:grid;place-items:center;width:44px;height:44px;border-radius:50%}
+#sv-settings svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;fill:none}
+#sv-settings[aria-expanded=true]{color:var(--mc-red);background:var(--sv-rule)}
+#seeverse-close{
+  display:flex;align-items:center;justify-self:start;height:44px;margin-left:-9px;padding:0 9px 0 4px;
+  color:var(--sv-dim);font-weight:500
+}
+#seeverse-close svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+/* The opaque toolbar overlays the article. Hiding it reveals the next lines
+   without resizing the iframe and clamping the last screen's scrollTop. */
+#seeverse-reader .sv-body{
+  flex:1 1 0;min-height:0;width:100%;margin-block:var(--safe-top) var(--safe-bottom);
+  box-sizing:border-box;padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)
+}
+#seeverse-frame{display:block;border:0;width:100%;height:100%;min-width:0;min-height:0}
+#seeverse-reader .mw-nav{
+  background:var(--sv-chrome);border-color:var(--sv-rule);
+  padding-left:max(4px,env(safe-area-inset-left,0px));padding-right:max(4px,env(safe-area-inset-right,0px))
+}
+#seeverse-reader .mw-nav #copy-all:disabled{opacity:.42;cursor:default}
+#seeverse-reader .mw-nav button[aria-pressed=true]{font-weight:600}
+@media(max-width:360px){
+  #seeverse-reader .sv-top strong{font-size:19px;gap:4px}
+  #seeverse-reader .sv-top strong svg{width:23px;height:23px}
+}
+@media(max-width:325px){
+  #seeverse-reader .sv-top strong svg{display:none}
+}
+@media(max-height:490px){
+  #seeverse-reader.mw{--sv-inset:24px}
+  #seeverse-reader .sv-top{min-height:calc(var(--safe-top) + 46px)}
+}
+#seeverse-reader .mw-nav :is(#sv-paste,#popup-mode,#inline-mode,#copy-all){position:relative}
+#seeverse-reader .mw-nav :is(#popup-mode,#copy-all)::before{
+  content:'';position:absolute;left:calc(clamp(0px,1.5vw,20px) / -2);top:calc(50% - 12px);
+  height:24px;width:1px;background:var(--sv-rule)
+}
+#sv-options{
+  right:max(8px,calc(var(--sv-pad) - 6px));top:calc(var(--safe-top) + 50px);bottom:auto;
+  max-height:calc(100% - var(--safe-top) - 58px);box-sizing:border-box;overscroll-behavior:contain
+}
+#sv-size-label{padding:6px 12px 0;color:var(--sv-dim);font-size:13px}
+#sv-options .mw-sizes{
+  display:flex;justify-content:center;margin:0;padding:0 2px 4px;
+  border-top:0;border-bottom:1px solid var(--sv-rule)
+}
+#sv-options .mw-sizes button{min-width:48px;height:44px;font-size:15px}
+#sv-options #focus svg{display:block;width:20px;height:20px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+#sv-options #theme::after{
+  content:"";box-sizing:border-box;width:32px;height:19px;border-radius:11px;
+  background:radial-gradient(circle at 9.5px 50%,var(--sv-chrome) 6px,transparent 6.8px) var(--sv-dim)
+}
+#sv-options #theme[aria-checked=true]::after{
+  background:radial-gradient(circle at 22.5px 50%,var(--sv-chrome) 6px,transparent 6.8px) var(--mc-red)
+}
+@media(forced-colors:active){
+  #sv-options #theme::after{content:"关";background:none}
+  #sv-options #theme[aria-checked=true]::after{content:"开";background:none}
+}
+#seeverse-reader #sv-options>button{height:44px}
+/* Both bars overlay the same viewport; the exit action never owns a row. */
+#seeverse-reader[data-focused] .sv-top{visibility:hidden}
+#sv-unfocus{
+  position:absolute;z-index:6;top:calc(var(--safe-top) + 6px);right:var(--sv-pad);
+  min-height:44px;padding:0 14px;border-radius:24px;border:1px solid var(--sv-rule);
+  background:var(--sv-chrome);color:var(--sv-dim);box-shadow:0 2px 8px #24170e1a
+}
+#sv-unfocus[hidden]{display:none}
+#seeverse-reader .sv-notice{
+  position:absolute;bottom:calc(var(--rail) + 14px);left:50%;transform:translateX(-50%);
+  width:max-content;max-width:80%;padding:8px 14px;border-radius:8px;z-index:100;
+  color:#fffaf0;background:#453427ed;font-size:13px;text-align:center;pointer-events:none
+}
+#seeverse-reader .sv-notice:empty{display:none}
+#seeverse-reader.mw[data-dark]{
+  --mc-red:#ffac96;--sv-dim:#cbbba6;--sv-rule:#dcc7a850;
+  --sv-paper:#25201c;--sv-chrome:#302921;color:#f1e2cc
+}
+/* A scheme mismatch makes WebView paint black behind a transparent document. */
+#seeverse-reader[data-dark] #seeverse-frame{color-scheme:dark}
+#seeverse-reader[data-dark] .sv-top strong{color:#f1e2cc}
+#seeverse-reader[data-dark] :is(.mw-nav,.mw-more){
+  background:var(--sv-chrome);color:inherit;border-color:var(--sv-rule)
+}
+#seeverse-reader[data-dark] .mw-nav button:disabled{color:var(--sv-dim)}
+#seeverse-reader[data-dark] .mw-nav button:is([aria-pressed=true],[aria-expanded=true]){background:#f8d1971c}
+/* Emphasize the one active verse style without a second navigation bar. */
+#seeverse-reader .mw-nav :is(#popup-mode,#inline-mode)[aria-pressed=true]{background:transparent}
+#seeverse-reader .mw-nav :is(#popup-mode,#inline-mode)[aria-pressed=true]::after{
+  content:"";position:absolute;bottom:1px;left:calc(50% - 10px);width:20px;
+  height:2px;background:currentColor;border-radius:1px
+}
+@media(forced-colors:active){#seeverse-reader button[aria-pressed=true]{outline:1px solid Highlight}}
+/* This modal contains no article or clipboard preview. Keep both actions
+   in the same reading palette, even when the keyboard shrinks the viewport. */
+#seeverse-reader .sv-prompt{
+  box-sizing:border-box;position:fixed;inset:0;margin:auto;
+  width:min(360px,calc(100vw - 32px));height:fit-content;max-height:80dvh;
+  overflow:auto;padding:22px;border:1px solid var(--sv-rule);border-radius:14px;
+  background:var(--sv-paper);color:var(--sv-dim);box-shadow:0 14px 46px #321e112e;
+  font:15px/1.75 var(--ui,system-ui,sans-serif);text-align:left
+}
+#seeverse-reader .sv-prompt::backdrop{background:#24170e44}
+#seeverse-reader .sv-prompt h2{margin:0;color:var(--mc-red);font:650 19px/1.45 var(--ui,system-ui,sans-serif)}
+#seeverse-reader .sv-prompt p{margin:10px 0 20px;overflow-wrap:anywhere}
+#seeverse-reader .sv-clip-meta{display:block;margin-top:4px;font-size:13px;line-height:1.6}
+#seeverse-reader .sv-preview:not([hidden]){
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+  max-height:4.95em;overflow:hidden;overflow-wrap:anywhere;unicode-bidi:plaintext;
+  margin:12px 0 0;padding:0 12px;border-left:3px solid var(--sv-rule);
+  background:var(--sv-chrome);color:var(--sv-text,inherit);font:16px/1.65 var(--serif,serif)
+}
+#seeverse-reader .sv-preview[hidden]{display:none}
+#seeverse-reader #sv-paste-confirm:has(.sv-preview:not([hidden])) p{font-size:14px;line-height:1.55}
+@media(max-height:450px){
+  #seeverse-reader #sv-paste-confirm{max-height:92dvh;padding:12px 18px}
+  #seeverse-reader #sv-paste-confirm p{margin:6px 0 10px}
+}
+#sv-url-input input{
+  margin-top:14px;box-sizing:border-box;width:100%;padding:12px 10px;border-radius:9px;
+  color:var(--sv-dim);background:var(--sv-chrome);font-size:16px;border:1px solid var(--sv-rule)
+}
+#sv-url-input input:focus{outline:2px solid var(--mc-red);outline-offset:1px}
+#seeverse-reader .sv-prompt div{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+#seeverse-reader .sv-prompt [hidden]{display:none}
+#seeverse-reader .sv-prompt textarea{
+  box-sizing:border-box;width:100%;padding:10px 12px;margin-bottom:14px;
+  resize:none;border:1px solid var(--sv-rule);border-radius:9px;
+  background:var(--sv-chrome);color:inherit;font:inherit;
+}
+#seeverse-reader .sv-prompt textarea::placeholder{color:var(--sv-dim);opacity:1}
+#seeverse-reader .sv-prompt button{
+  min-height:44px;min-width:78px;padding:0 16px;border:0;border-radius:9px;
+  background:var(--sv-chrome);color:inherit;font:inherit;cursor:pointer
+}
+#seeverse-reader .sv-prompt .sv-accept{background:var(--mc-red);color:var(--sv-paper)}
+#seeverse-reader .sv-prompt button:focus-visible{outline:2px solid var(--sv-dim);outline-offset:2px}
+#seeverse-return{
+  min-height:44px;padding:0 12px;color:#743926;font:500 14px/1.45 var(--ui,sans-serif);cursor:pointer;
+  position:fixed;z-index:37;top:max(8px,env(safe-area-inset-top),var(--paper-android-top-overlay,0px));left:50%;
+  transform:translateX(-50%);background:#fbf5e7;border:1px solid #a8855b77;
+  border-radius:10px;box-shadow:0 3px 12px #321e111c;white-space:nowrap;
+}
+#seeverse-return[hidden]{display:none}
+#seeverse-close:focus-visible,#seeverse-return:focus-visible{outline:2px solid #8c5640;outline-offset:-2px}
+/* The title remains the original drag handle; only inferred locations
+   have an additional tap action. Keep the action beside the address. */
+#seeverse-reader .compare-slip__title[data-switch-location]{cursor:pointer}
+#seeverse-reader .compare-slip__title[data-switch-location] strong{
+  width:fit-content;max-width:100%;box-sizing:border-box;
+  align-items:center;border-radius:7px;padding:5px 7px;
+  background:color-mix(in srgb,var(--slip-ink) 7%,transparent)
+}
+#seeverse-reader .compare-slip__title[data-switch-location] strong::after{
+  content:"";flex:none;width:6px;height:6px;margin:0 2px 3px 1px;
+  border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)
+}
+
+/* SeeVerse picker: generated by tools/import-seeverse.mjs */
+/* Within SeeVerse's existing modal layer; only the choice grid scrolls. */
+#seeverse-reader #sv-context-picker{
+  --pick-gap:4px;--pick-key:44px;
+  inset:auto;margin:0;padding:0;box-sizing:border-box;
+  width:min(500px,calc(100vw - 20px));max-width:none;max-height:calc(100dvh - 20px);
+  overflow:hidden;overscroll-behavior:contain;
+  color:inherit;line-height:1.4;-webkit-user-select:none;user-select:none;
+}
+#seeverse-reader #sv-context-picker[open]{display:flex;flex-direction:column}
+#sv-context-picker [hidden]{display:none!important}
+#seeverse-reader #sv-context-picker button{
+  min-width:0;min-height:44px;padding:0 6px;box-sizing:border-box;
+  font:inherit;line-height:1.25;touch-action:manipulation;white-space:nowrap;
+  color:inherit;background:transparent;outline-offset:-2px
+}
+#sv-context-picker header{
+  display:flex;align-items:center;gap:12px;flex:none;padding:5px 6px 5px 16px
+}
+#seeverse-reader #sv-context-picker h2{font-size:18px;white-space:nowrap}
+#sv-context-source{
+  color:var(--sv-dim);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+#seeverse-reader #sv-context-cancel{
+  flex:none;width:44px;display:grid;place-items:center;margin-left:auto;color:var(--sv-dim)
+}
+#sv-context-cancel path{stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+#sv-context-options{
+  display:flex;gap:var(--pick-gap);align-items:center;flex:none;flex-wrap:wrap;
+  margin:0 12px 10px;justify-content:flex-start
+}
+#sv-context-options span{font-size:13px;color:var(--sv-dim);padding:0 5px}
+#seeverse-reader #sv-context-options button{
+  flex:1 0 auto;max-width:126px;min-width:48px;padding:0 8px;background:var(--sv-chrome);
+  border:1px solid var(--sv-rule);color:var(--mc-red);font-weight:600;font-variant-numeric:tabular-nums
+}
+#sv-context-picker nav{
+  display:flex;align-items:center;flex:none;margin:0 12px;
+  border-top:1px solid var(--sv-rule);border-bottom:1px solid var(--sv-rule)
+}
+#seeverse-reader #sv-context-picker nav button{
+  flex:1 1 auto;position:relative;color:var(--sv-dim);border-radius:0
+}
+#seeverse-reader #sv-context-picker nav button[aria-pressed=true]{
+  font-weight:600;color:var(--mc-red)
+}
+#sv-context-picker nav button[aria-pressed=true]::after{
+  content:"";position:absolute;bottom:-1px;left:calc(50% - 14px);width:28px;
+  height:2px;background:currentColor;border-radius:1px
+}
+#sv-context-books,#sv-context-chapters{
+  position:relative;overflow:auto;overscroll-behavior:contain;min-height:0;
+  padding:0 12px 12px;scrollbar-width:thin;scrollbar-color:var(--sv-rule) transparent
+}
+#sv-context-books>section,#sv-context-chapters{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(var(--pick-key),1fr));
+  grid-auto-rows:max-content;gap:var(--pick-gap);align-content:start
+}
+#sv-context-books h3{
+  grid-column:1/-1;display:flex;margin:0;align-items:center;justify-content:space-between;
+  font-size:14px;font-weight:600;padding-left:4px;color:var(--sv-dim)
+}
+#seeverse-reader #sv-context-books h3 button{font-size:13px;font-weight:400;color:var(--mc-red)}
+#sv-context-chapters{padding-top:12px;font-variant-numeric:tabular-nums}
+#seeverse-reader #sv-context-books button[data-book],
+#seeverse-reader #sv-context-chapters button[data-ch]{
+  border-radius:7px;padding:0 2px;background:var(--sv-chrome)
+}
+#seeverse-reader #sv-context-picker :is(#sv-context-options,#sv-context-books,#sv-context-chapters) button[aria-pressed=true]{
+  color:var(--sv-paper);background:var(--mc-red);border-color:var(--mc-red);font-weight:600
+}
+#seeverse-reader #sv-context-picker button:disabled{cursor:default;opacity:.36}
+#seeverse-reader #sv-context-picker button:enabled:active{box-shadow:inset 0 0 0 2px var(--mc-red)}
+@media(min-width:640px){
+  #seeverse-reader #sv-context-picker{width:min(720px,calc(100vw - 32px))}
+  #sv-context-books{display:grid;grid-template-columns:4fr 3fr;gap:16px}
+  #sv-context-books h3{min-height:38px}
+  #sv-context-books h3 button{display:none}
+}
+@media(max-width:409px){
+  #sv-context-options:has(button:nth-of-type(5)) span{display:none}
+  #seeverse-reader #sv-context-options button{min-width:44px;padding-inline:4px}
+}
+@media(max-width:339px){
+  #seeverse-reader #sv-context-picker{--pick-gap:3px;--pick-key:42px}
+  #sv-context-options:has(button:nth-of-type(4)) span{display:none}
+  #seeverse-reader #sv-context-options button{padding-inline:1px;font-size:14px}
+}
+@media(max-height:420px){
+  #sv-context-picker header{padding-block:0}
+  #sv-context-options{margin-bottom:6px}
+  #seeverse-reader #sv-context-picker{--pick-gap:3px}
+}
+@media(max-height:260px){
+  #seeverse-reader #sv-context-picker{overflow:auto}
+  #sv-context-books,#sv-context-chapters{flex:none;overflow:visible}
+}
+@media(forced-colors:active){
+  #sv-context-picker button[aria-pressed=true]{outline:2px solid Highlight}
+}
+
+/* The browser accounts for its own chrome. Keep the device safe-area insets. */
+#seeverse-reader.mw[data-browser]{--sv-inset:0px}
+#seeverse-reader[data-browser] #sv-more[hidden]{display:none}
+#seeverse-reader[data-browser] .compare-slip[data-web-cited] .compare-slip__verse[data-cited]:not([data-selected-verse]){
+  color:var(--slip-ink);text-decoration:underline solid #c23227;
+  text-decoration-thickness:.09em;text-underline-offset:.19em;text-decoration-skip-ink:none
+}
+#seeverse-reader[data-browser] .compare-slip__ref{display:inline-block}
+#seeverse-reader[data-browser] .compare-slip__verse[data-cited]:not([data-selected-verse]){color:var(--slip-ink)}
+@media (forced-colors:active){
+  #seeverse-reader[data-browser] .compare-slip[data-web-cited] .compare-slip__verse[data-cited]{text-decoration-color:LinkText}
+}

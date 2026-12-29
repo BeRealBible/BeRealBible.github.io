@@ -1,0 +1,111 @@
+:root {
+  --sans: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif: "Noto Serif SC", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "STSong", SimSun, serif;
+  --mono: "Cascadia Mono", Consolas, "SFMono-Regular", "PingFang SC", "Microsoft YaHei", monospace;
+  --size: 18px;
+  --ink: #352b24;
+  --dim: #806c56;
+  --ref: #126349;
+  --title: #613726;
+  --wash: #e6f2e9;
+  --scripture: #964722;
+  --line: #96775555;
+  --quote: #9b683111;
+  --gutter: max(clamp(20px,5vw,32px),calc(50% - min(21 * var(--size),432px)));
+}
+:root.dark {
+  --ink: #f1e2cc;
+  --dim: #cbbba6;
+  --ref: #9fe6bd;
+  --title: #f3d4b3;
+  --wash: #2c483b;
+  color-scheme: dark;
+  --scripture: #f0b18d;
+  --quote: #f8d19710;
+  --line: #dcc7a850;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; color: var(--ink);
+  background: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+body { display: flex; flex-direction: column; }
+#paper {
+  /* Only the end of the scrollable document needs clearance for the
+     overlaid toolbar (at most 60px, system inset handled by the host). */
+  --tail: max(3.2em, 72px);
+  flex: 1; min-height: 0; width: 100%; padding: 1.25em var(--gutter) var(--tail);
+  background: transparent; border: 0; outline: 0; color: inherit;
+  resize: none; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.sv-copy {
+  position: fixed; left: 0; top: 0; width: 1px; height: 1px;
+  opacity: 0; pointer-events: none; padding: 0; border: 0;
+}
+.sv-copy.manual {
+  left: 5%; top: 12%; width: 90%; height: 55%; padding: 12px;
+  opacity: 1; pointer-events: auto; resize: none; font: 16px/1.65 var(--sans);
+  border: 1px solid var(--line); border-radius: 8px; background: var(--wash); color: var(--ink);
+}
+#paper { overflow-anchor: none; scroll-padding-block: calc(var(--sv-head, 0px) + 1em) var(--tail); font-size: var(--size); }
+/* Scrollable lead-in, not a permanent strip above the article. */
+#paper::before { content: ""; display: block; height: var(--sv-head, 0px); }
+@media(max-height:370px) {
+  #paper { padding-top: 12px; }
+}
+article { font: var(--size)/1.95 var(--serif); overflow-wrap: anywhere; }
+article :is(h1,h2,h3,h4,h5,h6) { font-size: 1.02em; margin: 1.25em 0 .45em; line-height: 1.55; color: var(--title); }
+article h1 { font-size: 1.58em; }
+article h2 { font-size: 1.31em; margin-top: 1.14em; }
+article h3 { font-size: 1.14em; }
+article p, article ul, article ol { margin: .58em 0; }
+article ul, article ol { padding-left: 1.42em; }
+article li { padding-left: .18em; margin: .25em 0; text-wrap: pretty; }
+article li::marker { color: var(--ref); }
+article li :is(ol,ul) { margin: .15em 0; }
+article blockquote {
+  padding: .78em .9em;
+  margin: 1.15em 0;
+  border-left: 3px solid var(--line);
+  background: var(--quote);
+  border-radius: 1px 9px 9px 1px;
+}
+article blockquote > :first-child { margin-top: 0; }
+article blockquote > :last-child { margin-bottom: 0; }
+article hr { border: none; border-top: 1px solid var(--line); margin: 1.9em 0; }
+article a { color: var(--ref); text-underline-offset: 4px; }
+article pre, article code { background: var(--quote); border-radius: 5px; font: .9em/1.65 var(--mono); }
+article code { padding: .1em .35em; }
+article pre { padding: 1em; overflow: auto; }
+article pre code { padding: 0; font-size: 1em; }
+article table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .94em; }
+article :is(th,td) { border: 1px solid var(--line); padding: .4em .7em; min-width: 5em; }
+article th { background: var(--quote); }
+article .align-left { text-align: left; }
+article .align-center { text-align: center; }
+article .align-right { text-align: right; }
+article .inline-verse sup { font:600 .7em/0 var(--sans); vertical-align:super; white-space:nowrap; }
+article .inline-verse {
+  color: var(--scripture);
+  font: 400 .92em/1.85 var(--serif);
+  letter-spacing: normal;
+}
+article > :first-child { margin-top: 0; }
+article .ref {
+  display: inline; font: inherit; font-weight: 600; line-height: 1.5;
+  color: var(--ref); background: var(--wash);
+  padding: .05em .18em; border: 0; border-radius: .25em;
+  max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere;
+  text-decoration: underline dotted; text-underline-offset: .22em;
+  text-decoration-color: color-mix(in srgb, var(--ref) 50%, transparent);
+  cursor: pointer; touch-action: manipulation;
+}
+article .ref:focus-visible { outline: 2px solid var(--ref); outline-offset: 1px; }
+article .ref:active { color: var(--wash); background: var(--ref); }
+article .ref[data-unresolved]{
+  color:var(--ref);background:none;text-decoration:underline dashed;
+  text-decoration-color:currentColor;
+}
+article .ref[data-unresolved]::after{content:'?';font-size:.72em;vertical-align:super}
+article .ref[data-chosen]{text-decoration-style:solid}
