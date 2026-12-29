@@ -1,6 +1,6 @@
 // Shared by both public readers. Only an explicitly confirmed article
 // number may leave the device. Never send the original URL or article text.
-export const SERVICE_ORIGIN='https://seeverse-article.jessewithjoy.chatgpt.site';
+export const SERVICE_BASE='https://hynbvjhzzavlyavhymva.supabase.co/functions/v1/seeverse-article';
 const prefix='https://www.7marks.life/article/';
 export function canonical7Marks(input) {
   if(typeof input!=='string'||input.length>8192)return '';
@@ -17,7 +17,7 @@ export async function fetch7Marks(input,{signal}={}) {
   if(!url)return failure('invalid');
   if(signal?.aborted)return failure('network');
   try{
-    const res=await fetch(SERVICE_ORIGIN+'/v1/7marks/'+url.slice(prefix.length),{
+    const res=await fetch(SERVICE_BASE+'/v1/7marks/'+url.slice(prefix.length),{
       method:'GET',credentials:'omit',mode:'cors',cache:'no-store',
       referrerPolicy:'no-referrer',redirect:'error',signal
     });

@@ -2,10 +2,11 @@
 // Offline browser host test. All documents and clipboard data are synthetic.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const root=fs.realpathSync(path.join(__dirname,'..')),origin='https://reader.test';
-const service=/^export const SERVICE_ORIGIN='(https:\/\/[a-z0-9.-]+)';$/m
-  .exec(fs.readFileSync(path.join(root,'seeverse-web-7marks.js'),'utf8'))[1];
-const endpoint=service+'/v1/7marks/';
+const root=fs.realpathSync(path.join(__dirname,'..')),origin='https://berealbible.github.io';
+// The read-only reader shares the project's host, NOT the account client.
+// Both origins are intercepted locally; no requests leave this context.
+const service='https://hynbvjhzzavlyavhymva.supabase.co';
+const endpoint=service+'/functions/v1/seeverse-article/v1/7marks/';
 const out=path.resolve(process.argv[2]);
 fs.mkdirSync(out,{recursive:true});
 async function run(browser,width){
@@ -68,6 +69,8 @@ async function run(browser,width){
     await p.goto(origin+'/?curl=off&ref=GEN.3:6',{waitUntil:'domcontentloaded'});
     await $('html[data-rule-layout=ready]').waitFor({state:'attached',timeout:90000});
     assert.equal(await p.evaluate(()=>window.PAPER_ANDROID===true),false);
+    assert.equal(await p.evaluate(()=>window.V25_ACCOUNT_CONFIG?.url),service);
+    assert(await p.evaluate(()=>!!window.V25Account));
     const enter=async()=>{
       await p.evaluate(()=>PaperImmersion.showChrome());await p.waitForTimeout(300);
       await tap('.rh-more');await shot('menu');
@@ -82,6 +85,11 @@ async function run(browser,width){
     assert.match(await inside('#article').innerText(),/7Marks 文章网址.*复制文章正文/);
     assert.equal(await inside('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
       .then(s=>s.match(/connect-src ([^;]+)/)[1]),endpoint);
+    // A different path on the same service must be blocked before dispatch.
+    assert(await inside('#paper').evaluate(async(el,url)=>{
+      try{await fetch(url,{credentials:'omit'});return false;}catch{return true;}
+    },service+'/functions/v1/seeverse-article/outside-article-path'));
+    assert.equal(requests.length,0);
     assert.equal(await reader.locator('#sv-more').isVisible(),false);
     assert(!files.has('seeverse-web-cuv.js'));
     const manual=reader.locator('#sv-manual-paste[open]');
@@ -193,7 +201,8 @@ async function run(browser,width){
     assert.deepEqual(requests.map(r=>r.url),[141,142,143,144,140].map(id=>endpoint+id));
     for(const request of requests){
       assert.equal(request.method,'GET');assert.equal(request.body,null);
-      for(const h of ['referer','cookie','authorization'])assert(!request.headers[h]);
+      assert.equal(request.headers.origin,origin);
+      for(const h of ['referer','cookie','authorization','apikey','x-client-info'])assert(!request.headers[h]);
     }
     await tap('#clear');await tap('#sv-clear-accept');
     const empty=await inside('#article').innerText();

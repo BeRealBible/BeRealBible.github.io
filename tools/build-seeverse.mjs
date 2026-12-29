@@ -42,8 +42,10 @@ function transportSource(){
 }
 const source=transportSource();
 inputs[transport]=hash(source);
-const match=/^export const SERVICE_ORIGIN='(https:\/\/[a-z0-9.-]+)';$/m.exec(source.toString());
-assert(match,'Expected a single HTTPS service origin');
+// Preserve the deployment path. Authorising the Supabase origin alone would
+// also allow connections to unrelated functions, auth and data routes.
+const match=/^export const SERVICE_BASE='(https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9_-]+)*)';$/m.exec(source.toString());
+assert(match,'Expected an HTTPS service base without credentials, query or fragment');
 const endpoint=match[1]+'/v1/7marks/';
 assets.set(moduleFile,source.toString());
 function browserArticle(text){
