@@ -108,6 +108,26 @@ async function run(browser,width){
     assert.equal(requests.length,0);
     assert.equal(await reader.locator('#sv-more').isVisible(),false);
     assert(!files.has('seeverse-web-cuv.js'));
+    await tap('#sv-settings');
+    const info=$('#sv-preview-info'),tip=$('#sv-preview-tip'),setting=$('#sv-chapter-preview');
+    assert.equal(await reader.locator('label[for=sv-chapter-preview]').innerText(),'整章或多章引用最多展示：');
+    assert.deepEqual(await setting.locator('option').allTextContents(),['前 1 节','前 2 节','前 5 节','前 10 节']);
+    assert.equal(await setting.inputValue(),'2');
+    assert(await tip.isHidden());
+    if(mobile){
+      await tap(info);
+    }else{
+      await info.hover();assert(await tip.isVisible());
+      await setting.hover();assert(await tip.isHidden());
+      await info.focus();
+    }
+    assert(await tip.isVisible());
+    assert.equal(await info.getAttribute('aria-expanded'),'true');
+    assert(await $('#sv-options').evaluate(n=>n.scrollWidth<=n.clientWidth&&n.getBoundingClientRect().left>=0));
+    await shot('chapter-help');
+    if(mobile)await tap(info);else await p.keyboard.press('Escape');
+    await tip.waitFor({state:'hidden'});assert(await setting.isVisible());
+    await tap('#sv-settings');
     const manual=reader.locator('#sv-manual-paste[open]');
     await clip('https://other.invalid/article/140');await tap('#sv-paste');
     await manual.waitFor();assert.match(await manual.innerText(),/粘贴文章正文/);
@@ -165,6 +185,12 @@ async function run(browser,width){
     await tap(panel.last().locator('[aria-label="关闭经文浮窗"]'));await dismiss();
     await tap('#inline-mode');await inside('.inline-verse').nth(2).waitFor({state:'attached'});
     assert.match(await inside('.inline-verse').nth(2).innerText(),/要有光/);
+    assert(await inside('.inline-verse sup').first().evaluate(n=>{
+      const style=getComputedStyle(n);
+      return style.fontSize===getComputedStyle(n.parentElement).fontSize&&
+        style.fontWeight==='600'&&style.verticalAlign==='baseline';
+    }));
+    await shot('inline-numbers');
     await tap('#copy-all');assert.match(await p.evaluate(()=>window.copies.at(-1)),/要有光/);
     await tap('#popup-mode');await tap(refs.nth(2));await active('GEN.1:3');
     await tap(panel.locator('[data-action=jump]'));await $('#seeverse-return').waitFor();

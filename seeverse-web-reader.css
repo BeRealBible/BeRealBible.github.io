@@ -85,7 +85,7 @@ article th { background: var(--quote); }
 article .align-left { text-align: left; }
 article .align-center { text-align: center; }
 article .align-right { text-align: right; }
-article .inline-verse sup { font:600 .7em/0 var(--sans); vertical-align:super; white-space:nowrap; }
+article .inline-verse sup { font:inherit; font-weight:600; vertical-align:baseline; white-space:nowrap; }
 article .inline-verse {
   color: var(--scripture);
   font: 400 .92em/1.85 var(--serif);

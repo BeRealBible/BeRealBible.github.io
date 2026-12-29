@@ -70,6 +70,7 @@
 }
 #sv-options{
   right:max(8px,calc(var(--sv-pad) - 6px));top:calc(var(--safe-top) + 50px);bottom:auto;
+  width:332px;max-width:calc(100% - var(--sv-pad) - 2px);
   max-height:calc(100% - var(--safe-top) - 58px);box-sizing:border-box;overscroll-behavior:contain
 }
 #sv-size-label{padding:6px 12px 0;color:var(--sv-dim);font-size:13px}
@@ -78,12 +79,22 @@
   border-top:0;border-bottom:1px solid var(--sv-rule)
 }
 #sv-options .mw-sizes button{min-width:48px;height:44px;font-size:15px}
-#sv-options label[for=sv-chapter-preview]{
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  padding:0 8px 0 12px
+#sv-options .sv-preview-row{
+  display:flex;align-items:center;padding:0 6px 0 12px
+}
+#sv-preview-info{
+  display:grid;place-items:center;flex:0 0 36px;height:44px;padding:0;color:var(--sv-dim)
+}
+#sv-preview-info span{
+  display:grid;place-items:center;width:16px;height:16px;border:1.5px solid currentColor;
+  border-radius:50%;font:700 13px/1 Georgia,serif
+}
+#sv-preview-info[aria-expanded=true]{color:var(--mc-red)}
+#sv-preview-info:focus-visible{
+  outline:2px solid currentColor;outline-offset:-4px;border-radius:8px
 }
 #sv-chapter-preview{
-  min-height:44px;border:none;background:transparent;color:var(--mc-red);font:inherit;cursor:pointer
+  flex:none;margin-left:auto;min-height:44px;border:none;background:transparent;color:var(--mc-red);font:inherit;cursor:pointer
 }
 #seeverse-reader[data-dark] #sv-chapter-preview{color-scheme:dark}
 #sv-chapter-preview option{color:CanvasText;background:Canvas}
