@@ -1,4 +1,4 @@
-// Browser build: tools/build-seeverse.mjs; source SHA-256 {"web-7marks.mjs":"ecf4a44bf59bbcc2abf54fe188543cbd9766e99078f8738afae799d444deae68","words.js":"4bdcb3bf9305c6d3438954f4dabfce98b72b265fa7f7d006d44c7db26efc8c05","compare.js":"36ad8b28c406e04780dbc5e00f3292deb0bcd3efaafa41888ab021ba59937c67","compare.css":"eadbfb19fb7ff885dc8aee4d5c3cf36d5c9a9310bf1144622a5b5807573171a5","scripture.js":"9d3a2b0930369bf0e0b7a93f0e99f167d3e8c558722deee97ad4920fc5cd3807","slip-core.js":"91bb78703f0d052e8c86bd541204649ceeef03f978f958e9921ee418caa50e3f","memory-web.js":"32746485f21ba4b873a8d550175c8bc40fa99fb0577822c12837d6898d73d04f","memory-web.css":"0d5e1578d1b7668918d28f4e9bb10d3a0d08a058a40618ceb4b7b0bcf6fa9d50","overlay-back.js":"274a318266c8a382d0c26497ac7217fdb485963e7922895a83957af20b3f7b41","sv-reader.css":"967eab5be36c0e1ccb914d80daa1d1bc87dabab0facfb70ecd51febe18996d53","sv-lengths.js":"b71d8bda1aa2f6b40592b2ddb9eb7688e739031f62bfd554f3ce8c5b64e184d9","sv-markdown-it.js":"89719a3257ceb98c5304d54f9c5e0132d2bd3b63e542d147ed7231fbde45d08e","sv-cuv.js":"9459aa9bb58f5a53d80e2b4db71cb634f5ea7a6d9280232319904fef2beeaaf5","sv-references.js":"ba1b4c3a99ec278a9780ce3a0cc7c57c8c53fbe1cce4f6863767e309f23a65d8","sv-document.js":"78a15cd94474c2bb28e45a8f42d8746b4485cf9976b71b322518b5127786e5a1","sv-reader.js":"1c9ca0df69ac0fdd88228ebc1f895d0c525d27d6527d0d103ad789faf571c8ee","seeverse-page.js":"4f23d37243a87724e8867e8eb71bff85a8b4e3bf076d359367a41145728c60c8","slip-font.js":"2e6583c19371799f9e5712fcc199fec352ac7a788093f96c7aeb5a1053329da1","slip-font.css":"85d58b514c672d71864451175ba148cd65d2ab355a6d9986a062f6974544af9b","seeverse-host.css":"5bb126cda355b4ad5582c5014904052c1c35e29c0e554b8b5155590240d79331","seeverse-host.js":"3a878e11f15798690e4cc70ee81dd0411eaf30f79927004b9fe2fcfd0dcb781e"}
+// Browser build: tools/build-seeverse.mjs; source SHA-256 {"web-7marks.mjs":"ecf4a44bf59bbcc2abf54fe188543cbd9766e99078f8738afae799d444deae68","words.js":"4bdcb3bf9305c6d3438954f4dabfce98b72b265fa7f7d006d44c7db26efc8c05","compare.js":"36ad8b28c406e04780dbc5e00f3292deb0bcd3efaafa41888ab021ba59937c67","compare.css":"eadbfb19fb7ff885dc8aee4d5c3cf36d5c9a9310bf1144622a5b5807573171a5","scripture.js":"9d3a2b0930369bf0e0b7a93f0e99f167d3e8c558722deee97ad4920fc5cd3807","slip-core.js":"91bb78703f0d052e8c86bd541204649ceeef03f978f958e9921ee418caa50e3f","memory-web.js":"32746485f21ba4b873a8d550175c8bc40fa99fb0577822c12837d6898d73d04f","memory-web.css":"0d5e1578d1b7668918d28f4e9bb10d3a0d08a058a40618ceb4b7b0bcf6fa9d50","overlay-back.js":"274a318266c8a382d0c26497ac7217fdb485963e7922895a83957af20b3f7b41","sv-reader.css":"967eab5be36c0e1ccb914d80daa1d1bc87dabab0facfb70ecd51febe18996d53","sv-lengths.js":"b71d8bda1aa2f6b40592b2ddb9eb7688e739031f62bfd554f3ce8c5b64e184d9","sv-markdown-it.js":"89719a3257ceb98c5304d54f9c5e0132d2bd3b63e542d147ed7231fbde45d08e","sv-cuv.js":"9459aa9bb58f5a53d80e2b4db71cb634f5ea7a6d9280232319904fef2beeaaf5","sv-references.js":"c36a83aa9a364d2da4c0152154dddf89a95e64a549f92fbe64d9fb12f8de5f84","sv-document.js":"ca6e80cd50fa8a6173b490f77be60b7998716bc2391622577eeb7916bf7855ca","sv-reader.js":"4b7512c84fc2a9d6deed1b624117beea98c8d8aa86f4aab2246a7d64b6ef0e07","seeverse-page.js":"ae118f745499de77b903fd80e841b639e8e5ce42aed2f8b67e5c29cd14928cca","slip-font.js":"2e6583c19371799f9e5712fcc199fec352ac7a788093f96c7aeb5a1053329da1","slip-font.css":"85d58b514c672d71864451175ba148cd65d2ab355a6d9986a062f6974544af9b","seeverse-host.css":"c0f1a336570b81f0f7cdbbd6ebe9f8f360806d1ce0336fcc90d3c8e625def385","seeverse-host.js":"be35229521fd58b0797d4b25e99fc42f3a859796ac6042780a886c3df94ce6cd"}
 /* SeeVerse stays in a single local document while the reader visits a verse.
    The parent receives a location, never the Markdown or the copied text. */
 (()=>{
@@ -88,6 +88,15 @@
             <button type="button" id="reset" aria-live="polite" title="恢复默认字号">18</button>
             <button type="button" id="larger" aria-label="放大字号">A+</button>
           </div>
+          <label for="sv-chapter-preview">整章行内展开
+            <select id="sv-chapter-preview" aria-describedby="sv-preview-help">
+              <option value="1">前 1 节</option>
+              <option value="2" selected>前 2 节</option>
+              <option value="5">前 5 节</option>
+              <option value="10">前 10 节</option>
+            </select>
+          </label>
+          <div id="sv-preview-help">连续多章合计展开所选节数。<br>指定节号时，最多展开 10 节。</div>
           <button type="button" id="theme" role="switch" aria-checked="false">夜间模式</button>
           <button type="button" id="focus" aria-description="轻点正文中央或向下滑动，可显示退出专注按钮"><span>专注阅读</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
         </div>
@@ -216,7 +225,7 @@
       },{passive:true});
       for(const type of ['touchend','touchcancel'])paper.addEventListener(type,()=>{swipe=null;},{passive:true});
     }
-    function update({empty,blank,refs,inline,switching,size}){
+    function update({empty,blank,refs,inline,switching,size,chapterPreview='2'}){
       $('sv-count').textContent=refs+' 处经文';
       $('popup-mode').setAttribute('aria-pressed',String(!inline));
       $('inline-mode').setAttribute('aria-pressed',String(inline));
@@ -227,6 +236,8 @@
       if(standalone)$('sv-url').disabled=switching;
       $('copy-all').disabled=!inline||empty||switching;
       $('inline-mode').setAttribute('aria-busy',String(switching));
+      $('sv-chapter-preview').value=chapterPreview;
+      $('sv-chapter-preview').disabled=switching;
       $('smaller').disabled=size<=14;
       $('larger').disabled=size>=30;
       $('sv-size-label').textContent='阅读字号';
@@ -243,6 +254,10 @@
       if(ready)frame.contentWindow.SeeVerseUI.action('theme');
     }
     window.addEventListener('v25-theme-change',()=>{if(dialog.open||!back.hidden)inheritTheme();});
+    $('sv-chapter-preview').addEventListener('change',event=>{
+      if(ready&&dialog.open&&!options.hidden&&!activePreview())
+        frame.contentWindow.SeeVerseUI.setChapterPreview(event.target.value);
+    });
     shell.addEventListener('click',event=>{
       const button=event.target.closest('button');
       if(!ready||!button||button===close||activePreview())return;
@@ -308,7 +323,7 @@
       show();
       try{
         // No dynamic content in this module: bundled UI and local script links only.
-        const {default:markup}=await import('./seeverse-web-page.js?v=index-25&h=d432db37e343');
+        const {default:markup}=await import('./seeverse-web-page.js?v=index-25&h=fb62408f5752');
         if(!dialog.open||session!==ticket)return;
         frame=document.createElement('iframe');frame.id='seeverse-frame';
         frame.title='SeeVerse 文章阅读';frame.referrerPolicy='no-referrer';

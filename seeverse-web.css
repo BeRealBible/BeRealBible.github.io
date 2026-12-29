@@ -78,6 +78,18 @@
   border-top:0;border-bottom:1px solid var(--sv-rule)
 }
 #sv-options .mw-sizes button{min-width:48px;height:44px;font-size:15px}
+#sv-options label[for=sv-chapter-preview]{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:0 8px 0 12px
+}
+#sv-chapter-preview{
+  min-height:44px;border:none;background:transparent;color:var(--mc-red);font:inherit;cursor:pointer
+}
+#seeverse-reader[data-dark] #sv-chapter-preview{color-scheme:dark}
+#sv-chapter-preview option{color:CanvasText;background:Canvas}
+#sv-preview-help{
+  padding:0 12px 9px;border-bottom:1px solid var(--sv-rule);color:var(--sv-dim);font-size:13px
+}
 #sv-options #focus svg{display:block;width:20px;height:20px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 #sv-options #theme::after{
   content:"";box-sizing:border-box;width:32px;height:19px;border-radius:11px;
