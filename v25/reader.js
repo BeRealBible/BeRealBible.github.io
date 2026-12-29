@@ -957,10 +957,19 @@
     return {dir,lane,label:lane?(dir>0?'接下栏 ↗':'↙ 回上栏末'):(dir>0?'接下页':'回上页末')};
   }
   function pushedEdge(g,dx,dy,pointerType){
-    if(!edgeGuide||edgeGuide.iconMode()||g.pinched||g.indexTarget||!mobileClippedReading(pointerType)
-      ||Math.abs(dy)<MOVE_SLOP||Math.abs(dy)<1.35*Math.abs(dx))return false;
-    const [lo,hi]=verticalLimits();
-    return hi-lo>1&&(dy<0?y<=lo+.5:y>=hi-.5);
+    if(!edgeGuide||edgeGuide.iconMode()||g.pinched||g.indexTarget||!mobileClippedReading(pointerType))return false;
+    const along=Math.abs(dy),across=Math.abs(dx);
+    if(along<MOVE_SLOP||across>=1.35*along)return false;
+    const [lo,hi]=verticalLimits(),wall=dy<0?lo:hi;
+    if(hi-lo<=1)return false;
+    // At a hard stop a thumb often sweeps diagonally. Keep the original
+    // vertical bias for long approaches, and never take a horizontal swipe.
+    const liftSlop=12;
+    if(Math.abs(g.baseY-wall)>liftSlop&&along<1.35*across)return false;
+    // A projected MOVE can be followed by a slightly shorter UP. Require
+    // real contact during this stroke, not proximity, momentum or a snap.
+    const closest=dy<0?g.minPaperY:g.maxPaperY;
+    return Math.abs(closest-wall)<=.5&&Math.abs(y-wall)<=Math.min(liftSlop,along*.2);
   }
   function pinColumnButton(button,offer){
     button.style.setProperty('--column-ui-factor',String(1/Math.max(1,Number(window.visualViewport?.scale)||1)));
@@ -1840,6 +1849,10 @@
     if(g.kind==='swipe')trackCurl(g,c,e);
     else if(g.kind==='pan'&&!fold){
       samplePan(g,c,e);if(panTo(g.baseX+dx,g.baseY+dy,flatTouch&&e.pointerType==='touch',g.panRect))g.panned=true;
+      if(edgeGuide){
+        g.minPaperY=Math.min(g.minPaperY??y,y);
+        g.maxPaperY=Math.max(g.maxPaperY??y,y);
+      }
     }
   }
   function pointerUp(e,cancelled=false){
