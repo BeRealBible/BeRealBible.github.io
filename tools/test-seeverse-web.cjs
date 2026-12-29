@@ -6,7 +6,9 @@ const root=fs.realpathSync(path.join(__dirname,'..')),origin='https://berealbibl
 // The read-only reader shares the project's host, NOT the account client.
 // Both origins are intercepted locally; no requests leave this context.
 const service='https://hynbvjhzzavlyavhymva.supabase.co';
-const endpoint=service+'/functions/v1/seeverse-article/v1/7marks/';
+const base=service+'/functions/v1/seeverse-article/v1';
+const endpoint=base+'/7marks/',publicEndpoint=base+'/article';
+const publicAddress=id=>'https://example.org/read?id='+id;
 const out=path.resolve(process.argv[2]);
 fs.mkdirSync(out,{recursive:true});
 async function run(browser,width){
@@ -14,8 +16,9 @@ async function run(browser,width){
   const ctx=await browser.newContext({viewport:{width,height:820},isMobile:mobile,hasTouch:mobile,
     locale:'zh-CN',reducedMotion:'reduce',serviceWorkers:'block'});
   const errors=[],outside=[],files=new Set(),requests=[],scroll=[];
-  let release;
+  let release,releasePublic;
   const delayed=new Promise(resolve=>{release=resolve;});
+  const delayedPublic=new Promise(resolve=>{releasePublic=resolve;});
   const body='<main><h1>示例讲章</h1><div class="article-content">'+
     '<nav>忽略导航</nav><script>top.badArticle=true</script><img src="https://other.invalid/x">'+
     '<p>主经文：罗马书8:1–10</p><p>第3节说。</p><p>阅读练习。'+'阅读正文。'.repeat(20)+
@@ -23,7 +26,18 @@ async function run(browser,width){
   await ctx.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
     if(u.origin===service){
+      if(req.method()==='OPTIONS'&&req.url()===publicEndpoint)
+        return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':origin,
+          'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type'}});
       requests.push({url:req.url(),method:req.method(),headers:await req.allHeaders(),body:req.postData()});
+      if(req.url()===publicEndpoint){
+        const address=req.postDataJSON()?.url;
+        if(address===publicAddress(11))await delayedPublic;
+        const data=address===publicAddress(12)?{kind:'error',code:'blocked'}:
+          {kind:'html',data:body.replace('示例讲章',address===publicAddress(11)?'旧请求':'公开讲章')};
+        return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin},
+          body:JSON.stringify(data)});
+      }
       const id=u.pathname.split('/').at(-1);
       if(id==='141')await delayed;
       if(id==='142')return route.abort();
@@ -82,13 +96,15 @@ async function run(browser,width){
     await enter();await shot('sample');
     assert.equal(await p.evaluate(()=>window.reads),0);
     assert.equal(await refs.count(),5);
-    assert.match(await inside('#article').innerText(),/7Marks 文章网址.*复制文章正文/);
+    const sample=await inside('#article').innerText();
+    assert.match(sample,/粘贴文章网址，确认后直接阅读。也可以粘贴文章正文。/);
+    assert.match(sample,/公开链接.*取文服务.*保留原文/);assert.doesNotMatch(sample,/7Marks/);
     assert.equal(await inside('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
-      .then(s=>s.match(/connect-src ([^;]+)/)[1]),endpoint);
+      .then(s=>s.match(/connect-src ([^;]+)/)[1]),endpoint+' '+publicEndpoint);
     // A different path on the same service must be blocked before dispatch.
     assert(await inside('#paper').evaluate(async(el,url)=>{
       try{await fetch(url,{credentials:'omit'});return false;}catch{return true;}
-    },service+'/functions/v1/seeverse-article/outside-article-path'));
+    },publicEndpoint+'/extra'));
     assert.equal(requests.length,0);
     assert.equal(await reader.locator('#sv-more').isVisible(),false);
     assert(!files.has('seeverse-web-cuv.js'));
@@ -198,12 +214,37 @@ async function run(browser,width){
       scroll.push({reason,offset});
       await paper.evaluate(el=>el.scrollTop=0);
     }
-    for(const url of ['https://7marks.life/other/../article/140','http://7marks.life/article/140',
+    for(const url of ['https://example.org/read?token=sample-key-556','https://localhost/read',
+      'https://7marks.life/other/../article/140','http://7marks.life/article/140',
       'https://7marks.life/article/0140','https://7marks.life/article/1234567890']){
       await clip(url);await tap('#sv-paste');await manual.waitFor();await tap(manual.locator('button'));
     }
-    await clip('正文中的 https://7marks.life/article/140 不应联网。');
+    await clip('正文中的 https://7marks.life/article/140 或 https://example.org/read?id=123 不应联网。');
     await tap('#sv-paste');await tap('#sv-paste-cancel');
+    async function offerPublic(id,manual=false){
+      const raw=(manual?'':'http://')+'example.org/read?utm_source=sample-key-556&id='+id+'#private';
+      const count=requests.length;
+      if(manual)await manualPaste(raw);
+      else{await clip(raw);await tap('#sv-paste');}
+      await urlBox.waitFor();
+      assert.equal(await urlBox.locator('bdi').textContent(),publicAddress(id));
+      assert.doesNotMatch(await urlBox.innerText(),/sample-key-556|private|7Marks/);
+      assert.match(await urlBox.innerText(),/公开链接.*完整网址.*取文服务/);
+      await $('#sv-url-accept').evaluate(el=>el.click()); // no programmatic approval
+      assert.equal(requests.length,count);
+    }
+    await offerPublic('123'.repeat(150));
+    assert(await urlBox.locator('bdi').evaluate(el=>{
+      const start=el.scrollTop;el.scrollTop=el.scrollHeight;
+      return el.scrollTop>start&&el.scrollWidth<=el.clientWidth+1;
+    }));
+    await tap(urlBox.locator('button').first());await retained('public-cancel');
+    assert.equal(requests.length,0);
+    await offerPublic(11);await tap('#sv-url-accept');await shot('public-pending');
+    assert.equal(await store(),article);
+    await tap(urlBox.locator('button').first());await retained('public-abort');
+    await offerPublic(12);await tap('#sv-url-accept');await retained('public-error');
+    assert.equal(requests.length,2);
     async function offer(id,manual=false){
       const value='https://'+(manual?'www.':'')+'7marks.life/article/'+id+'?token=sample-key-556#private';
       const n=requests.length;
@@ -217,7 +258,7 @@ async function run(browser,width){
     }
     await offer(140);await shot('url-confirm');
     await tap(urlBox.locator('button').first());await retained('cancel');
-    assert.equal(requests.length,0);
+    assert.equal(requests.length,2);
     await offer(141);await tap('#sv-url-accept');assert.equal(await store(),article);
     await shot('url-pending');await tap(urlBox.locator('button').first());release();
     await retained('abort');
@@ -229,21 +270,34 @@ async function run(browser,width){
     assert.doesNotMatch(await store(),/忽略|badArticle|other.invalid/);
     assert.equal(await p.evaluate(()=>window.badArticle),undefined);
     await shot('url-success');await tap(refs.nth(1));await active('ROM.8:3');await dismiss();
-    assert.deepEqual(requests.map(r=>r.url),[141,142,143,144,140].map(id=>endpoint+id));
+    await offerPublic(123,true);await shot('public-confirm');
+    await clip('这不是确认时预览的网址。');
+    await tap('#sv-url-accept');await urlBox.waitFor({state:'detached'});
+    assert.match(await store(),/^# 公开讲章[\s\S]*阅读正文/);
+    releasePublic();await p.waitForTimeout(300);
+    assert.match(await store(),/^# 公开讲章/,'an older cancelled request cannot replace this article');
+    await shot('public-success');await tap(refs.nth(1));await active('ROM.8:3');await dismiss();
+    assert.deepEqual(requests.map(r=>r.url),[publicEndpoint,publicEndpoint,
+      ...[141,142,143,144,140].map(id=>endpoint+id),publicEndpoint]);
+    const submitted=[];
     for(const request of requests){
-      assert.equal(request.method,'GET');assert.equal(request.body,null);
+      if(request.url===publicEndpoint){
+        assert.equal(request.method,'POST');assert.match(request.headers['content-type'],/^application\/json/);
+        submitted.push(JSON.parse(request.body));
+      }else{assert.equal(request.method,'GET');assert.equal(request.body,null);}
       assert.equal(request.headers.origin,origin);
       for(const h of ['referer','cookie','authorization','apikey','x-client-info'])assert(!request.headers[h]);
     }
+    assert.deepEqual(submitted,[11,12,123].map(id=>({url:publicAddress(id)})));
     await tap('#clear');await tap('#sv-clear-accept');
     const empty=await inside('#article').innerText();
-    assert.match(empty,/正文或 7Marks 文章网址/);
+    assert.match(empty,/文章网址或正文/);assert.doesNotMatch(empty,/7Marks/);
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
     fs.writeFileSync(path.join(out,width+'-results.json'),JSON.stringify({width,scroll,errors,outside,
       requests:requests.map(({url,method})=>({url,method}))},null,2));
-    console.log('PASS',width,'consent, GET, manual, scroll recovery; context, pair, inline, copy, jump, scoped font and pin');
+    console.log('PASS',width,'consent, GET id / POST approved URL, manual, scroll recovery; context, pair, inline, copy, jump, scoped font and pin');
   }catch(e){await shot('failure');console.error({outside,errors,files:[...files].filter(n=>n.startsWith('seeverse-web'))});throw e;}
-  finally{release();await ctx.close();}
+  finally{release();releasePublic();await ctx.close();}
 }
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});

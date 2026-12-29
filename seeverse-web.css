@@ -294,7 +294,9 @@
 #seeverse-reader.mw[data-browser]{--sv-inset:0px}
 #seeverse-reader[data-browser] #sv-more[hidden]{display:none}
 #seeverse-reader[data-browser] #sv-url-input .sv-preview{
-  font:14px/1.6 var(--ui,sans-serif);text-wrap:balance
+  display:block;-webkit-line-clamp:unset;max-height:min(26dvh,9.6em);
+  overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+  padding:6px 10px;font:14px/1.6 var(--ui,sans-serif)
 }
 #seeverse-reader[data-browser] .compare-slip[data-web-cited] .compare-slip__verse[data-cited]:not([data-selected-verse]){
   color:var(--slip-ink);text-decoration:underline solid #c23227;

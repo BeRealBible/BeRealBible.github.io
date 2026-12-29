@@ -28,7 +28,7 @@ function committed(dir,name,base='v25/'){
   return data;
 }
 // The two websites use the same transport bytes. The iframe CSP permits
-// only this endpoint, not arbitrary web pages or even the AIO origin.
+// only the two read endpoints, not arbitrary web pages or the AIO origin.
 const transport='web-7marks.mjs',moduleFile='seeverse-web-7marks.js';
 function transportSource(){
   if(core)return committed(core,transport,'');
@@ -46,7 +46,7 @@ inputs[transport]=hash(source);
 // also allow connections to unrelated functions, auth and data routes.
 const match=/^export const SERVICE_BASE='(https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9_-]+)*)';$/m.exec(source.toString());
 assert(match,'Expected an HTTPS service base without credentials, query or fragment');
-const endpoint=match[1]+'/v1/7marks/';
+const endpoints=[match[1]+'/v1/7marks/',match[1]+'/v1/article'];
 assets.set(moduleFile,source.toString());
 function browserArticle(text){
   // Fail on upstream changes rather than silently dropping a platform rule.
@@ -55,16 +55,18 @@ function browserArticle(text){
     text=text.replace(from,()=>to);
   }
   adapt('在网页上选中并复制文章正文，再点下方「粘贴」确认阅读。',
-    '复制 7Marks 文章网址，点「粘贴」确认后联网读取。其他网站请复制文章正文。');
-  adapt('复制文章正文，再点「粘贴」。','复制文章正文或 7Marks 文章网址，再点「粘贴」。');
+    '粘贴文章网址，确认后直接阅读。也可以粘贴文章正文。');
+  adapt('只读一段？选中文字，复制后点「粘贴」。',
+    '只用公开链接。确认后才会发送给取文服务。读取失败会保留原文，可改粘正文。');
+  adapt('复制文章正文，再点「粘贴」。','复制文章网址或正文，再点「粘贴」。');
   adapt(' 请在下方长按粘贴，确认后再替换当前文章。',' 在下方长按粘贴或按 Ctrl / ⌘ + V，再确认阅读。');
   // Android's articleAddress() intentionally normalizes web addresses. The
   // browser allowlist needs the original item, before any such normalization.
   adapt("  if(browser&&url){promptForPaste('网页版请粘贴文章正文，不能直接读取网址。');return;}",
-    "  if(browser&&!sensitive&&offer7Marks(text,when,url))return;");
+    "  if(browser&&!sensitive&&offerArticle(text,when,url))return;");
   adapt("  box.querySelector('#sv-url-accept').onclick=submit;",
-    "  if(browser)configure7Marks(box,value);\n  else box.querySelector('#sv-url-accept').onclick=submit;");
-  return "import { canonical7Marks, fetch7Marks } from './"+url('sv-7marks.js')+"';\n"+
+    "  if(browser)configureArticle(box,value);\n  else box.querySelector('#sv-url-accept').onclick=submit;");
+  return "import { canonical7Marks, canonicalArticle, fetchArticle } from './"+url('sv-7marks.js')+"';\n"+
     text+'\n'+read(join(web,'tools','seeverse-article.js'));
 }
 function shared(name) {
@@ -110,7 +112,7 @@ for(const name of ['sv-reader.css','sv-lengths.js','sv-markdown-it.js','sv-cuv.j
   if(name==='sv-cuv.js'||name==='sv-markdown-it.js')text=text.replace(/^\/\/ +$/gm,'//');
   if(name==='seeverse-page.js'){
     assert(text.includes("connect-src 'none'")&&text.includes("form-action 'none'"));
-    text=text.replace("connect-src 'none'","connect-src "+endpoint);
+    text=text.replace("connect-src 'none'","connect-src "+endpoints.join(' '));
     text=text.replace(/v25\/(sv-reader\.(?:js|css))\?v=sv\d+/g,(_,file)=>url(file));
     text+=browserSlipType();
   }else if(name.endsWith('.js')){
