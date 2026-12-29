@@ -254,7 +254,23 @@
     noteStatus.setAttribute('role','status');noteFooter.append(noteStatus,noteConfirm);
     panel.id=id;panel.dataset.role=role;panel.hidden=true;panel.setAttribute('aria-label','经文浮窗');
     name.type='button';name.append(title);
-    name.onclick=()=>{if(collapsed)onExpand?.();};
+    name.onclick=()=>{
+      if(collapsed)onExpand?.();
+      else if(config?.onRetarget){
+        const active=config;
+        active.onRetarget(name,next=>{
+          if(config!==active||!next?.length||collapsed)return false;
+          const selected=scripture.from(next);
+          if(!selected.length||selected.some(r=>r.code!==selected[0].code))return false;
+          // Reuse the live, possibly moved, zoomed or pinned panel. No
+          // close/open transition, stale selection, quote or prior underline.
+          interrupt();forgetSelection();
+          config.rows=config.highlightRows=selected;
+          activeRow=null;lastChapter=null;lastTop=0;
+          show();return true;
+        });
+      }
+    };
     scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','浮窗经文');
     tools.setAttribute('role','group');tools.setAttribute('aria-label','浮窗操作');
     tools.append(back,jump,pin,minimize,exit);head.append(name,tools);
@@ -517,6 +533,14 @@
              Math.hypot(e.clientX-adjust.x,e.clientY-adjust.y)>8)blockTap=true;
           if(!blockTap&&e.pointerType==='touch')tapButton=e.target.closest('button:enabled');
         }
+        if(kind==='move'&&!adjust.tool&&config?.onRetarget){
+          const tap=e.type==='pointerup'&&clock()-adjust.start<headerHold&&
+            Math.hypot(e.clientX-adjust.x,e.clientY-adjust.y)<=7;
+          endAdjust();
+          blockTap=true;
+          if(tap)name.click();
+          return;
+        }
         endAdjust();
       };
       for(const event of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(event,stop);
@@ -533,6 +557,14 @@
       const study=config.kind==='study';
       if(!study&&!activeRow)return;
       const label=study?(config.material?'经文资料 ':'思考问答 ')+config.fullTitle:activeRow.name+' '+activeRow.display+(config.label?'（'+config.label+'）':'');
+      name.toggleAttribute('data-switch-location',!collapsed&&!!config.onRetarget);
+      if(!collapsed&&config.onRetarget){
+        name.setAttribute('aria-haspopup','dialog');
+        name.title='点按切换经文出处，拖动移动浮窗';
+        name.setAttribute('aria-label',label+'，切换经文出处');
+        return;
+      }
+      name.removeAttribute('aria-haspopup');
       name.setAttribute('aria-label',label+(collapsed?'，展开'+(study?(config.material?'资料':'问答'):'经文')+'浮窗':'，用方向键移动浮窗'));
       name.title=label+(collapsed?'；点击展开':'；拖动标题栏移动，也可使用方向键');
     }
@@ -958,6 +990,7 @@
       reader.detachLocal();
     }
     function dismissLoose(event){
+      if(event?.target?.closest?.('#sv-context-picker'))return;
       for(const r of detached)if(!r.panel.hasAttribute('data-local-pin')&&
           !(event&&r.ownsTarget(event.target)))r.close('outside');
     }
