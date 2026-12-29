@@ -72,6 +72,22 @@ function shared(name) {
   inputs[name]=hash(data);
   return data;
 }
+// The page module runs once in the desk on first entry, NOT in its article
+// iframe. Use the paired controller and layout without its app-wide bootstrap
+// (which also changes search, notes and every other scripture window).
+function browserSlipType(){
+  const js=shared('slip-font.js').toString(),css=shared('slip-font.css').toString();
+  const parts=js.split('  win.V25SlipType={attach,');
+  assert(parts.length===2&&parts[1].includes("doc.getElementById('verse-finder')"));
+  const guard='if(panel.hidden&&!finder)return;';
+  assert.equal(parts[0].split(guard).length,2,'Review slip refresh ownership');
+  const controller=parts[0].replace(guard,"if(panel.hidden||panel.dataset.kind!=='seeverse')return;");
+  // Scope the original CSS, including its container rules. Only fixed,
+  // committed CSS is installed here; no article or user styles are used.
+  const sheet='#seeverse-reader[data-browser] {\n'+css+'\n}';
+  return '\n'+controller+'  win.V25SeeVerse.attachSlipType=attach;\n})(window);\n'+
+    'document.head.appendChild(document.createElement("style")).textContent='+JSON.stringify(sheet)+';\n';
+}
 for(const name of ['words.js','compare.js','compare.css','scripture.js','slip-core.js',
     'memory-web.js','memory-web.css','overlay-back.js']){
   assert(shared(name).equals(committed(join(web,'v25'),name)),'Unpaired reader asset: '+name);
@@ -96,6 +112,7 @@ for(const name of ['sv-reader.css','sv-lengths.js','sv-markdown-it.js','sv-cuv.j
     assert(text.includes("connect-src 'none'")&&text.includes("form-action 'none'"));
     text=text.replace("connect-src 'none'","connect-src "+endpoint);
     text=text.replace(/v25\/(sv-reader\.(?:js|css))\?v=sv\d+/g,(_,file)=>url(file));
+    text+=browserSlipType();
   }else if(name.endsWith('.js')){
     text=text.replace(/\.\/((?:words|seeverse-page|sv-[a-z-]+)\.js)\?v=sv\d+/g,
       (_,file)=>'./'+url(file));

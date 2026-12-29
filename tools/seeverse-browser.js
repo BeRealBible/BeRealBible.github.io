@@ -2,6 +2,32 @@
 // Use normal text underlines for this dialog alone. The same slip can be
 // retargeted, so a fresh data-kind write, not scrolling, renews the cue.
 ;(()=>{
+  // compare.js takes this hook when it creates a reusable preview, before
+  // the first article loads. Keep the main reader's preferences unchanged.
+  window.V25SlipType??={
+    customized:()=>false,reset(){},
+    attach(options){
+      const {panel,head,before}=options;
+      if(panel.dataset.role!=='preview')return;
+      let type,pair;
+      return {
+        paint(){
+          if(panel.dataset.kind!=='seeverse'){
+            if(pair){pair.remove();panel.removeAttribute('data-slip-font');}
+            return;
+          }
+          if(!type){
+            type=window.V25SeeVerse.attachSlipType(options);
+            pair=head.querySelector('.slip-type');
+          }else{
+            if(!pair.parentNode)head.insertBefore(pair,before);
+            type.paint();
+          }
+        },
+        hide(){type?.hide();}
+      };
+    }
+  };
   const {mount}=window.V25SeeVerse;
   window.V25SeeVerse.mount=options=>{
     const result=mount(options),owner=document.getElementById('seeverse-reader');

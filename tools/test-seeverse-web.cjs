@@ -116,6 +116,15 @@ async function run(browser,width){
     };
     await tap(refs.nth(2));await active('ROM.8:3');await shot('verse');
     const before=await panel.boundingBox();
+    const sizes=()=>panel.evaluateAll(els=>els.map(el=>getComputedStyle(el.querySelector('.compare-slip__paragraph')).fontSize));
+    const articleSize=()=>inside('#article').evaluate(el=>getComputedStyle(el).fontSize);
+    const initialArticleSize=await articleSize();
+    assert.deepEqual(await sizes(),['18px']);
+    await tap(panel.getByRole('button',{name:'放大浮窗字号'}));
+    assert.deepEqual(await sizes(),['19px']);await active('ROM.8:3');
+    assert.equal(await articleSize(),initialArticleSize);
+    assert.deepEqual(await panel.boundingBox(),before);
+    await shot('larger');
     await tap(title);await picker.waitFor();await shot('recommend');
     await tap('#sv-context-cancel');await active('ROM.8:3');await tap(title);
     await tap('#sv-context-options [data-book="42"][data-ch="3"]');await active('JHN.3:3');
@@ -129,6 +138,11 @@ async function run(browser,width){
     await tap('#sv-context-books [data-book="0"]');await active('GEN.8:4');await dismiss();
     await tap(refs.nth(5));await tap(refs.nth(6));await shot('pair');
     assert.equal(await panel.count(),2);
+    assert.deepEqual(await sizes(),['19px','19px']);
+    await tap(panel.last().getByRole('button',{name:'缩小浮窗字号'}));
+    assert.deepEqual(await sizes(),['18px','18px']);
+    await tap(panel.last().getByRole('button',{name:'放大浮窗字号'}));
+    assert.deepEqual(await sizes(),['19px','19px']);
     const drawn=await panel.locator('[data-cited]').evaluateAll(els=>els.filter(e=>
       getComputedStyle(e).textDecorationLine==='underline').map(e=>e.dataset.verseId));
     assert.deepEqual([...new Set(drawn)].sort(),['COL.1:19','COL.2:9']);
@@ -141,8 +155,25 @@ async function run(browser,width){
     await tap('#seeverse-return');await reader.waitFor();
     await tap(refs.nth(2));await active('GEN.1:3');await dismiss();
     await tap('#seeverse-close');await reader.waitFor({state:'detached'});
+    // compare.js reuses this physical preview across readers. The next
+    // non-SeeVerse owner must not inherit controls or the chosen font.
+    assert(await p.evaluate(()=>window.V25ScriptureWindows.openPreview(
+      [{code:'JHN',ref:'3:16'}],{kind:'memory',label:'背经',focus:true})));
+    const memory=$('.compare-slip[data-kind=memory]:not([hidden])');
+    await memory.waitFor();
+    assert.equal(await memory.locator('.slip-type').count(),0);
+    assert.equal(await memory.getAttribute('data-slip-font'),null);
+    await tap(memory.locator('[aria-label="关闭经文浮窗"]'));
+    assert.equal(await $('#verse-finder .slip-type').count(),0);
     await enter();
-    await tap(refs.nth(2));await active('ROM.8:3');await dismiss();
+    await tap(refs.nth(2));await active('ROM.8:3');
+    assert.deepEqual(await sizes(),['19px']);
+    await tap(panel.locator('[data-action=pin]'));await $('#seeverse-return').waitFor();
+    const fixed=$('.compare-slip[data-role=fixed]:not([hidden])');
+    await fixed.first().waitFor();
+    assert.equal(await fixed.locator('.slip-type').count(),0);
+    assert.equal(await fixed.first().getAttribute('data-slip-font'),null);
+    await tap('#seeverse-return');await reader.waitFor();
     assert.equal(await store(),article);
     assert.equal(await p.evaluate(()=>localStorage.getItem('seeverse:last:1:aio:mock')),'unrelated');
     assert.equal(await p.evaluate(()=>window.reads),3);
@@ -210,7 +241,7 @@ async function run(browser,width){
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
     fs.writeFileSync(path.join(out,width+'-results.json'),JSON.stringify({width,scroll,errors,outside,
       requests:requests.map(({url,method})=>({url,method}))},null,2));
-    console.log('PASS',width,'consent, GET, manual, scroll recovery; context, pair, inline, copy, jump and return');
+    console.log('PASS',width,'consent, GET, manual, scroll recovery; context, pair, inline, copy, jump, scoped font and pin');
   }catch(e){await shot('failure');console.error({outside,errors,files:[...files].filter(n=>n.startsWith('seeverse-web'))});throw e;}
   finally{release();await ctx.close();}
 }
