@@ -12,7 +12,23 @@
   <script data-src="v25/motion-check.js?v=index-25&h=7d655292b336">if(location.search.includes('motioncheck=')&&new URLSearchParams(location.search).get('motioncheck')==='1'){const s=document.createElement('script');s.src=document.currentScript.dataset.src;document.head.append(s);}</script>
   <!-- First deferred script: present the real cover even while the scripture data scripts are pending. -->
   <script src="v25/opening-cover.js?v=index-25&h=7d882d4bdb0a" defer></script>
-  <script src="v25/motion-ink.js?v=index-25&h=22bf048091b7" async></script>
+  <!-- The moving-leaf atlas is optional; the ordinary painter is always
+       available. Do not transfer 449 KiB to users who only read one page. -->
+  <template id="motion-atlas"><script src="v25/motion-ink.js?v=index-25&h=22bf048091b7" async></script></template>
+  <script>
+    (()=>{
+      const events=['pointerdown','keydown','wheel'];
+      function warm(){
+        if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+        for(const name of events)removeEventListener(name,warm,true);
+        const script=document.createElement('script');
+        script.async=true;
+        script.src=document.getElementById('motion-atlas').content.querySelector('script').src;
+        document.head.append(script);
+      }
+      for(const name of events)addEventListener(name,warm,{capture:true,passive:true});
+    })();
+  </script>
   <link rel="stylesheet" href="fonts.css?v=index-25&h=6d379c62a957">
   <link rel="stylesheet" href="fonts-extra.css?v=index-25&h=9754c054be54">
   <link rel="stylesheet" href="fonts-study-qa.css?v=index-25&h=7db91f245781">
