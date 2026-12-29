@@ -3,15 +3,34 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=fs.realpathSync(path.join(__dirname,'..')),origin='https://reader.test';
+const service=/^export const SERVICE_ORIGIN='(https:\/\/[a-z0-9.-]+)';$/m
+  .exec(fs.readFileSync(path.join(root,'seeverse-web-7marks.js'),'utf8'))[1];
+const endpoint=service+'/v1/7marks/';
 const out=path.resolve(process.argv[2]);
 fs.mkdirSync(out,{recursive:true});
 async function run(browser,width){
   const mobile=width<700;
   const ctx=await browser.newContext({viewport:{width,height:820},isMobile:mobile,hasTouch:mobile,
     locale:'zh-CN',reducedMotion:'reduce',serviceWorkers:'block'});
-  const errors=[],outside=[],files=new Set();
-  await ctx.route('**/*',route=>{
+  const errors=[],outside=[],files=new Set(),requests=[],scroll=[];
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  const body='<main><h1>示例讲章</h1><div class="article-content">'+
+    '<nav>忽略导航</nav><script>top.badArticle=true</script><img src="https://other.invalid/x">'+
+    '<p>主经文：罗马书8:1–10</p><p>第3节说。</p><p>阅读练习。'+'阅读正文。'.repeat(20)+
+    '</p><aside>忽略推荐</aside></div></main>';
+  await ctx.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());
+    if(u.origin===service){
+      requests.push({url:req.url(),method:req.method(),headers:await req.allHeaders(),body:req.postData()});
+      const id=u.pathname.split('/').at(-1);
+      if(id==='141')await delayed;
+      if(id==='142')return route.abort();
+      const data=id==='143'?{kind:'error',code:'blocked'}:
+        {kind:'html',data:id==='144'?'<main>短</main>':body};
+      return route.fulfill({contentType:'application/json',headers:{'Access-Control-Allow-Origin':origin},
+        body:JSON.stringify(data)});
+    }
     if(u.origin!==origin||req.method()!=='GET'||req.url().includes('sample-key-556')){
       outside.push(u.origin+u.pathname);return route.abort();
     }
@@ -60,18 +79,23 @@ async function run(browser,width){
     await enter();await shot('sample');
     assert.equal(await p.evaluate(()=>window.reads),0);
     assert.equal(await refs.count(),5);
-    assert.match(await inside('#article').innerText(),/复制文章正文/);
+    assert.match(await inside('#article').innerText(),/7Marks 文章网址.*复制文章正文/);
+    assert.equal(await inside('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+      .then(s=>s.match(/connect-src ([^;]+)/)[1]),endpoint);
     assert.equal(await reader.locator('#sv-more').isVisible(),false);
     assert(!files.has('seeverse-web-cuv.js'));
     const manual=reader.locator('#sv-manual-paste[open]');
-    await clip('https://www.7marks.life/article/140');await tap('#sv-paste');
+    await clip('https://other.invalid/article/140');await tap('#sv-paste');
     await manual.waitFor();assert.match(await manual.innerText(),/粘贴文章正文/);
     await tap(manual.locator('button'));assert.equal(await store(),null);
-    await clip(null);await tap('#sv-paste');await manual.waitFor();
-    await manual.locator('textarea').evaluate((el,text)=>{
-      const data=new DataTransfer();data.setData('text/plain',text);
-      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true,bubbles:true}));
-    },article);
+    const manualPaste=async value=>{
+      await clip(null);await tap('#sv-paste');await manual.waitFor();
+      await manual.locator('textarea').evaluate((el,text)=>{
+        const data=new DataTransfer();data.setData('text/plain',text);
+        el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,cancelable:true,bubbles:true}));
+      },value);
+    };
+    await manualPaste(article);
     await tap('#sv-paste-accept');assert.equal(await store(),article);
     await clip('取消不替换');await tap('#sv-paste');await tap('#sv-paste-cancel');
     assert.equal(await store(),article);assert.equal(await inside('#paper').evaluate(e=>e.style.touchAction),'');
@@ -114,13 +138,72 @@ async function run(browser,width){
     assert.equal(await store(),article);
     assert.equal(await p.evaluate(()=>localStorage.getItem('seeverse:last:1:aio:mock')),'unrelated');
     assert.equal(await p.evaluate(()=>window.reads),3);
+    assert.equal(requests.length,0);
+    const paper=inside('#paper'),urlBox=reader.locator('#sv-url-input[open]');
+    const cdp=mobile?await ctx.newCDPSession(p):null;
+    async function retained(reason){
+      await urlBox.waitFor({state:'detached'});
+      assert.equal(await store(),article);
+      assert.equal(await paper.evaluate(e=>e.style.touchAction),'');
+      const b=await paper.boundingBox(),x=b.x+b.width*.65,y=b.y+b.height/2;
+      if(mobile){
+        const send=(type,yy)=>cdp.send('Input.dispatchTouchEvent',
+          {type,touchPoints:type==='touchEnd'?[]:[{x,y:yy,id:2}]});
+        await send('touchStart',y+110);
+        for(let i=1;i<=11;i++){await send('touchMove',y+110-20*i);await p.waitForTimeout(20);}
+        await p.waitForTimeout(90);await send('touchEnd');
+      }else{await p.mouse.move(x,y);await p.mouse.wheel(0,260);}
+      await p.waitForTimeout(330);
+      const offset=await paper.evaluate(el=>el.scrollTop);
+      assert(offset>40,'reader must scroll after '+reason);
+      scroll.push({reason,offset});
+      await paper.evaluate(el=>el.scrollTop=0);
+    }
+    for(const url of ['https://7marks.life/other/../article/140','http://7marks.life/article/140',
+      'https://7marks.life/article/0140','https://7marks.life/article/1234567890']){
+      await clip(url);await tap('#sv-paste');await manual.waitFor();await tap(manual.locator('button'));
+    }
+    await clip('正文中的 https://7marks.life/article/140 不应联网。');
+    await tap('#sv-paste');await tap('#sv-paste-cancel');
+    async function offer(id,manual=false){
+      const value='https://'+(manual?'www.':'')+'7marks.life/article/'+id+'?token=sample-key-556#private';
+      const n=requests.length;
+      if(manual)await manualPaste(value);
+      else{await clip(value);await tap('#sv-paste');}
+      await urlBox.waitFor();
+      assert.equal(await urlBox.locator('bdi').innerText(),'https://www.7marks.life/article/'+id);
+      assert.doesNotMatch(await urlBox.innerText(),/sample-key-556|private/);
+      await $('#sv-url-accept').evaluate(el=>el.click()); // untrusted
+      assert.equal(requests.length,n);
+    }
+    await offer(140);await shot('url-confirm');
+    await tap(urlBox.locator('button').first());await retained('cancel');
+    assert.equal(requests.length,0);
+    await offer(141);await tap('#sv-url-accept');assert.equal(await store(),article);
+    await shot('url-pending');await tap(urlBox.locator('button').first());release();
+    await retained('abort');
+    for(const id of [142,143,144]){
+      await offer(id);await tap('#sv-url-accept');await retained('failure-'+id);
+    }
+    await offer(140,true);await tap('#sv-url-accept');await urlBox.waitFor({state:'detached'});
+    assert.match(await store(),/^# 示例讲章[\s\S]*阅读正文/);
+    assert.doesNotMatch(await store(),/忽略|badArticle|other.invalid/);
+    assert.equal(await p.evaluate(()=>window.badArticle),undefined);
+    await shot('url-success');await tap(refs.nth(1));await active('ROM.8:3');await dismiss();
+    assert.deepEqual(requests.map(r=>r.url),[141,142,143,144,140].map(id=>endpoint+id));
+    for(const request of requests){
+      assert.equal(request.method,'GET');assert.equal(request.body,null);
+      for(const h of ['referer','cookie','authorization'])assert(!request.headers[h]);
+    }
     await tap('#clear');await tap('#sv-clear-accept');
     const empty=await inside('#article').innerText();
-    assert.match(empty,/正文/);assert.doesNotMatch(empty,/网址|链接/);
+    assert.match(empty,/正文或 7Marks 文章网址/);
     assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-    console.log('PASS',width,'no automatic paste; URL guard; context, pair, inline, copy, jump and return');
+    fs.writeFileSync(path.join(out,width+'-results.json'),JSON.stringify({width,scroll,errors,outside,
+      requests:requests.map(({url,method})=>({url,method}))},null,2));
+    console.log('PASS',width,'consent, GET, manual, scroll recovery; context, pair, inline, copy, jump and return');
   }catch(e){await shot('failure');console.error({outside,errors,files:[...files].filter(n=>n.startsWith('seeverse-web'))});throw e;}
-  finally{await ctx.close();}
+  finally{release();await ctx.close();}
 }
 (async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXE});

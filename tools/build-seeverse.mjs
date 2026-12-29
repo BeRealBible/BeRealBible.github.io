@@ -1,26 +1,69 @@
 // Static browser profile of the paired AIO reader. The Android tree owns the
 // article engine, UI, book coordinates and chooser. No native bridge or main
 // book code is copied across hosts. Run after tools/import-seeverse.mjs.
+// node tools/build-seeverse.mjs --web-core <SeeVerse checkout> [--check]
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readFileSync,writeFileSync,readdirSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join,resolve} from 'node:path';
+import {parseArgs} from 'node:util';
 
 const web=fileURLToPath(new URL('../',import.meta.url));
 const android=resolve(web,'../android/v25');
-const check=process.argv.includes('--check');
+const {values:{check,'web-core':core}}=parseArgs({options:{
+  check:{type:'boolean',default:false},'web-core':{type:'string'}
+}});
+assert(core||check,'Pass --web-core <SeeVerse checkout> when generating');
 const read=name=>readFileSync(name,'utf8').replace(/\r\n/g,'\n');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const assets=new Map();
 const inputs={};
-function committed(dir,name){
+function committed(dir,name,base='v25/'){
   // Hash repository bytes, NOT workstation-specific LF/CRLF conventions.
-  const data=execFileSync('git',['-C',dir,'show','HEAD:v25/'+name],
+  const data=execFileSync('git',['-C',dir,'show','HEAD:'+base+name],
     {windowsHide:true,maxBuffer:32*1024*1024});
   assert(data.equals(Buffer.from(read(join(dir,name)))),'Uncommitted pair change: '+name);
   return data;
+}
+// The two websites use the same transport bytes. The iframe CSP permits
+// only this endpoint, not arbitrary web pages or even the AIO origin.
+const transport='web-7marks.mjs',moduleFile='seeverse-web-7marks.js';
+function transportSource(){
+  if(core)return committed(core,transport,'');
+  // A web-only checkout can verify the pinned snapshot without a checkout
+  // of the standalone site. Pass --web-core on releases for a Git byte check.
+  const header=read(join(web,'seeverse-web.js')).split('\n',1)[0];
+  const inputs=JSON.parse(header.slice(header.indexOf('{')));
+  const source=Buffer.from(read(join(web,moduleFile)));
+  assert.equal(inputs[transport],hash(source),'Unpaired SeeVerse web transport');
+  return source;
+}
+const source=transportSource();
+inputs[transport]=hash(source);
+const match=/^export const SERVICE_ORIGIN='(https:\/\/[a-z0-9.-]+)';$/m.exec(source.toString());
+assert(match,'Expected a single HTTPS service origin');
+const endpoint=match[1]+'/v1/7marks/';
+assets.set(moduleFile,source.toString());
+function browserArticle(text){
+  // Fail on upstream changes rather than silently dropping a platform rule.
+  function adapt(from,to){
+    assert.equal(text.split(from).length,2,'Review reader hook: '+from);
+    text=text.replace(from,()=>to);
+  }
+  adapt('在网页上选中并复制文章正文，再点下方「粘贴」确认阅读。',
+    '复制 7Marks 文章网址，点「粘贴」确认后联网读取。其他网站请复制文章正文。');
+  adapt('复制文章正文，再点「粘贴」。','复制文章正文或 7Marks 文章网址，再点「粘贴」。');
+  adapt(' 请在下方长按粘贴，确认后再替换当前文章。',' 在下方长按粘贴或按 Ctrl / ⌘ + V，再确认阅读。');
+  // Android's articleAddress() intentionally normalizes web addresses. The
+  // browser allowlist needs the original item, before any such normalization.
+  adapt("  if(browser&&url){promptForPaste('网页版请粘贴文章正文，不能直接读取网址。');return;}",
+    "  if(browser&&!sensitive&&offer7Marks(text,when,url))return;");
+  adapt("  box.querySelector('#sv-url-accept').onclick=submit;",
+    "  if(browser)configure7Marks(box,value);\n  else box.querySelector('#sv-url-accept').onclick=submit;");
+  return "import { canonical7Marks, fetch7Marks } from './"+url('sv-7marks.js')+"';\n"+
+    text+'\n'+read(join(web,'tools','seeverse-article.js'));
 }
 function shared(name) {
   const data=committed(android,name);
@@ -49,12 +92,14 @@ for(const name of ['sv-reader.css','sv-lengths.js','sv-markdown-it.js','sv-cuv.j
   if(name==='sv-cuv.js'||name==='sv-markdown-it.js')text=text.replace(/^\/\/ +$/gm,'//');
   if(name==='seeverse-page.js'){
     assert(text.includes("connect-src 'none'")&&text.includes("form-action 'none'"));
+    text=text.replace("connect-src 'none'","connect-src "+endpoint);
     text=text.replace(/v25\/(sv-reader\.(?:js|css))\?v=sv\d+/g,(_,file)=>url(file));
   }else if(name.endsWith('.js')){
     text=text.replace(/\.\/((?:words|seeverse-page|sv-[a-z-]+)\.js)\?v=sv\d+/g,
       (_,file)=>'./'+url(file));
   }
   assert(!text.includes('?v=sv'),'Unmapped asset in '+name);
+  if(name==='sv-reader.js')text=browserArticle(text);
   if(name==='seeverse-host.js'){
     assert(text.includes('dialog.dataset.browser')&&text.includes('window.SeeVersePicker='));
     text='// Browser build: tools/build-seeverse.mjs; source SHA-256 '+JSON.stringify(inputs)+'\n'+text;
@@ -89,7 +134,8 @@ for(const name of readdirSync(web).filter(s=>/^seeverse-web.*\.(?:js|css)$/.test
 for(const [name,text] of [...assets,['index.html',page]]){
   const dest=join(web,name);
   if(check)assert(read(dest)===text,'Stale '+name+': run node tools/build-seeverse.mjs');
-  else writeFileSync(dest,text);
+  else if(!existsSync(dest)||read(dest)!==text)writeFileSync(dest,text);
 }
 console.log('SeeVerse web:',initial.length,'entry files,',lazy.length,'on demand;',
-  Object.keys(inputs).length,'paired inputs',check?'verified':'projected');
+  Object.keys(inputs).length,'paired inputs',check?'verified':'projected',
+  core?'(web transport: Git)':'(web transport: pinned snapshot)');
